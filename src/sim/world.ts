@@ -9,7 +9,7 @@ import { evaporationAt, type Rules, type SoilRule, type StructureType, type Seas
 import { along, bridgeAt, bridgeDir, endToward, spanOf } from './bridges';
 import { canRoof, isFort, isRound, arm, costOf, crest, crestMiddle, footprint, DOOR_AUTO, DOOR_NONE, gateSize, groundDoor, groupBase, hasWalk, isPassage, isTower, links, structure, towerTop, walkHeight, isGateSide, isWaterGate, walkwayCost, WATER_GATE, WIDE_WATER_GATE, waterGateTop, type WallSpec } from './walls';
 import {
-  allPiers, pierHalf, bridgeTowerCost, clearBelow, deckMiddle, deckOf, deckSpot, isDeck, isMiddle, landing, laneOf, pierBetween, planSpan, reachOf, sliceOf, spanTiles, TIER_H, tierHalf, tiersOf, towerAt, towerBeside,
+  type EndLook, isLoose, allPiers, pierHalf, bridgeTowerCost, clearBelow, deckMiddle, deckOf, deckSpot, isDeck, isMiddle, landing, laneOf, pierBetween, planSpan, reachOf, sliceOf, spanTiles, TIER_H, tierHalf, tiersOf, towerAt, towerBeside,
   houseOnSpan, housesOnSlice, type Viaduct, wallOnSpan,
 } from './viaducts';
 import { type DoorKind, doorProblem, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
@@ -105,7 +105,7 @@ export type Command =
   | ({ type: 'tidy' } & Area)
   | { type: 'plaster'; tiles: number[]; plaster: string | null }
   /** Most přes údolí mezi dvěma místy. */
-  | { type: 'span'; kind: string; x0: number; y0: number; x1: number; y1: number; free: boolean }
+  | { type: 'span'; kind: string; x0: number; y0: number; x1: number; y1: number; free: boolean; /** Druhý konec zůstane nad vodou jako molo nebo rozestavěný most. */ end?: EndLook }
   /** Vloží do mostu padací díl, nebo ho nahradí pevným. */
   | { type: 'draw'; tile: number; on: boolean; free: boolean }
   /** Postaví na dílku mostu věž s bránou (nebo změní její výšku), či ji zbourá. */
@@ -836,11 +836,11 @@ export class World {
       let h = level * LEVEL_H;
       if (rule.tiles === 3 && (r === 0 || r === 3)) {
         // Vnější body leží mimo most, záleží jen na terénu pod jeho okrajem.
-        if (s === 0 || s === v.len) return false;
+        if ((s === 0 || s === v.len) && !isLoose(v, s)) return false;
         const k = r === 0 ? 1 : -1;
         const inner = v.dir === 0 ? this.vertexHeight(vx, vy + k) : this.vertexHeight(vx + k, vy);
         h = inner + (h - inner) * (rule.half - 0.5);
-      } else if (s === 0 || s === v.len) return true;
+      } else if ((s === 0 || s === v.len) && !isLoose(v, s)) return true;
       return h > deck + 0.01 || deck - h > reachOf(rule, v) * LEVEL_H + 1e-6;
     });
   }
@@ -1352,7 +1352,7 @@ export class World {
         break;
       }
       case 'span': {
-        const { span, tiles, cost, problem } = planSpan(this, this.rules, c.kind, c.x0, c.y0, c.x1, c.y1);
+        const { span, tiles, cost, problem } = planSpan(this, this.rules, c.kind, c.x0, c.y0, c.x1, c.y1, c.end);
         const tile = this.tile(c.x0, c.y0);
         if (!span) { this.events.push({ tile, text: problem ?? 'Sem se most nevejde.' }); break; }
         if (!this.pay(cost, c.free, tile)) break;
@@ -1367,6 +1367,7 @@ export class World {
         const v = this.viaductAt(x, y);
         if (!v || (v.draw >= 0) === c.on) { if (v && c.on) this.events.push({ tile: c.tile, text: 'Most už jeden padací díl má.' }); break; }
         const i = c.on ? sliceOf(v, x, y) : v.draw;
+        if (c.on && v.end && i === (v.end.at === 1 ? v.len - 1 : 0)) { this.events.push({ tile: c.tile, text: 'Volný konec mostu padací být nemůže.' }); break; }
         const slice = spanTiles(this.spanRule(v), v).filter(([px, py]) => sliceOf(v, px, py) === i);
         if (slice.some(([px, py]) => this.structureAt(px, py))) { this.events.push({ tile: c.tile, text: 'Na padacím dílu mostu nesmí nic stát.' }); break; }
         if (c.on && towerAt(v, x, y)) { this.events.push({ tile: c.tile, text: 'Tady stojí mostní věž.' }); break; }

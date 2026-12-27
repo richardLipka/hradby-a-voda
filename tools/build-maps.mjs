@@ -951,16 +951,23 @@ const wave = (x, y, k = 1) => (Math.sin(x * 0.31 * k + 1.3) + Math.sin(y * 0.27 
   const house = (style, floors, x0, y0, x1 = x0, y1 = y0) => { unit++; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) structures.push({ type: 'house', x, y, house: { style, floors, unit } }); };
   // řeka v údolí o čtyřech úrovních, vpravo dole příkop kolem dvorce
   const moat = (x, y) => x >= 33 && x <= 43 && y >= 31 && y <= 41 && !(x >= 35 && x <= 41 && y >= 33 && y <= 39);
+  const lake = (x, y) => x >= 32 && x <= 42 && y >= 4 && y <= 9;
   const low = (x, y) => moat(x, y) && moat(x - 1, y) && moat(x, y - 1) && moat(x - 1, y - 1);
   // řeka končí před krajem mapy, aby neodtekla do moře
   const river = (y) => y >= 4 && y <= 42;
-  const level = (x, y) => (x >= 19 && x <= 27 && river(y) ? 2 : (x === 18 || x === 28) && river(y) ? 4 : low(x, y) ? 4 : Math.min(6, 2 * x, 2 * y, 3 * (size - x), 2 * (size - y)));
+  const level = (x, y) => (x >= 19 && x <= 27 && river(y) ? 2 : (x === 18 || x === 28) && river(y) ? 4 : low(x, y) || lake(x, y) ? 4 : Math.min(6, 2 * x, 2 * y, 3 * (size - x), 2 * (size - y)));
 
   // široký most s řadami hrázděných a dřevěných domů a jeden pro povozy s padacím dílem
   const bridges = [
     { kind: 'velky', dir: 0, x: 17, y: 11, len: 12, ha: 3, hb: 3, draw: 10, open: true, tiers: 1, towers: [{ i: 0, high: 1, open: true }] },
     { kind: 'kamenny', dir: 0, x: 17, y: 27, len: 12, ha: 3, hb: 3, draw: 6, open: true, tiers: 2, towers: [] },
+    // most, který nikdo nedostavěl, a na jezírku dvě mola a začátek dřevěného mostu
+    { kind: 'kamenny', dir: 0, x: 17, y: 34, len: 6, ha: 3, hb: 3, draw: -1, open: true, tiers: 2, towers: [], end: { at: 1, look: 'stavba' } },
+    { kind: 'povozy', dir: 1, x: 35, y: 6, len: 4, ha: 3, hb: 3, draw: -1, open: true, tiers: 1, towers: [], end: { at: 0, look: 'molo' } },
+    { kind: 'lavka', dir: 1, x: 37, y: 7, len: 3, ha: 3, hb: 3, draw: -1, open: true, tiers: 1, towers: [], end: { at: 0, look: 'molo' } },
+    { kind: 'povozy', dir: 0, x: 31, y: 5, len: 3, ha: 3, hb: 3, draw: -1, open: true, tiers: 1, towers: [], end: { at: 1, look: 'stavba' } },
   ];
+  pave('p', [35, 10, 35, 11], [37, 10, 37, 11]);
   [[18, 19, [H, H]], [20, 20, [H]], [21, 23, [H, D]], [24, 25, [H, H]]].forEach(([a, b, f]) => house('mestska', f, a, 11, b, 11));
   [[18, 18, [D, D]], [19, 21, [H, H]], [23, 24, [H, D]], [25, 25, [H, H]]].forEach(([a, b, f]) => house('mestska', f, a, 13, b, 13));
 
@@ -998,11 +1005,11 @@ const wave = (x, y, k = 1) => (Math.sin(x * 0.31 * k + 1.3) + Math.sin(y * 0.27 
   house('hradni', [K, K], 37, 18, 39, 19);
   house('vesnicka', [D], 33, 14, 34, 14); pave('p', [33, 13]);
 
-  maps.push(map('podmosti', 'Domy na mostě a cesty ke dveřím', 'Nahoře široký most s hrázděnými a dřevěnými domy na krajích a městská ulice, která sahá až ke zdem. Dole ves, kde má každý dům dveře tam, kam k němu dojde cesta, a dvorec za padacím mostem.', {
+  maps.push(map('podmosti', 'Domy na mostě a cesty ke dveřím', 'Nahoře široký most s hrázděnými a dřevěnými domy na krajích a městská ulice, která sahá až ke zdem. Na jezírku mola a na řece nedostavěný most. Dole ves, kde má každý dům dveře tam, kam k němu dojde cesta, a dvorec za padacím mostem.', {
     size, seed: 231, level, range: [0, 10],
     climate: { temperature: 18, soaking: false, evaporation: false },
-    soil: (x, y) => ((x >= 18 && x <= 27 && y >= 3 && y <= 42) || moat(x, y) ? 'j' : 't'),
-    water: [{ x: 18, y: 3, w: 10, h: 40, level: 3.4 }, { x: 33, y: 31, w: 11, h: 11, level: 5 }],
+    soil: (x, y) => ((x >= 18 && x <= 27 && y >= 3 && y <= 42) || moat(x, y) || (x >= 31 && x <= 42 && y >= 3 && y <= 9) ? 'j' : 't'),
+    water: [{ x: 18, y: 3, w: 10, h: 40, level: 3.4 }, { x: 33, y: 31, w: 11, h: 11, level: 5 }, { x: 31, y: 3, w: 12, h: 7, level: 5.4 }],
     roads: grid.map((l) => l.join('')),
     structures, bridges, units: worker(6, 27),
   }));

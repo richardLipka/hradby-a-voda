@@ -5,6 +5,7 @@ import { type BridgeTower, type Pier, pierHalf, piersOf, towerRoof, segments, sp
 import { crestMiddle } from '../sim/walls';
 import { houseHeight, unitBase } from '../sim/houses';
 import type { World } from '../sim/world';
+import { endPlace, looseEnd } from './bridgeEnds';
 import { hash, MeshBuilder, type MeshPart, type V3 } from './meshBuilder';
 
 /** Mosty přes údolí. Pilíře stojí přesně tam, kde překážejí vodě a chůzi (viz sim/viaducts.ts). */
@@ -16,9 +17,9 @@ const GLOOM = new THREE.Color('#2c241c');
 const SLATE = new THREE.Color('#4f5a66');
 const TILE = new THREE.Color('#8b4a35');
 const SHINGLE = new THREE.Color('#6b5140');
-const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => c.clone().multiplyScalar(1 - vary * 0.55 + vary * hash(...seed));
+export const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => c.clone().multiplyScalar(1 - vary * 0.55 + vary * hash(...seed));
 
-interface Frame {
+export interface Frame {
   m: MeshBuilder; w: World; v: Viaduct; rule: SpanRule;
   /** Bod ve vzdálenosti s od začátku, o od osy. */
   at: (s: number, o: number, h: number) => V3;
@@ -34,6 +35,7 @@ export function viaductKey(w: World, v: Viaduct): string {
   let key = JSON.stringify([v, rule]);
   for (let i = -1; i <= v.len + 1; i++) for (let r = 0; r <= rule.tiles; r++) { const [x, y] = spanTile(v, i, r); key += `,${w.vertexHeight(x, y)}`; }
   for (let i = 0; i < v.len; i++) for (let r = 0; r < rule.tiles; r++) { const s = w.structureAt(...spanTile(v, i, r)); key += s ? s.type === 'house' ? 'h' : s.thick : '-'; }
+  if (v.end) key += endPlace({ w, v, rule }, () => false, () => false).beyond;
   return key;
 }
 
@@ -52,11 +54,15 @@ export function viaductModel(w: World, v: Viaduct): MeshPart {
   if (v.draw >= 0) drawbridge(f, v.draw);
   if (rule.houses) for (const side of [-1, 1]) for (let i = 0; i < v.len; i++) if (housed(f, i, side)) overhang(f, i, side);
   for (const t of v.towers) if (rule.material === 'stone') stoneTower(f, t); else timberTower(f, t);
+  if (v.end) looseEnd(f, endPlace(f, (s) => occupied(f, s), (s, side) => housed(f, s, side)));
   return m.part();
 }
 
+/** Molo má poslední dílek bez zábradlí, aby se u něj dalo přistát. */
+const bare = (v: Viaduct, s: number): boolean => v.end?.look === 'molo' && Math.floor(s + 1e-6) === (v.end.at === 1 ? v.len - 1 : 0);
+
 /** Trám po délce mostu se šikmým vrškem i spodkem. */
-function bar({ m, at }: Frame, s0: number, s1: number, o0: number, o1: number, b0: number, b1: number, h0: number, h1: number, c: THREE.Color): void {
+export function bar({ m, at }: Frame, s0: number, s1: number, o0: number, o1: number, b0: number, b1: number, h0: number, h1: number, c: THREE.Color): void {
   m.quad(at(s0, o0, h0), at(s0, o1, h0), at(s1, o1, h1), at(s1, o0, h1), c);
   m.quad(at(s1, o0, b1), at(s1, o1, b1), at(s0, o1, b0), at(s0, o0, b0), c);
   m.quad(at(s0, o0, b0), at(s0, o0, h0), at(s1, o0, h1), at(s1, o0, b1), c);
@@ -64,7 +70,7 @@ function bar({ m, at }: Frame, s0: number, s1: number, o0: number, o1: number, b
   m.quad(at(s1, o1, b1), at(s1, o0, b1), at(s1, o0, h1), at(s1, o1, h1), c);
   m.quad(at(s0, o0, b0), at(s0, o1, b0), at(s0, o1, h0), at(s0, o0, h0), c);
 }
-function post(f: Frame, s: number, o: number, y0: number, y1: number, size: number, c: THREE.Color): void {
+export function post(f: Frame, s: number, o: number, y0: number, y1: number, size: number, c: THREE.Color): void {
   const [x, , z] = f.at(s, o, 0);
   f.m.box(x, z, size, size, y0, y1, c, f.angle);
 }
@@ -123,7 +129,7 @@ function stone(f: Frame, seg: [number, number]): void {
   // Zábradlí: plné u mostu pro povozy, kuželky a sloupy s koulí u velkého.
   for (const side of [-1, 1]) {
     for (let s = seg[0]; s < seg[1] - 1e-6; s += 1) {
-      if (occupied(f, s) || housed(f, s, side)) continue;
+      if (occupied(f, s) || housed(f, s, side) || bare(v, s)) continue;
       const o = side * (road - 0.035);
       const [h0, h1] = [deck(s), deck(s + 1)];
       const c = tone(base, 0.16, s, side, 3);
@@ -135,7 +141,7 @@ function stone(f: Frame, seg: [number, number]): void {
     if (!grand) continue;
     const size = road > 0.3 ? 0.15 : 0.1;
     for (const p of piers) {
-      if (occupied(f, Math.min(seg[1] - 1, p.c)) || housed(f, p.c - 0.02, side) || housed(f, p.c + 0.02, side)) continue;
+      if (bare(v, p.c) || occupied(f, Math.min(seg[1] - 1, p.c)) || housed(f, p.c - 0.02, side) || housed(f, p.c + 0.02, side)) continue;
       const o = side * (road - 0.02);
       const h = deck(p.c);
       post(f, p.c, o, h - 0.1, h + 0.32, size, tone(base, 0.1, p.c, side).multiplyScalar(1.05));
@@ -280,7 +286,7 @@ function timber(f: Frame, [a, b]: [number, number]): void {
     const p = Math.min(b - thick / 2, Math.max(a + thick / 2, s));
     const g = low(p);
     const h = deck(p);
-    for (const o of [-legs, legs]) if (!occupied(f, Math.min(b - 1, s))) post(f, p, o, h - 0.03, h + 0.24, cart ? 0.06 : 0.04, tone(BEAM, 0.2, s, o, 1));
+    for (const o of [-legs, legs]) if (!occupied(f, Math.min(b - 1, s)) && !bare(v, s) && !(v.end?.look === 'molo' && v.end.at === 1 && s === v.len)) post(f, p, o, h - 0.03, h + 0.24, cart ? 0.06 : 0.04, tone(BEAM, 0.2, s, o, 1));
     if (g > h - 0.1) continue;
     for (const o of [-legs, legs]) post(f, p, o, g - 0.15, h - 0.035, thick, tone(BEAM, 0.24, s, o));
     if (h - g < 0.55) continue;
@@ -289,7 +295,7 @@ function timber(f: Frame, [a, b]: [number, number]): void {
     if (cart) for (const o of [-legs, legs]) for (const t of [-1, 1]) if (p + t * 0.4 > a && p + t * 0.4 < b) m.branch(at(p, o, h - 0.45), at(p + t * 0.4, o, h - 0.09), 0.025, 0.025, BEAM);
   }
   for (let s = a; s < b - 1e-6; s++) {
-    for (const o of [-legs, legs]) if (!occupied(f, s)) for (const rail of cart ? [0.13, 0.22] : [0.2]) bar(f, s, s + 1, o - 0.014, o + 0.014, deck(s) + rail, deck(s + 1) + rail, deck(s) + rail + 0.028, deck(s + 1) + rail + 0.028, tone(WOOD, 0.24, s, o, rail));
+    for (const o of [-legs, legs]) if (!occupied(f, s) && !bare(v, s)) for (const rail of cart ? [0.13, 0.22] : [0.2]) bar(f, s, s + 1, o - 0.014, o + 0.014, deck(s) + rail, deck(s + 1) + rail, deck(s) + rail + 0.028, deck(s + 1) + rail + 0.028, tone(WOOD, 0.24, s, o, rail));
   }
 }
 
@@ -323,7 +329,7 @@ function towerFrame(f: Frame, t: BridgeTower): Tower {
   return { ...size, c: t.i + 0.5, base, top: base + size.top };
 }
 /** Kvádr v souřadnicích mostu: s po délce, o napříč. */
-function block(f: Frame, s: number, o: number, ls: number, lo: number, y0: number, y1: number, c: THREE.Color, turn = 0): void {
+export function block(f: Frame, s: number, o: number, ls: number, lo: number, y0: number, y1: number, c: THREE.Color, turn = 0): void {
   const [x, , z] = f.at(s, o, 0);
   f.m.box(x, z, ls, lo, y0, y1, c, f.angle + turn);
 }

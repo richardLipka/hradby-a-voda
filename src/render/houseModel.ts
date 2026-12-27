@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type Exit, exitsOf, houseCovers, inBody, isMasonry, NO_PLASTER, type Lean, SIDES, soleOf } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import { roadTouch } from '../sim/roads';
+import { isMiddle } from '../sim/viaducts';
 import type { World } from '../sim/world';
 import { hash, type MeshBuilder } from './meshBuilder';
 import { churchModel, kasbahBand } from './church';
@@ -147,6 +148,11 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
   /** Kde ústí průjezd na nádvoří. */
   const mouths = new Map(plan.ways.flatMap((v) => { const [a, b] = [v.tiles[0]!, v.tiles[v.tiles.length - 1]!]; return [[segs[0]!.find((s) => s.x === a[0] && s.y === a[1] && s.d === v.out), v], [segs[0]!.find((s) => s.x === b[0] && s.y === b[1] && s.d === (v.out + 2) % 4), v]] as const; }));
   const wayLook = (c: THREE.Color): WayStyle => ({ color: c, shape: desert ? 'keel' : hash(seed, 88) < 0.4 ? 'pointed' : 'round', wood: tint(TIMBER, 1.25) });
+  /** Dům na mostě: ke které zdi vede prostředkem mostu cesta. */
+  const span = w.viaductAt(...tiles[0]!);
+  const toRoad = (s: Seg): boolean => { const [i, j] = [s.x + SIDES[s.d]![0], s.y + SIDES[s.d]![1]]; return span !== null && w.isLand(i, j) && w.viaductAt(i, j) === span && isMiddle(w.spanRule(span), span, i, j); };
+  /** Na mostě se obchoduje: krámky má většina domů a po celé délce. */
+  const market = span !== null && rule.rank === 'town' && hash(seed, 61) < 0.85;
   for (const v of plan.ways) {
     const [a, b] = [...mouths].filter(([s, o]) => s && o === v).map(([s]) => s!);
     if (a && b) wayTunnel(m, a, b, v, h, wayLook(color(materialAt(w, a.x, a.y, 0))));
@@ -234,9 +240,15 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       if (s === door) {
         const wide = facade === 'risalit' && s.len > 0.64;
         const f = wide ? bulge(m, w, s, mat, c, y0, h, true, desert, part.n === 1, flat) : s;
-        const selling = rule.rank === 'town' && !part.tower && !plan.sacred && part.n > 1 && s.len > 0.62 && bridge !== 0 && !straight && hash(seed, 61) < 0.6;
+        const selling = market && toRoad(s) ? s.len > 0.62 : rule.rank === 'town' && !part.tower && !plan.sacred && part.n > 1 && s.len > 0.62 && bridge !== 0 && !straight && hash(seed, 61) < 0.6;
         doorway(m, w, f, rule, mat, base, selling ? -0.2 : 0, true, plan.door!.kind === 'dvirka');
         if (selling) { shop(m, f, f.mid + 0.14, base, masonry, seed, !covered(s)); if (f.len > 0.3 && !covered(s)) sign(m, f, f.mid - 0.05, base + 0.56, seed); } else windows(m, f, look, y0, true, part.tower);
+        continue;
+      }
+      if (k === 0 && market && s.len > 0.4 && toRoad(s)) {
+        // Vedle dveří pokračují další výklady, každý s jiným zbožím.
+        const at = s.len > 0.85 ? [-0.23, 0.23] : [0];
+        for (const [i, u] of at.entries()) shop(m, s, s.mid + u, base, masonry, Math.floor(hash(seed, s.x, s.y, i) * 1e6), !covered(s));
         continue;
       }
       if (next && next.n === k && !terraces.has(next) && s.len > 0.45) { terraces.add(next); terraceDoor(m, s, y0, masonry, desert); windows(m, s, look, y0, true); continue; }

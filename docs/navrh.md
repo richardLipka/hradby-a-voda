@@ -159,6 +159,10 @@ zůstávají. Staví se tažením z břehu na břeh, rovné kusy břehu se samy 
   městské domy z hrázdění a dřeva, nejvýš dvě podlaží. Nesmí na padací díl, k mostní věži na stejném dílku ani vedle hradby
   uprostřed. Dveře mají do prostředka mostu, stojí na mostovce a přečnívají přes kraj na trámech se vzpěrami. S domem na břehu
   se nespojí. Vodě pod mostem nepřekážejí. Mazání bere nejdřív podlaží, potom most.
+- **Krámky na mostě**: většina domů na mostě má v přízemí směrem k cestě výklady s pultem a plátěnou stříškou, vedle dveří i na dalších čtvercích domu.
+- **Volný konec** (`end` u mostu, `end` v příkazu `span`): most nemusí dojít na druhý břeh. Začíná na břehu a končí nad vodou nebo údolím jako *molo*
+  (úvazné kůly, žebřík, lucerna, bez zábradlí na posledním dílku), nebo jako *nedokončený most* (zazubené zdivo, lešení, jeřáb, zábrana). Dojde se
+  na konec a dál ne, terén pod koncem se smí měnit a poslední dílek nemůže být padací. Vzhled je v `src/render/bridgeEnds.ts`.
 - Mostní věž s bránou může stát na kterémkoli dílku kromě padacího, i uprostřed. Má dvě výšky a podobu podle mostu: rám se
   stříškou na lávce, roubená věž, kamenná s cimbuřím, na velkém mostě s nárožními věžičkami. Zabere celou šířku a zavřená brána
   nepustí nikoho. Vrata má na obou koncích a zavírají se naráz. Střecha jde přidat i sundat. Z věže se vyjde na ochoz hradby, která na ni na mostě navazuje; smazat jde dřív než most.

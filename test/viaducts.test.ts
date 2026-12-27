@@ -21,6 +21,46 @@ const visit = (w: World, x: number, y: number, up = false, seconds = 40): boolea
 };
 const make = (depth: number, extra: Partial<MapFile> = {}, right = 9): World => custom(18, valley(depth, right), { units: worker, ...extra });
 
+describe('volný konec mostu', () => {
+  const looks = ['molo', 'stavba'] as const;
+  const build = (w: World, kind: string, look: typeof looks[number], x0: number, x1: number): string | undefined => { w.events.length = 0; w.apply({ type: 'span', kind, x0, y0: 8, x1, y1: 8, free: true, end: look }); return w.events[0]?.text; };
+  it.each(['lavka', 'povozy', 'kamenny', 'velky'])('%s: skončí nad vodou, dá se po něm dojít na konec a dál ne', (kind) => {
+    for (const look of looks) for (const back of [false, true]) {
+      const w = make(3, { units: [{ kind: 'worker', x: back ? 16 : 2, y: 8 }] });
+      expect(build(w, kind, look, back ? 16 : 2, back ? 10 : 8)).toBeUndefined();
+      expect(w.viaducts).toMatchObject([back ? { x: 10, len: 4, ha: 4.5, hb: 4.5, end: { at: 0, look } } : { x: 4, len: 5, ha: 4.5, hb: 4.5, end: { at: 1, look } }]);
+      expect([...structuresGeometry(w).getAttribute('position').array].every(Number.isFinite)).toBe(true);
+      expect(visit(w, back ? 10 : 8, 8, true)).toBe(true);
+      expect(visit(w, 8, 8 + 5)).toBe(false);
+      for (const o of [World.load(JSON.parse(JSON.stringify(w.save())), rules), new World(JSON.parse(JSON.stringify(w.toMap('x', 'x', ''))), rules)]) expect(o.viaducts).toEqual(w.viaducts);
+    }
+  });
+  it('nezačne ve vodě, neskončí na břehu a konec nejde udělat padací', () => {
+    expect(build(make(3), 'povozy', 'molo', 8, 11)).toMatch(/Začni táhnout/);
+    expect(build(make(3), 'povozy', 'molo', 2, 16)).toMatch(/už je břeh/);
+    const w = make(3);
+    build(w, 'povozy', 'molo', 2, 8);
+    w.apply({ type: 'draw', tile: w.tile(8, 8), on: true, free: true });
+    expect(w.viaducts[0]!.draw).toBe(-1);
+    w.apply({ type: 'draw', tile: w.tile(6, 8), on: true, free: true });
+    expect(w.viaducts[0]!.draw).toBe(2);
+  });
+  it('ukázková mola a nedostavěné mosty odpovídají tomu, co jde postavit', () => {
+    const w = new World(loadMap('podmosti'), rules);
+    const loose = w.viaducts.filter((v) => v.end);
+    expect(loose.length).toBe(4);
+    for (const v of loose) {
+      const only = new World({ ...loadMap('podmosti'), bridges: [] }, rules);
+      const mid = v.kind === 'velky' ? 1 : 0;
+      const [a, b] = [0, v.len - 1].map((i) => (v.dir === 0 ? [v.x + i, v.y + mid] : [v.x + mid, v.y + i]) as [number, number]) as [[number, number], [number, number]];
+      const [from, to] = v.end!.at === 1 ? [a, b] : [b, a];
+      const { span: s, problem } = planSpan(only, only.rules, v.kind, ...from, ...to, v.end!.look);
+      expect(problem).toBeNull();
+      expect(s).toEqual(v);
+    }
+  });
+});
+
 describe('stavba mostu přes údolí', () => {
   it('sám odřízne rovné břehy a drží se výšky břehu', () => {
     const w = make(3);

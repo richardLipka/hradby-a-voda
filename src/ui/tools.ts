@@ -1,4 +1,5 @@
 import type { DoorKind } from '../sim/houses';
+import type { EndLook } from '../sim/viaducts';
 import type { Land, StructureType, TreeRule } from '../sim/rules';
 
 export type ToolId = 'unit' | StructureType | 'door' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
@@ -103,6 +104,8 @@ export interface ToolSettings {
   towerDoor: number;
   /** Druh mostu přes údolí z bridges.json, null = padací most na jeden dílek. */
   spanKind: string | null;
+  /** Druhý konec mostu: null = na břehu, jinak zůstane nad vodou. */
+  spanEnd: EndLook | null;
   /** Staví se mostní věž, ne most. */
   bridgeTower: boolean;
   /** 0 nízká, 1 vysoká */

@@ -51,7 +51,7 @@ class Game {
   private ghostKey = '';
   private readonly canvas = $<HTMLCanvasElement>('view');
   private readonly keys = new Set<string>();
-  private readonly s: ToolSettings = { tool: 'unit', road: 'pesina', clutterMode: 'one', clutterKind: 'lavicka', clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], houseBig: false, housePlaster: null, housePaint: false, houseQuoins: null, houseTall: null, doorKind: 'dvere', brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
+  private readonly s: ToolSettings = { tool: 'unit', road: 'pesina', clutterMode: 'one', clutterKind: 'lavicka', clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   private pointer = { x: 0, y: 0, inside: false };
   private clock: { text: HTMLElement; hour: HTMLInputElement } | null = null;
   /** Naposledy položená věc a kde přitom byla myš. */
@@ -634,7 +634,7 @@ class Game {
   }
 
   private plan(a: THREE.Vector3, b: THREE.Vector3): ReturnType<typeof planSpan> {
-    return planSpan(this.world, this.world.rules, this.s.spanKind!, Math.floor(a.x), Math.floor(a.z), Math.floor(b.x), Math.floor(b.z));
+    return planSpan(this.world, this.world.rules, this.s.spanKind!, Math.floor(a.x), Math.floor(a.z), Math.floor(b.x), Math.floor(b.z), this.s.spanEnd);
   }
 
   /** Most přes údolí, na jehož volnou mostovku myš míří; null, když ukazuje pod něj. */
@@ -824,7 +824,7 @@ class Game {
       this.hover(); // rychlé kliknutí mezi dvěma snímky se nesmí ztratit
       const p = this.target() ?? d.from;
       this.drag = null;
-      if (this.s.tool === 'bridge' && this.s.spanKind !== null) this.command({ type: 'span', kind: this.s.spanKind, x0: Math.floor(d.from.x), y0: Math.floor(d.from.z), x1: Math.floor(p.x), y1: Math.floor(p.z), free: this.s.free });
+      if (this.s.tool === 'bridge' && this.s.spanKind !== null) this.command({ type: 'span', kind: this.s.spanKind, x0: Math.floor(d.from.x), y0: Math.floor(d.from.z), x1: Math.floor(p.x), y1: Math.floor(p.z), free: this.s.free, ...(this.s.spanEnd ? { end: this.s.spanEnd } : {}) });
       if (this.s.tool === 'wall') this.command({ type: 'build', structure: 'wall', tiles: this.wallTiles(d.from, p), free: this.s.free, spec: this.spec('wall') });
       if (this.layingRoad()) this.command({ type: 'road', tiles: this.wallTiles(d.from, p), road: this.s.road });
       if (this.s.tool === 'clutter') this.dropClutter(d.from, p);
@@ -984,6 +984,8 @@ class Game {
         );
       } else if (kind) {
         box.append(
+          select<ToolSettings['spanEnd']>('Druhý konec', s.spanEnd, [[null, 'na druhém břehu'], ['molo', 've vodě: molo'], ['stavba', 've vodě: nedokončený most']], (v) => { s.spanEnd = v; this.refreshOptions(); }),
+          ...(s.spanEnd ? [el('p', {}, 'Začni na břehu a táhni nad vodu. Most skončí tam, kde pustíš myš.')] : []),
           el('p', {}, `Pilíře nejvýš ${kind.maxHeight} ${kind.maxHeight < 5 ? 'úrovně' : 'úrovní'}${kind.material === 'stone' ? ', po třech úrovních přibude patro oblouků a cesta nahoře se zúží: dvě patra pro povoz, tři jen lávka' : ''}. Konce se smí výškou lišit o 1. ${kind.material === 'stone' ? 'Unese každou hradbu.' : kind.maxWall < 2 ? 'Unese jen dřevěnou hradbu, ne tu pro povoz.' : 'Unese jen dřevěnou hradbu.'}`),
           check('Stavět zdarma', s.free, (v) => { s.free = v; }), el('p', {}, `Cena za dílek${kind.material === 'stone' ? ' a patro' : ''}: ${price(Object.entries(kind.cost))}`),
         );
