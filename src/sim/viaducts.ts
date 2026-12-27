@@ -200,28 +200,17 @@ export function houseOnSpan(w: World, v: Viaduct, x: number, y: number, style: s
   return null;
 }
 
-export interface SpanPlan { span: Viaduct | null; tiles: [number, number][]; cost: [string, number][]; problem: string | null }
+export interface SpanPlan { span: Viaduct | null; tiles: [number, number][]; cost: [string, number][]; problem: string | null; /** Nedokončený most, který se plánem prodlouží nebo dostaví. */ old?: Viaduct }
 
 export function spanCost(rule: SpanRule, len: number, tiers: number): [string, number][] {
   return Object.entries(rule.cost).map(([r, n]) => [r, Math.ceil(n * len * tiers)]);
 }
+const levelsText = (h: number): string => (Math.round((h / LEVEL_H) * 10) / 10).toLocaleString('cs-CZ');
 
-/**
- * Most mezi dvěma místy. Rovné břehy se samy odříznou, takže stačí táhnout zhruba z jedné strany na druhou.
- * S look vede most ze břehu, kde tažení začalo, a končí nad vodou nebo údolím tam, kde skončilo.
- */
-export function planSpan(w: World, rules: Rules, kind: string, x0: number, y0: number, x1: number, y1: number, look: EndLook | null = null): SpanPlan {
-  const rule = rules.spans[kind];
-  if (!rule) return { span: null, tiles: [], cost: [], problem: 'Takový most neexistuje.' };
-  const dir = Math.abs(x1 - x0) >= Math.abs(y1 - y0) ? 0 : 1;
-  const n = (dir === 0 ? Math.abs(x1 - x0) : Math.abs(y1 - y0)) + 1;
-  // Táhne se středem mostu.
-  const mid = (rule.tiles - 1) / 2;
-  const v: Viaduct = { kind, dir, x: dir === 0 ? Math.min(x0, x1) : x0 - mid, y: dir === 0 ? y0 - mid : Math.min(y0, y1), len: n, ha: 0, hb: 0, draw: -1, open: true, tiers: 1, towers: [] };
-  const whole = spanTiles(rule, v).filter(([x, y]) => w.isLand(x, y));
-  const fail = (problem: string, tiles = whole): SpanPlan => ({ span: null, tiles, cost: [], problem });
+/** Co se dá říct o březích podél plánovaného mostu; dílky se počítají od jeho začátku. */
+function banks(w: World, rule: SpanRule, v: Viaduct): { end(i: number, side: -1 | 1): number | null; spare(i: number, side: -1 | 1): boolean; sea(i: number): boolean } {
   const rows = Array.from({ length: rule.tiles }, (_, r) => r);
-
+  const mid = (rule.tiles - 1) / 2;
   /** Výška konce: co je za hranou dílku i na straně -1 nebo 1. */
   const end = (i: number, side: -1 | 1): number | null => {
     if (rows.some((r) => { const [x, y] = spanTile(v, i + side, r); return !w.isLand(x, y) || w.viaductAt(x, y) !== null; })) return null;
@@ -233,17 +222,110 @@ export function planSpan(w: World, rules: Rules, kind: string, x0: number, y0: n
     const edge = [0, 1].map((k) => { const [px, py] = spanTile(v, side < 0 ? i : i + 1, mid + k); return w.vertexHeight(px, py); });
     return Math.max(...edge) - Math.min(...edge) > LEVEL_H + EPS ? null : Math.max(...edge);
   };
+  /** Je dílek ještě rovný břeh, takže most může začít až za ním? */
   const spare = (i: number, side: -1 | 1): boolean => {
     if (rows.some((r) => { const [x, y] = spanTile(v, i, r); return !w.isLand(x, y) || w.structureAt(x, y) !== null; })) return true;
     const c = w.corners(...spanTile(v, i, mid));
     const h = end(i, side);
     return Math.max(...c) - Math.min(...c) < EPS && (h === null || h <= c[0]! + EPS);
   };
+  return { end, spare, sea: (i) => rows.some((r) => !w.isLand(...spanTile(v, i, r))) };
+}
+
+/** Projde hotový návrh mostu a doplní patra a cenu. Když most old prodlužuje, platí se jen to nové. */
+function finish(w: World, rule: SpanRule, v: Viaduct, old?: Viaduct): SpanPlan {
+  const tiles = spanTiles(rule, v);
+  const { ha, hb } = v;
+  const fail = (problem: string): SpanPlan => ({ span: null, tiles, cost: [], problem });
+  if (Math.abs(ha - hb) > LEVEL_H + EPS) return fail(`Konce mostu se výškou liší o ${levelsText(Math.abs(ha - hb))}, smí nejvýš o 1 úroveň.`);
+  for (const [x, y] of tiles) {
+    const under = w.viaductAt(x, y);
+    if (old && under === old) continue;
+    if (under) return fail('Sem už jeden most zasahuje.');
+    if (w.structureAt(x, y) || w.rocks[w.tile(x, y)]! > 0) return fail('V cestě mostu něco stojí.');
+  }
+  for (let i = 1; i < v.len; i++) if (Math.max(...crossHeights(w, rule, v, i)) > ha + ((hb - ha) * i) / v.len + 0.01) return fail('Most by vedl skrz kopec.');
+  if (v.end && Math.max(...crossHeights(w, rule, v, v.end.at === 1 ? v.len : 0)) > ha - 0.1) return fail('Volný konec musí být nad vodou nebo nad údolím, tady už je břeh.');
+  const high = spanHeight(w, rule, v);
+  if (high < 0.1) return fail('Tady není co přemostit. Táhni z jednoho břehu na druhý.');
+  if (high > rule.maxHeight * LEVEL_H + EPS) return fail(`Pilíře by měly výšku ${levelsText(high)}, ${rule.name.toLowerCase()} unese nejvýš ${rule.maxHeight}.`);
+  v.tiers = old ? Math.max(old.tiers, tiersOf(w, rule, v)) : tiersOf(w, rule, v);
+  if (!old) return { span: v, tiles, cost: spanCost(rule, v.len, v.tiers), problem: null };
+  if (v.tiers !== old.tiers && (old.towers.length > 0 || spanTiles(rule, old).some(([x, y]) => w.structureAt(x, y)))) return fail('Tady je hlouběji: most by musel mít další patro oblouků a nahoře by se zúžil. Nejdřív z něj ukliď stavby.');
+  const paid = new Map(spanCost(rule, old.len, old.tiers));
+  return { span: v, tiles, cost: spanCost(rule, v.len, v.tiers).map(([r, n]): [string, number] => [r, n - (paid.get(r) ?? 0)]).filter(([, n]) => n > 0), problem: null, old };
+}
+
+/** Most s volným koncem, který stojí na tomhle čtverci nebo na něj svým koncem míří. */
+export function looseSpan(w: World, x: number, y: number): Viaduct | null {
+  if (!w.isLand(x, y)) return null;
+  const here = w.viaductAt(x, y);
+  if (here) return here.end ? here : null;
+  return w.viaducts.find((v) => v.end && isMiddle(w.spanRule(v), v, x, y) && sliceOf(v, x, y) === (v.end.at === 1 ? v.len : -1)) ?? null;
+}
+
+/** Prodlouží nedokončený most až ke čtverci x, y; s look zůstane konec volný, bez něj se dostaví na břeh. */
+function extendSpan(w: World, old: Viaduct, x: number, y: number, look: EndLook | null): SpanPlan {
+  const rule = w.spanRule(old);
+  const { at: free } = old.end!;
+  const s = sliceOf(old, x, y);
+  let grow = Math.max(0, free === 1 ? s + 1 - old.len : -s);
+  /** Celý most, když mu přibude n dílků. */
+  const grown = (n: number): Viaduct => {
+    const [px, py] = spanTile(old, free === 1 ? 0 : -n, 0);
+    const k = free === 1 ? 0 : n;
+    const { end: _, ...rest } = old;
+    return { ...rest, x: px, y: py, len: old.len + n, draw: old.draw < 0 ? -1 : old.draw + k, towers: old.towers.map((t) => ({ ...t, i: t.i + k })) };
+  };
+  const side = free === 1 ? 1 : -1;
+  /** Kolikátý je poslední dílek, když jich přibude n; počítá se od začátku starého mostu. */
+  const last = (n: number): number => (free === 1 ? old.len - 1 + n : -n);
+  const b = banks(w, rule, old);
+  while (grow > 0 && (look === null ? b.spare(last(grow), side) : b.sea(last(grow)))) grow--;
+  const v = grown(grow);
+  const from = free === 1 ? old.ha : old.hb;
+  const to = look === null ? b.end(last(grow), side) : from;
+  if (to === null || to < from - LEVEL_H - EPS) return { span: null, tiles: spanTiles(rule, v).filter(([i, j]) => w.isLand(i, j)), cost: [], problem: 'Nedokončený most tu nemá pevný a rovný břeh. Táhni až na něj, nebo most jen prodluž.' };
+  Object.assign(v, free === 1 ? { hb: to } : { ha: to });
+  if (look !== null) { Object.assign(v, { ha: from, hb: from }); v.end = { at: free, look }; }
+  return finish(w, rule, v, old);
+}
+
+/** Nejbližší místo, kam jde nedokončený most rovně dostavět, nebo null. */
+export function finishAt(w: World, v: Viaduct): { x: number; y: number; plan: SpanPlan } | null {
+  if (!v.end) return null;
+  const mid = (w.spanRule(v).tiles - 1) / 2;
+  for (let n = 0; ; n++) {
+    const [x, y] = spanTile(v, v.end.at === 1 ? v.len - 1 + n : -n, mid);
+    if (!w.isLand(x, y)) return null;
+    const plan = extendSpan(w, v, x, y, null);
+    if (plan.span) return { x, y, plan };
+  }
+}
+
+/**
+ * Most mezi dvěma místy. Rovné břehy se samy odříznou, takže stačí táhnout zhruba z jedné strany na druhou.
+ * S look vede most ze břehu, kde tažení začalo, a končí nad vodou nebo údolím tam, kde skončilo.
+ * Tažení od volného konce nedokončeného mostu (nebo z druhého břehu k němu) ho prodlouží; druh pak určuje on.
+ */
+export function planSpan(w: World, rules: Rules, kind: string, x0: number, y0: number, x1: number, y1: number, look: EndLook | null = null): SpanPlan {
+  const open = looseSpan(w, x0, y0);
+  if (open) return extendSpan(w, open, x1, y1, look);
+  const other = look === null ? looseSpan(w, x1, y1) : null;
+  if (other && isMiddle(w.spanRule(other), other, x0, y0)) return extendSpan(w, other, x0, y0, null);
+  const rule = rules.spans[kind];
+  if (!rule) return { span: null, tiles: [], cost: [], problem: 'Takový most neexistuje.' };
+  const dir = Math.abs(x1 - x0) >= Math.abs(y1 - y0) ? 0 : 1;
+  const n = (dir === 0 ? Math.abs(x1 - x0) : Math.abs(y1 - y0)) + 1;
+  // Táhne se středem mostu.
+  const mid = (rule.tiles - 1) / 2;
+  const v: Viaduct = { kind, dir, x: dir === 0 ? Math.min(x0, x1) : x0 - mid, y: dir === 0 ? y0 - mid : Math.min(y0, y1), len: n, ha: 0, hb: 0, draw: -1, open: true, tiers: 1, towers: [] };
+  const fail = (problem: string): SpanPlan => ({ span: null, tiles: spanTiles(rule, v).filter(([x, y]) => w.isLand(x, y)), cost: [], problem });
+  const { end, spare, sea } = banks(w, rule, v);
   let a = 0;
   let b = n - 1;
   // Volný konec zůstane tam, kam ho hráč dotáhl, jen neleze do moře.
   const loose = look === null ? null : (dir === 0 ? x1 >= x0 : y1 >= y0) ? 1 : 0;
-  const sea = (i: number): boolean => rows.some((r) => !w.isLand(...spanTile(v, i, r)));
   while (a <= b && (loose === 0 ? sea(a) : spare(a, -1))) a++;
   while (b >= a && (loose === 1 ? sea(b) : spare(b, 1))) b--;
   if (a > b) return fail(look === null ? 'Tady není co přemostit. Táhni z jednoho břehu na druhý.' : 'Začni táhnout na břehu a pokračuj nad vodu.');
@@ -252,20 +334,7 @@ export function planSpan(w: World, rules: Rules, kind: string, x0: number, y0: n
   if (ha === null || hb === null) return fail(loose === null ? 'Konec mostu nemá pevný a rovný břeh. Když má skončit ve vodě, vyber molo nebo nedokončený most.' : 'Začni táhnout na pevném a rovném břehu.');
   [v.x, v.y] = spanTile(v, a, 0);
   Object.assign(v, { len: b - a + 1, ha, hb, ...(loose === null ? {} : { end: { at: loose, look } }) });
-  const tiles = spanTiles(rule, v);
-  const levels = (h: number): string => (Math.round((h / LEVEL_H) * 10) / 10).toLocaleString('cs-CZ');
-  if (Math.abs(ha - hb) > LEVEL_H + EPS) return fail(`Konce mostu se výškou liší o ${levels(Math.abs(ha - hb))}, smí nejvýš o 1 úroveň.`, tiles);
-  for (const [x, y] of tiles) {
-    if (w.viaductAt(x, y)) return fail('Sem už jeden most zasahuje.', tiles);
-    if (w.structureAt(x, y) || w.rocks[w.tile(x, y)]! > 0) return fail('V cestě mostu něco stojí.', tiles);
-  }
-  for (let i = 1; i < v.len; i++) if (Math.max(...crossHeights(w, rule, v, i)) > ha + ((hb - ha) * i) / v.len + 0.01) return fail('Most by vedl skrz kopec.', tiles);
-  if (loose !== null && Math.max(...crossHeights(w, rule, v, loose === 1 ? v.len : 0)) > ha - 0.1) return fail('Volný konec musí být nad vodou nebo nad údolím, tady už je břeh.', tiles);
-  const high = spanHeight(w, rule, v);
-  if (high < 0.1) return fail('Tady není co přemostit. Táhni z jednoho břehu na druhý.', tiles);
-  if (high > rule.maxHeight * LEVEL_H + EPS) return fail(`Pilíře by měly výšku ${levels(high)}, ${rule.name.toLowerCase()} unese nejvýš ${rule.maxHeight}.`, tiles);
-  v.tiers = tiersOf(w, rule, v);
-  return { span: v, tiles, cost: spanCost(rule, v.len, v.tiers), problem: null };
+  return finish(w, rule, v);
 }
 
 /** Navazuje konec mostu na to, co je na sousedním čtverci ve směru d? */

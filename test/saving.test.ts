@@ -28,6 +28,7 @@ function mess(w: World): void {
   for (let i = 0; i < 3; i++) w.apply({ type: 'build', structure: 'house', tiles: [at(0, 1, 1), at(0, 2, 1)], free: true, spec });
   w.apply({ type: 'build', structure: 'house', tiles: [at(0, 1, 2)], free: true, spec: { style: 'mestska', material: 'drevo' } });
   for (const [k, kind] of [[0, 'vrata'], [1, 'dvere'], [2, 'zadne']] as const) w.apply({ type: 'houseDoor', tile: at(0, 1, 1), side: 3, floor: k, kind });
+  w.apply({ type: 'cut', tile: at(0, 2, 1), floor: 1, on: true, look: 'sloupky', extras: ['lucerna'] });
   w.apply({ type: 'dress', tiles: [at(0, 1, 1)], tall: true });
   w.apply({ type: 'build', structure: 'tower', tiles: [at(1, 1, 1)], free: true, spec: { kind: 'cihla', size: 1, round: false, roof: true, auto: false } });
   w.apply({ type: 'clutter', tile: at(2, 1, 1), slot: CENTER + 3, kind: 'susak_strecha' });

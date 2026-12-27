@@ -1,3 +1,5 @@
+import { CUT_EXTRAS, CUT_LOOKS, type CutExtra, type CutLook } from './houses';
+
 /** Pravidla hry načtená z JSON souborů ve složce public/data. */
 export type ResourceId = string;
 export type StructureType = 'house' | 'tower' | 'wall' | 'gate' | 'bridge';
@@ -65,6 +67,25 @@ export interface HouseMaterialRule {
 export const ROOF_SHAPES = ['gable', 'halfhip', 'hip', 'stepped', 'parapet', 'battlement', 'terrace', 'dome', 'cupolas'] as const;
 export type RoofShape = (typeof ROOF_SHAPES)[number];
 /** Zástavba: vesnická, městská, hradní, pouštní. Délky jsou v hranách čtverce. */
+export interface CraftRule {
+  name: string;
+  /** Vesnické řemeslo mění celý dům, městské má vývěsní štít. */
+  rank: 'village' | 'town';
+  /** Kdy dům řemeslo dostane sám. Platí první řemeslo, kterému dům vyhoví; bez pravidla jde vybrat jen ručně. */
+  when?: CraftWhen;
+  /** Čím se dům liší od ostatních. */
+  look: string;
+}
+export const CRAFT_PLACES = ['cesta', 'voda', 'proud', 'brana', 'volno'] as const;
+export interface CraftWhen {
+  /** Materiály přízemí a všech vyšších podlaží. */
+  ground?: string[];
+  upper?: string[];
+  /** Nejméně a nejvíc podlaží v nejvyšším místě a čtverců domu. */
+  floors?: [number, number];
+  tiles?: [number, number];
+  near?: (typeof CRAFT_PLACES)[number];
+}
 export interface HouseStyleRule {
   name: string;
   /** Zařazení nezávislé na kraji: podle něj se liší okna, dveře, výzdoba i to, co se pozná z půdorysu. */
@@ -90,12 +111,16 @@ export interface HouseStyleRule {
   porch: boolean;
   /** Největší velká budova v řadové zástavbě ve čtvercích; 0 = nedovolit. */
   block: number;
+  /** Podíl domů, které mají samy od sebe vývěsní štít; jen u měst. */
+  signs: number;
   /** Podíl míst mezi dvěma stejně vysokými domy, kde visí prádlo. */
   laundry: number;
   /** O kolik úrovní se smí lišit výšky terénu pod jedním domem. */
   spread: number;
   /** Vzdálenost volné zdi od kraje čtverce. */
   inset: number;
+  /** Lodžie vyříznutá do domu: z jakých tvarů vybírá a jak často má který doplněk. */
+  loggia: { looks: CutLook[]; extras: Partial<Record<CutExtra, number>> };
   /** Vzhled oken, dveří a střílen. */
   look: 'village' | 'town' | 'castle' | 'desert';
   /** shapes = tvary, z nichž si dům vybere podle svého čísla; dormers = podíl domů s vikýři, terraces = podíl nižších zděných částí s terasou. */
@@ -262,8 +287,12 @@ export interface ClutterRule {
   lands: Land[];
   /** Štítky pro rychlé hledání v katalogu. */
   tags: string[];
-  /** Nádrž, která se spojí se stejnou nádrží na sousedním čtverci. */
+  /** Nádrž, stan nebo molo, které se spojí se stejnou věcí na sousedním čtverci. */
   joins?: boolean;
+  /** Patří na vodu: loď plave, molo a kůly stojí na dně. */
+  water?: boolean;
+  /** Patří na ochoz hradby, na bránu nebo na věž, ne na zem. */
+  rampart?: boolean;
   /** O kolik čtverců chůze je dražší jít přes ni. */
   slow: number;
   /** Plot: jaká branka do něj patří; branka sama nic nemá. */
@@ -288,7 +317,7 @@ export interface Rules {
   soils: Record<string, SoilRule>;
   weather: WeatherRule;
   resources: Record<ResourceId, ResourceRule>;
-  houses: { materials: Record<string, HouseMaterialRule>; styles: Record<string, HouseStyleRule>; plasters: Record<string, { name: string; color: string }> };
+  houses: { materials: Record<string, HouseMaterialRule>; styles: Record<string, HouseStyleRule>; plasters: Record<string, { name: string; color: string }>; crafts: Record<string, CraftRule> };
   buildings: { house: RuinRule; tower: RuinRule; bridge: { name: string; cost: Record<string, number> }; walkway: { name: string; cost: Record<string, number> } };
   walls: Record<string, WallRule>;
   spans: Record<string, SpanRule>;
@@ -331,6 +360,8 @@ function validateClutter(c: Rules['clutter']): string[] {
     if (!lands(r.lands)) bad('.lands“ musí být seznam z evropa a poust.');
     if (!tagged(r.tags)) bad('.tags“ musí být seznam štítků ze začátku souboru.');
     if (r.joins && r.place !== 'center') bad('.joins“ patří jen k věci doprostřed čtverce.');
+    if (r.water && r.place !== 'center') bad('.water“ patří jen k věci doprostřed čtverce.');
+    if (r.rampart && r.place !== 'side') bad('.rampart“ patří jen k věci ke straně čtverce.');
     if (!(r.slow >= 0 && r.slow <= 20)) bad('.slow“ musí být od 0 do 20.');
     if (r.gate !== undefined && items[r.gate]?.place !== 'edge') bad('.gate“ musí být branka z tohoto souboru.');
   }
@@ -413,6 +444,12 @@ function validateHouses(r: Rules): string[] {
       if (!r.resources[res]) bad(`${id}“ stojí neznámou surovinu „${res}“.`);
     }
   }
+  for (const [id, c] of Object.entries(r.houses?.crafts ?? {})) {
+    if (!c.name || !c.look || (c.rank !== 'village' && c.rank !== 'town')) bad(`crafts.${id}“ potřebuje „name“, „look“ a „rank“ village nebo town.`);
+    for (const k of ['ground', 'upper'] as const) for (const m of c.when?.[k] ?? []) if (!materials[m]) bad(`crafts.${id}.when.${k}“ neznámý materiál „${m}“.`);
+    for (const k of ['floors', 'tiles'] as const) { const v = c.when?.[k]; if (v && !(v.length === 2 && v[0] >= 1 && v[1] >= v[0])) bad(`crafts.${id}.when.${k}“ musí být [nejméně, nejvíc].`); }
+    if (c.when?.near && !CRAFT_PLACES.includes(c.when.near)) bad(`crafts.${id}.when.near“ musí být jedno z: ${CRAFT_PLACES.join(', ')}.`);
+  }
   if (Object.keys(plasters).length === 0) errors.push('houses.json: chybí barvy omítek („plasters“).');
   for (const [id, x] of Object.entries(plasters)) color(`plasters.${id}.color`, x.color);
   for (const [id, x] of Object.entries(styles)) {
@@ -429,6 +466,8 @@ function validateHouses(r: Rules): string[] {
     if (!['village', 'town', 'castle', 'desert'].includes(x.look)) bad(`${id}.look“ musí být village, town, castle nebo desert.`);
     for (const k of ['row', 'bends', 'leans', 'arcades', 'porch', 'exits', 'plaster'] as const) if (typeof x[k] !== 'boolean') bad(`${id}.${k}“ musí být true nebo false.`);
     within(`${id}.laundry`, x.laundry, 0, 1);
+    if (!Array.isArray(x.loggia?.looks) || x.loggia.looks.length === 0 || x.loggia.looks.some((v) => !(v in CUT_LOOKS))) bad(`${id}.loggia.looks“ musí být seznam z: ${Object.keys(CUT_LOOKS).join(', ')}.`);
+    for (const [k, v] of Object.entries(x.loggia?.extras ?? {})) { if (!(k in CUT_EXTRAS)) bad(`${id}.loggia.extras“ nezná „${k}“.`); within(`${id}.loggia.extras.${k}`, v, 0, 1); }
     within(`${id}.roof.terraces`, x.roof?.terraces, 0, 1);
     if (!Array.isArray(x.roof?.shapes) || x.roof.shapes.length === 0 || x.roof.shapes.some((v) => !ROOF_SHAPES.includes(v))) bad(`${id}.roof.shapes“ musí být seznam z: ${ROOF_SHAPES.join(', ')}.`);
     within(`${id}.roof.dormers`, x.roof?.dormers, 0, 1);

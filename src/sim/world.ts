@@ -2,6 +2,7 @@ import {
   DIRS, DX, LEVEL_H, MAX_LEVEL, MAX_TREES, MIN_LEVEL, MAX_WALK_STEP, OUTER_LEVEL, SEA_LEVEL, SUB, TICKS_PER_SECOND, WATER_SUBSTEPS,
 } from './constants';
 import { findPath } from './path';
+import { rampartProblem } from './ramparts';
 import { centerItem, CENTER, type ClutterKinds, clutterProblem, edgeAt, edgeKey, fenceCost, fenceProblem, fieldProblem, hasClutter, itemCost, itemRule, SLOTS } from './clutter';
 import { type Area, furnish, type FurnishWish } from './furnish';
 import { Rng } from './rng';
@@ -12,7 +13,8 @@ import {
   type EndLook, isLoose, allPiers, pierHalf, bridgeTowerCost, clearBelow, deckMiddle, deckOf, deckSpot, isDeck, isMiddle, landing, laneOf, pierBetween, planSpan, reachOf, sliceOf, spanTiles, TIER_H, tierHalf, tiersOf, towerAt, towerBeside,
   houseOnSpan, housesOnSlice, type Viaduct, wallOnSpan,
 } from './viaducts';
-import { type DoorKind, doorProblem, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
+import { type CutExtra, type CutLook, cutAt, cutProblem, type DoorKind, doorProblem, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
+import { NO_CRAFT, pondPiers, settleRaces, shoreChanges } from './crafts';
 import { Water } from './water';
 
 export interface Structure extends WallSpec {
@@ -37,7 +39,7 @@ export interface Structure extends WallSpec {
   house?: HouseTile;
 }
 /** U věží a bran platí auto, dokud se výslovně nevypne; kind je pak jen pro stavbu bez hradby. */
-export type BuildSpec = Partial<WallSpec> & { auto?: boolean; round?: boolean; roof?: boolean; door?: number; /** Dům: zástavba a materiál přidávaného podlaží. */ style?: string; material?: string; /** Dům: stavět velkou budovu, viz HouseTile. */ big?: boolean; /** Dům: barva omítky. */ plaster?: string; /** Dům: nárožní kameny a okna přes dvě patra; bez údaje podle domu. */ quoins?: boolean; tall?: boolean };
+export type BuildSpec = Partial<WallSpec> & { auto?: boolean; round?: boolean; roof?: boolean; door?: number; /** Dům: zástavba a materiál přidávaného podlaží. */ style?: string; material?: string; /** Dům: stavět velkou budovu, viz HouseTile. */ big?: boolean; /** Dům: barva omítky. */ plaster?: string; /** Dům: nárožní kameny a okna přes dvě patra; bez údaje podle domu. */ quoins?: boolean; tall?: boolean; /** Dům: řemeslo, viz HouseTile. */ craft?: string };
 /** Tenký film po dešti sázení nebrání, louže už ano. Rákosiny snesou mělčinu. */
 const DRY_DEPTH = 0.02;
 const REED_DEPTH = 0.6;
@@ -92,8 +94,10 @@ export type Command =
   /** Přebarví celé domy; null = barvu si dům vybere sám. */
   /** Dveře do zdi domu na straně side v podlaží floor; null ruční volbu zruší. */
   | { type: 'houseDoor'; tile: number; side: number; floor: number; kind: DoorKind | null }
+  /** Vyřízne z domu blok, nad kterým je patro, nebo ho zase zazdí; look a extras null = podle zástavby. */
+  | { type: 'cut'; tile: number; floor: number; on: boolean; look?: CutLook | null; extras?: CutExtra[] | null; free?: boolean }
   /** Změní ozdoby celých domů; null = vybere si je dům sám. */
-  | { type: 'dress'; tiles: number[]; quoins?: boolean | null; tall?: boolean | null }
+  | { type: 'dress'; tiles: number[]; quoins?: boolean | null; tall?: boolean | null; craft?: string | null }
   /** Drobnost na místo čtverce podle clutter.ts; null ji odnese. */
   | { type: 'clutter'; tile: number; slot: number; kind: string | null }
   /** Plot nebo branka na hrany; null je zboří. */
@@ -551,7 +555,7 @@ export class World {
       }
     }
     if (s?.type === 'house') {
-      const z = unitBase(this, x, y) + (s.ruined ? this.rules.buildings.house.ruinHeight : houseHeight(this, s));
+      const z = unitBase(this, x, y) + (s.ruined ? this.rules.buildings.house.ruinHeight : cutAt(this, x, y, 0) ? 0 : houseHeight(this, s));
       const part = (c: number): number => (c === 0 ? -1 : c === SUB - 1 ? 1 : 0);
       for (let cy = 0; cy < SUB; cy++) for (let cx = 0; cx < SUB; cx++) if (houseCovers(this, x, y, part(cx), part(cy), 0)) raise(cx, cy, z);
       // Dům přilepený k hradbě vyplní i mezeru před ní a hradba, která do domu naráží, ji přemostí.
@@ -763,7 +767,7 @@ export class World {
     const y = Math.floor(t / this.w);
     const problem = this.houseProblem(t, spec, ruined);
     if (problem !== null) { this.events.push({ tile: t, text: problem }); return true; }
-    const wish = houseTile({ ...(spec.style === undefined ? {} : { style: spec.style }), ...(spec.material === undefined ? {} : { floors: [spec.material] }), ...(spec.big ? { big: true } : {}), ...(spec.plaster ? { plaster: spec.plaster } : {}), ...(spec.quoins === undefined ? {} : { quoins: spec.quoins }), ...(spec.tall === undefined ? {} : { tall: spec.tall }) }, this.rules);
+    const wish = houseTile({ ...(spec.style === undefined ? {} : { style: spec.style }), ...(spec.material === undefined ? {} : { floors: [spec.material] }), ...(spec.big ? { big: true } : {}), ...(spec.plaster ? { plaster: spec.plaster } : {}), ...(spec.quoins === undefined ? {} : { quoins: spec.quoins }), ...(spec.tall === undefined ? {} : { tall: spec.tall }), ...(spec.craft === undefined ? {} : { craft: spec.craft }) }, this.rules);
     const old = this.structures[t];
     const higher = old?.type === 'house' && !old.ruined && !ruined;
     if (!this.pay(floorCost(this.rules, wish.floors[0]!, higher ? 1 : wish.floors.length), free, t)) return false;
@@ -914,7 +918,7 @@ export class World {
     if (this.clutter.size === 0 && this.fences.size === 0 && !this.fields.some((k) => k > 0)) return;
     const taken = (x: number, y: number): boolean => this.structureAt(x, y) !== null || this.viaductAt(x, y) !== null;
     let changed = false;
-    for (const k of this.clutter.keys()) { const t = Math.floor(k / SLOTS); if (taken(t % this.w, Math.floor(t / this.w))) { this.clutter.delete(k); changed = true; } }
+    for (const [k, kind] of this.clutter) { const t = Math.floor(k / SLOTS); const [x, y] = [t % this.w, Math.floor(t / this.w)]; if (itemRule(this, kind)?.rampart ? rampartProblem(this, x, y, k % SLOTS) !== null : taken(x, y)) { this.clutter.delete(k); changed = true; } }
     for (const e of this.fences.keys()) { const { x, y, d } = edgeAt(this, e); if (taken(x, y) && taken(x + (d === 0 ? 1 : 0), y + d)) { this.fences.delete(e); changed = true; } }
     this.fields.forEach((k, t) => { if (k > 0 && taken(t % this.w, Math.floor(t / this.w))) { this.fields[t] = 0; changed = true; } });
     if (changed) this.rev.clutter++;
@@ -1352,13 +1356,15 @@ export class World {
         break;
       }
       case 'span': {
-        const { span, tiles, cost, problem } = planSpan(this, this.rules, c.kind, c.x0, c.y0, c.x1, c.y1, c.end);
+        const { span, tiles, cost, problem, old } = planSpan(this, this.rules, c.kind, c.x0, c.y0, c.x1, c.y1, c.end);
         const tile = this.tile(c.x0, c.y0);
         if (!span) { this.events.push({ tile, text: problem ?? 'Sem se most nevejde.' }); break; }
         if (!this.pay(cost, c.free, tile)) break;
         for (const [x, y] of tiles) { const t = this.tile(x, y); if (this.trees[t]!.length > 0) { this.trees[t] = []; this.rev.trees++; } }
-        this.setViaducts([...this.viaducts, span]);
-        this.refreshSpan(this.viaducts[this.viaducts.length - 1]!);
+        // Prodloužený most zůstane v seznamu na svém místě.
+        const at = old ? this.viaducts.indexOf(old) : this.viaducts.length;
+        this.setViaducts([...this.viaducts.slice(0, at), span, ...this.viaducts.slice(at + 1)]);
+        this.refreshSpan(this.viaducts[at]!);
         break;
       }
       case 'draw': {
@@ -1468,12 +1474,32 @@ export class World {
         this.rev.structures++;
         break;
       }
+      case 'cut': {
+        const [x, y] = [c.tile % this.w, Math.floor(c.tile / this.w)];
+        const h = this.structures[c.tile]?.house;
+        const old = cutAt(this, x, y, c.floor);
+        const why = old ? null : cutProblem(this, x, y, c.floor);
+        if (!h || (c.on ? why !== null : !old)) { if (c.on) this.events.push({ tile: c.tile, text: why ?? 'Vyříznout jde jen blok domu.' }); break; }
+        if (!c.on && !this.pay(floorCost(this.rules, h.floors[c.floor]!), c.free ?? true, c.tile)) break;
+        const cuts = (h.cuts ?? []).filter((e) => e.k !== c.floor);
+        if (c.on) cuts.push({ k: c.floor, ...(c.look ? { look: c.look } : {}), ...(c.extras ? { extras: [...c.extras] } : {}) });
+        if (cuts.length > 0) h.cuts = cuts.sort((a, b) => a.k - b.k); else delete h.cuts;
+        // Dveře zmizí i se zdí.
+        const doors = h.doors?.filter((e) => e.k !== c.floor);
+        if (c.on && h.doors) { if (doors!.length > 0) h.doors = doors!; else delete h.doors; }
+        this.refreshHouses(unitTiles(this, x, y));
+        break;
+      }
       case 'dress':
         for (const t of c.tiles) {
           const s = this.structures[t];
           if (s?.type !== 'house' || s.ruined) continue;
           for (const [x, y] of unitTiles(this, t % this.w, Math.floor(t / this.w))) {
             const h = this.structureAt(x, y)!.house!;
+            if (c.craft !== undefined && h.craft !== (c.craft ?? undefined) && (c.craft === null || c.craft === NO_CRAFT || this.rules.houses.crafts[c.craft]?.rank === this.rules.houses.styles[h.style]!.rank)) {
+              if (c.craft === null) delete h.craft; else h.craft = c.craft;
+              this.rev.structures++;
+            }
             for (const f of ['quoins', 'tall'] as const) {
               const v = c[f];
               if (v === undefined || h[f] === (v ?? undefined)) continue;
@@ -1679,6 +1705,11 @@ export class World {
     const s = this.structures[t];
     if (s?.type === 'house' && !s.ruined && !whole && s.house!.floors.length > this.rules.houses.styles[s.house!.style]!.minFloors) {
       s.house!.floors.pop();
+      // Lodžie bez patra nad sebou nemá co nést, zmizí s ním; nejnižší dům se místo toho zazdí.
+      const { minFloors } = this.rules.houses.styles[s.house!.style]!;
+      while (s.house!.floors.length > minFloors && cutAt(this, x, y, s.house!.floors.length - 1)) s.house!.floors.pop();
+      const cuts = s.house!.cuts?.filter((e) => e.k < s.house!.floors.length - 1);
+      if (cuts?.length) s.house!.cuts = cuts; else delete s.house!.cuts;
       const doors = s.house!.doors?.filter((e) => e.k < s.house!.floors.length);
       if (doors?.length) s.house!.doors = doors; else delete s.house!.doors;
       this.refreshHouses(unitTiles(this, x, y));
@@ -1744,7 +1775,20 @@ export class World {
       this.stepUnit(u, dt);
       this.tread(u, from);
     }
+    if (this.tick % 30 === 10) this.updateShores();
     if (this.tick % 15 === 0) { this.flood(15 * dt); this.coverTracks(15 * dt); }
+  }
+
+  /** Domům u vody přidá nebo vezme mlýnské kolo a molo, kolům náhon a rybníkům molo s pramicí. */
+  private updateShores(): void {
+    for (const { tile, shore } of shoreChanges(this)) {
+      const h = this.structures[tile]!.house!;
+      if (shore.length > 0) h.shore = shore; else delete h.shore;
+      this.rev.structures++;
+    }
+    if (settleRaces(this)) this.rev.structures++;
+    // Rybník se pozná, až se voda uklidní.
+    if (this.tick % 150 === 130 && pondPiers(this)) this.rev.structures++;
   }
 
   /** V zimě při mrazu padá místo deště sníh. */

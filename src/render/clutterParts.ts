@@ -4,9 +4,22 @@ import { CLOTH, FRAME, TIMBER, tint } from './houseParts';
 import { hash, MeshBuilder, type V3 } from './meshBuilder';
 
 /** Společné kousky modelů drobné zástavby: sudy, kola, květiny, nádrže. */
-export interface Look { seed: number; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž spojená se sousedními čtverci. */ pool?: Pool }
+export interface Look { seed: number; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž, stan nebo molo spojené se sousedními čtverci. */ pool?: Pool; /** Oheň bez plamenů; ty se ve hře mihotají zvlášť. */ cold?: boolean }
 /** joins = pokračuje na stranu (pořadí SIDES), corners = i na čtverec za rohem po této straně, center = kde stojí ozdoba a jak je velká. */
-export interface Pool { joins: boolean[]; corners: boolean[]; center: { x: number; z: number; size: number } | null }
+export interface Pool { joins: boolean[]; corners: boolean[]; center: { x: number; z: number; size: number } | null;
+  /** Devět stanů do čtverce: pavilon s otevřenými stěnami, celý ho kreslí prostřední čtverec. */
+  pavilion?: boolean;
+  /** Strana s vchodem do stanu, když je na tomhle čtverci. */
+  door?: number;
+  /** Číslo společné celé skupině, aby měla jednu barvu. */
+  tone?: number;
+  /** Skupina je přesně čtverec 2 × 2. */
+  round?: boolean;
+  /** Strana, na kterou z mola vede lávka na břeh. */
+  bank?: number;
+  /** Výška hladiny pod molem. */
+  level?: number;
+}
 export type Draw = (m: MeshBuilder, o: Look) => void;
 
 export const c = (hex: string): THREE.Color => new THREE.Color(hex);

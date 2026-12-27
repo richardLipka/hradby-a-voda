@@ -1,4 +1,6 @@
 import type { CropRule, Season } from '../sim/rules';
+import { BOATS } from './boats';
+import { CAMP } from './camp';
 import { CLOTH, DARK, FRAME, STONE, TILE, TIMBER, tint } from './houseParts';
 import { hash, MeshBuilder, type V3 } from './meshBuilder';
 import { c, WATER, WOOD, PALE, IRON, STRAW, CLAY, MUD, WICKER, LINEN, RUGS, LEAF, EVER, pick, alt, disc, basin, jet, barrel, log, wheel, flowers, pot, hang, sack, crate, cushion, awning, posts, bench, ends, wicket, type Draw, type Look } from './clutterParts';
@@ -14,7 +16,7 @@ export type { Look };
 
 export const CLUTTER: Record<string, Draw> = {
   ...MONUMENTS,
-  ...POOLS,
+  ...POOLS, ...BOATS, ...CAMP,
   // ------------------------------------------------ voda
   kasna(m) {
     m.prism(0, 0, 8, 0.45, 0.45, -0.1, 0.03, (i) => alt(STONE, i, 0.04), Math.PI / 8);

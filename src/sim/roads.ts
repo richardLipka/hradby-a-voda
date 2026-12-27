@@ -167,7 +167,7 @@ export function porchOf(w: World, tiles: [number, number][], inYard: (x: number,
   const ground = townGround(w);
   let best: Porch | null = null;
   for (const [d, [dx, dy]] of SIDES.entries()) {
-    const front = tiles.filter(([x, y]) => w.structureAt(x, y)!.house!.floors.length > 1 && w.isLand(x + dx, y + dy) && ground[w.tile(x + dx, y + dy)] === SQUARE && !w.structureAt(x + dx, y + dy) && !inYard(x + dx, y + dy));
+    const front = tiles.filter(([x, y]) => w.structureAt(x, y)!.house!.floors.length > 1 && !w.structureAt(x, y)!.house!.cuts?.some((e) => e.k === 0) && w.isLand(x + dx, y + dy) && ground[w.tile(x + dx, y + dy)] === SQUARE && !w.structureAt(x + dx, y + dy) && !inYard(x + dx, y + dy));
     if (front.length > (best?.tiles.size ?? 0)) best = { d, tiles: new Set(front.map(([x, y]) => w.tile(x, y))) };
   }
   return best;

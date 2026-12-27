@@ -163,6 +163,9 @@ zůstávají. Staví se tažením z břehu na břeh, rovné kusy břehu se samy 
 - **Volný konec** (`end` u mostu, `end` v příkazu `span`): most nemusí dojít na druhý břeh. Začíná na břehu a končí nad vodou nebo údolím jako *molo*
   (úvazné kůly, žebřík, lucerna, bez zábradlí na posledním dílku), nebo jako *nedokončený most* (zazubené zdivo, lešení, jeřáb, zábrana). Dojde se
   na konec a dál ne, terén pod koncem se smí měnit a poslední dílek nemůže být padací. Vzhled je v `src/render/bridgeEnds.ts`.
+- **Prodloužení a dostavění** (`extendSpan`): tažení mostu od volného konce ho prodlouží, tažení z protějšího břehu nebo tlačítko „Dostavět na druhý břeh“
+  v nabídce mostu ho dokončí. Druh určuje starý most, platí se jen nové dílky, věže, padací díl i domy zůstanou. Když by hlubší voda chtěla most výš
+  a něco na něm stojí, nejde to.
 - Mostní věž s bránou může stát na kterémkoli dílku kromě padacího, i uprostřed. Má dvě výšky a podobu podle mostu: rám se
   stříškou na lávce, roubená věž, kamenná s cimbuřím, na velkém mostě s nárožními věžičkami. Zabere celou šířku a zavřená brána
   nepustí nikoho. Vrata má na obou koncích a zavírají se naráz. Střecha jde přidat i sundat. Z věže se vyjde na ochoz hradby, která na ni na mostě navazuje; smazat jde dřív než most.
@@ -198,6 +201,46 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
 - **Kůlna** (`isShed`): přízemní stavba celá ze dřeva, ve městě vždy, na vsi jen přilepená k hradbě nebo k pořádnému domu. Opře se o vyšší zeď
   pultovou střechou, má vrata a nemá okna ani komín.
 
+### Nárožní okna, řemesla, mlýny a domy na vodě
+
+- **Nároží**: na rohovém čtverci není okno těsně u rohu. Krátká zeď má okno uprostřed čtverce, zeď od čtyř čtverců (u velkých domů od tří) nemá na rohu
+  žádné. Výjimkou je *nárožní arkýř*, který dostane část městských a církevních domů.
+- **Řemeslo** (`src/sim/crafts.ts`, seznam v `houses.json` → `crafts`): dům ho buď pozná sám podle tvaru a okolí, nebo ho určí hráč (`craft` u čtverce domu,
+  `zadne` ho vypne). Pravidlo je v datech (`when`: materiál, podlaží, velikost, okolí), platí první vyhovující a každé vede k jiné stavbě.
+  Všechna jsou sepsaná v [remesla.md](remesla.md) a ve hře pod tlačítkem *Přehled řemesel*; oba texty vznikají z dat (`craftText`).
+- **Vzhled řemesel** je v `src/render/craftModels.ts`: na vsi se mění celý dům (přístřešek, vrata, patro s kůžemi nebo látkami), ve městě stojí
+  u ulice dílna (u podloubí před pilířem, aby se dalo projít) a nad ní visí štít. Větrný mlýn má v poušti svislý perský rotor mezi zdmi.
+- **Vývěsní štíty** má část městských domů (`signs` u zástavby); druh jde vybrat.
+- **Náhon** (`raceTo`, `settleRaces`): koryto na kozách vede od kola proti proudu k nejbližší vodě, jejíž hladina je výš než kolo, nejdál 20 čtverců.
+  Drží se koryta řeky, přes suchý břeh jde jen, když je to výrazně kratší. Trasa se hledá jednou za sekundu a teprve když se voda i cesta čtyřikrát po sobě
+  nezmění, náhon se postaví a uloží k domu (`race` u kola). Pak už zůstane, i když voda vyschne: koryto je suché a kolo stojí. Zruší ho jen stavba v cestě.
+  Náhony se nekříží: další mlýn se na postavený náhon napojí, když vede dost vysoko, jinak ho obejde. Nižší mlýn chvíli počká, až se postaví náhon nad ním.
+  Kde se koryta stékají, chybí bočnice; společný úsek se kreslí jednou. Bez náhonu běží kolo na spodní vodu mezi prkny. Pouštní noria náhon nemá, vodu sama zvedá.
+- **Břeh** (`shore` u čtverce domu, `updateShores` jednou za sekundu): která zeď má kolo (`kolo`), vodní vchod (`molo`) nebo koželužskou lávku (`lavka`). Ukládá se, protože voda se mění: jednou postavené kolo
+  zůstane i po vyschnutí, jen se netočí. Moře se nepočítá.
+- **Domy na vodě**: městský dům se zdí ve vodě dostane vodní vchod. Evropský má schody a prkenné molo, pouštní kamenné schodiště
+  s kachlemi; kůly, okna, štíty a loď se řídí slohem. Dveře `zadne` na té zdi molo zruší.
+- **Sloh u vody** (`waterStyle`): o slohu městského domu s vodním vchodem rozhoduje zdivo všech pater. Jen kámen a hrázdění = *Benátky*, evropské i pouštní:
+  trojité okno sálu, arkády, arkýře, pruhované kůly a gondola. Jen cihla, nebo cihla s kamenem = *sever* (Amsterodam, Gdaňsk): neomítnuté cihly, vysoká bílá okna,
+  kamenné římsy, na každý čtverec průčelí stupňovitý, krkový nebo zvonový štít s kladkou, silné kůly a široký nákladní člun. Pouštní dům z jiného zdiva má arabské
+  nábřeží s plachetnicí, ostatní směsi obyčejné molo s veslicí.
+- **Rybník** (`pondPiers`): stojatá voda od 4 do 140 čtverců, která nesahá k moři ani na okraj mapy, dostane jedno molo s pramicí. Patří nejbližšímu vesnickému
+  domu do 6 čtverců a ukládá se k němu (`rybnik`).
+- **Lodžie** (`src/render/loggia.ts`, data `cuts` u čtverce domu, příkaz `cut`): blok, nad kterým zůstalo patro, jde z domu vyříznout.
+  Zdi vedlejších bloků ho uzavřou zezadu a dostanou dveře a okna, dopředu je otevřený. Vyřezává se od kraje dovnitř, loď kostela, průjezd
+  na nádvoří a zeď s kolem nebo molem zůstanou celé. Patro nad ním nesou podpěry, tím silnější, čím víc pater leží nahoře; kde se rohem potkají
+  čtyři vyříznuté bloky, stojí sloup. Tvary (oblouky, lomené s kružbou, sloupky, trámy, podkovy, oslí hřbety, mříž) a doplňky (balkon, závěsy,
+  květiny, lucerna, posezení) vybírá zástavba podle `loggia` v `houses.json`, nebo hráč nástrojem Lodžie. Materiál podlaží si čtverec pamatuje,
+  jsou z něj podpěry a zazdění stojí jeho cenu. Dělník lodžií neprojde, pro něj je dům pořád plný.
+- **Rohy arkád** (`src/render/arcades.ts`): konec každého kusu arkády se řídí tím, co je za rohem. Ve vnitřním rohu se obě chodby potkají na úhlopříčce
+  a mají společný sloupek, vypuklý roh chodba obejde, u zdi bez arkády končí o zeď a ve vzduchu dostane zábradlí i z boku. Platí to pro výkusy, výstupky,
+  křížovou chodbu u kostela, arkády nad vodou i pro sousední domy kolem jednoho dvora, když mají podlahu ve stejné výšce.
+- **Průčelí nad vodou** (`src/render/waterfront.ts`): zeď u vody náhodně dostane arkýř, balkon a na jednom místě domu dřevěný jeřáb s plošinou, lanem a hákem
+  k vytažení nákladu do patra. Domy od 4 čtverců se zděným přízemím mívají nad vodou arkádu na pilířích s lávkou a zábradlím, vyšší i dvoupatrovou;
+  schody a molo pak začínají až před ní. Rozhoduje číslo domu, takže se vzhled mezi spuštěními nemění.
+- Kola, křídla a lodě kreslí `src/render/works.ts` mimo síť domů, aby se mohly točit. Rychlost kola se řídí proudem u zdi, křídel počasím; v pauze stojí.
+- Ukázková mapa je `mlyny`.
+
 ## Vybavení
 
 Drobná zástavba je v `clutter.json`, pravidla v `src/sim/clutter.ts`, náhodné vybavení v `src/sim/furnish.ts`, kreslení v `src/render/clutterModels.ts`.
@@ -207,6 +250,14 @@ Drobná zástavba je v `clutter.json`, pravidla v `src/sim/clutter.ts`, náhodn�
 - Druhy i plodiny mají kraj: Evropa, poušť nebo obojí. **Štítky** (`tags`: vesnice, město, církev, islám, Evropa, běžné, drahé) filtrují katalog.
 - Klik na položenou věc stejného druhu ji **otočí**, věc u zdi přestaví k další straně.
 - **Nádrže a bazény** (`joins`) se s vedlejšími stejného druhu spojí v jednu plochu s jedním okrajem a jednou ozdobou uprostřed.
+- **Věci na vodě** (`water` v `clutter.json`): lodě, mola, kůly a koželužská lávka jdou jen na vodu od 12 cm. Loď plave na hladině a po vyschnutí sedne na dno,
+  mola a kůly zůstanou ve své výšce. Mola na sebe navazují a na břeh vede jedna lávka.
+- **Tábor**: šlechtické i arabské stany se se sousedními stejnými spojí do jednoho s jediným vchodem, který míří k cestě. Čtyři arabské do čtverce 2 × 2 dají jurtu.
+  Plameny se mihotají (`ClutterView.flicker`) a v noci svítí. Lodě a tábor náhodné vybavení nepoužívá.
+- **Pavilon**: devět šlechtických stanů do čtverce 3 × 3 dá jednu látkovou střechu na sloupech s otevřenými stěnami a prostřeným stolem.
+- **Ohně na hradbách** (`src/sim/ramparts.ts`, `rampart` v `clutter.json`): pochodeň a ohnivý koš s vědrem šípů patří k zábradlí ochozu,
+  na bránu a na věž bez střechy, ne na tenkou zeď. Když zeď zmizí, zmizí i oheň. Po celých hradbách je rozestaví náhodné vybavení.
+  Střílet se z nich zatím nedá, na to počkají na boj.
 - **Náhodné vybavení** oblasti se řídí domy: kolem vesnických a městských vzniknou zahrady s ploty a brankou, ke zdem přijdou lavičky, sudy a prádlo,
   na náměstí kašna a stánky, do rovného volného terénu pole. Kraj se bere podle domů v okolí nebo ho hráč určí. Stejný příkaz na stejné mapě dá stejný výsledek.
 - Stavba, která věci sebere místo, je sama odklidí. Mapa si může o vybavení říct polem `furnish`.

@@ -1,3 +1,4 @@
+import type { ArcadeEnds } from './arcades';
 import * as THREE from 'three';
 import { isMasonry, SIDES, stepOf } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
@@ -36,6 +37,8 @@ export interface Seg {
   mid: number;
   /** Společná zeď s cizím domem v řadě. */
   party: boolean;
+  /** Zeď vlastního domu, za kterou je vyříznutá lodžie. */
+  cut?: boolean;
   /** Končí zeď vlevo a vpravo rohem, nebo pokračuje na dalším čtverci? */
   ends: [boolean, boolean];
 }
@@ -122,7 +125,8 @@ function disc(m: MeshBuilder, s: Seg, u: number, y: number, r: number, off: numb
 }
 
 export const WINDOWS = ['shutters', 'double', 'arch', 'cross', 'paired', 'gothic', 'small', 'horseshoe', 'lattice', 'vent'] as const;
-export type WindowKind = (typeof WINDOWS)[number];
+/** sash je vysoké bílé okno severských domů u vody; windowKind ho nevybírá. */
+export type WindowKind = (typeof WINDOWS)[number] | 'sash';
 export const LOOPS = ['slit', 'crosslet', 'keyhole', 'level'] as const;
 export type LoopKind = (typeof LOOPS)[number];
 /** Každý druh okna i střílny má tolik podob. */
@@ -151,7 +155,7 @@ export function windowKind(rule: HouseStyleRule, mat: HouseMaterialRule, k: numb
   return 'shutters';
 }
 
-const WIDTH: Record<WindowKind | LoopKind, number> = { shutters: 0.12, double: 0.17, arch: 0.13, cross: 0.16, paired: 0.18, gothic: 0.16, small: 0.09, horseshoe: 0.14, lattice: 0.15, vent: 0.1, slit: 0.05, crosslet: 0.14, keyhole: 0.08, level: 0.17 };
+const WIDTH: Record<WindowKind | LoopKind, number> = { shutters: 0.12, double: 0.17, sash: 0.2, arch: 0.13, cross: 0.16, paired: 0.18, gothic: 0.16, small: 0.09, horseshoe: 0.14, lattice: 0.15, vent: 0.1, slit: 0.05, crosslet: 0.14, keyhole: 0.08, level: 0.17 };
 
 export interface WindowStyle { rule: HouseStyleRule; kind: WindowKind | LoopKind; variant: number; shutter: THREE.Color }
 /** Okna jednoho kusu zdi. Sedí na pevných místech čtverce, takže jsou nad sebou a ve stejných rozestupech; věž má jediné uprostřed. */
@@ -196,6 +200,20 @@ export function windowAt(m: MeshBuilder, s: Seg, kind: WindowKind | LoopKind, v:
   const row = (y: number, t: number, c: THREE.Color, off = 0.024): void => panel(m, s, a, b, y - t, y + t, off, c);
   const post = (x: number, t: number, c: THREE.Color, off = 0.024): void => panel(m, s, x - t, x + t, lo, hi, off, c);
   switch (kind) {
+    case 'sash': {
+      const white = new THREE.Color('#f1eee4');
+      panel(m, s, a - 0.018, b + 0.018, lo - 0.02, hi + 0.018, 0.016, white);
+      panel(m, s, a, b, lo, hi, 0.02, GLASS);
+      post(u, 0.008, white);
+      row(lo + h * 0.55, 0.009, white);
+      for (const x of [u - w / 4, u + w / 4]) post(x, 0.003, white, 0.023);
+      for (const f of [0.28, 0.78]) row(lo + h * f, 0.003, white, 0.023);
+      block(m, s, a - 0.03, b + 0.03, 0, 0.032, lo - 0.036, lo - 0.018, STONE);
+      // Kamenný překlad s klenákem.
+      block(m, s, a - 0.025, b + 0.025, 0, 0.02, hi + 0.018, hi + 0.045, STONE);
+      block(m, s, u - 0.016, u + 0.016, 0, 0.03, hi + 0.014, hi + 0.06, tint(STONE, 1.08));
+      return;
+    }
     case 'shutters':
       panel(m, s, a - 0.018, b + 0.018, lo - 0.025, hi + 0.018, 0.016, FRAME);
       panel(m, s, a, b, lo, hi, 0.02, GLASS);
@@ -466,22 +484,39 @@ export function bayAt(u0: number, u1: number, u: number): number {
   return u0 + (Math.min(bays(u0, u1) - 1, Math.max(0, Math.floor((u - u0) / step))) + 0.5) * step;
 }
 
-/** Jedno podlaží arkády před zdí: podlaha, zábradlí, sloupky a oblouky; dřevěný dům má pavlač. */
-export function arcade(m: MeshBuilder, w: World, s: Seg, u0: number, u1: number, y0: number, h: number, o: { masonry: boolean; shape: ArchShape; color: THREE.Color; ground: boolean; hanging: boolean; last: boolean; roof: THREE.Color }): void {
-  const D = 0.21;
+/** Jak daleko před zeď arkáda sahá. */
+export const ARCADE_DEPTH = 0.21;
+/** Vodorovná nebo šikmá deska arkády, na rozích seříznutá po úhlopříčce; off = kam až sahá. */
+export function arcadePlate(m: MeshBuilder, s: Seg, e: ArcadeEnds, off: number, front: number, back: number, c: THREE.Color, up = true): void {
+  const at = (i: 0 | 1, off: number): number => e.back[i] + ((e.edge[i] - e.back[i]) * off) / ARCADE_DEPTH;
+  const [a, b, p, q] = [spot(s, at(0, off), front, off), spot(s, at(1, off), front, off), spot(s, at(1, -0.01), back, -0.01), spot(s, at(0, -0.01), back, -0.01)];
+  if (up) m.quad(a, b, p, q, c); else m.quad(q, p, b, a, c);
+}
+/** Jedno podlaží arkády před zdí: podlaha, zábradlí, sloupky a oblouky; dřevěný dům má pavlač. Konce viz arcades.ts. */
+export function arcade(m: MeshBuilder, w: World, s: Seg, e: ArcadeEnds, y0: number, h: number, o: { masonry: boolean; shape: ArchShape; color: THREE.Color; ground: boolean; hanging: boolean; last: boolean; roof: THREE.Color }): void {
+  const D = ARCADE_DEPTH;
+  const [u0, u1] = e.front;
   const c = o.masonry ? tint(o.color, 1.1) : TIMBER;
   const top = y0 + h - (o.last ? 0.13 : 0.05);
   const n = bays(u0, u1);
   const step = (u1 - u0) / n;
   const rail = o.ground ? 0 : 0.15;
+  /** Boky, kde arkáda končí ve vzduchu. */
+  const sides = ([0, 1] as const).filter((i) => e.open[i]).map((i): [number, number] => (i ? [e.back[1] - 0.03, e.back[1]] : [e.back[0], e.back[0] + 0.03]));
   if (!o.ground) {
-    block(m, s, u0, u1, -0.01, D, y0 - 0.05, y0, tint(c, 0.95));
-    m.quad(spot(s, u0, y0 - 0.05, D), spot(s, u0, y0 - 0.05, 0), spot(s, u1, y0 - 0.05, 0), spot(s, u1, y0 - 0.05, D), tint(c, 0.65));
-    if (o.masonry) { block(m, s, u0, u1, D - 0.03, D, y0, y0 + rail - 0.015, tint(o.color, 1.02)); block(m, s, u0, u1, D - 0.04, D + 0.01, y0 + rail - 0.015, y0 + rail, c); } else {
+    arcadePlate(m, s, e, D, y0, y0, tint(c, 0.95));
+    arcadePlate(m, s, e, D, y0 - 0.05, y0 - 0.05, tint(c, 0.65), false);
+    panel(m, s, u0, u1, y0 - 0.05, y0, D, tint(c, 0.95));
+    for (const [a, b] of sides) block(m, s, a, b, 0, D - 0.001, y0 - 0.049, y0 - 0.001, tint(c, 0.95));
+    if (o.masonry) {
+      block(m, s, u0, u1, D - 0.03, D, y0, y0 + rail - 0.015, tint(o.color, 1.02)); block(m, s, u0, u1, D - 0.04, D + 0.01, y0 + rail - 0.015, y0 + rail, c);
+      for (const [a, b] of sides) { block(m, s, a, b, 0, D - 0.03, y0, y0 + rail - 0.015, tint(o.color, 1.02)); block(m, s, a, b, 0, D - 0.04, y0 + rail - 0.015, y0 + rail, c); }
+    } else {
       block(m, s, u0, u1, D - 0.03, D, y0 + rail - 0.02, y0 + rail, c);
       for (let i = 0; i < n * 4; i++) { const u = u0 + ((i + 0.5) * step) / 4; block(m, s, u - 0.007, u + 0.007, D - 0.022, D - 0.008, y0, y0 + rail - 0.02, c); }
+      for (const [a, b] of sides) { block(m, s, a, b, 0, D - 0.03, y0 + rail - 0.02, y0 + rail, c); for (let i = 1; i < 3; i++) block(m, s, (a + b) / 2 - 0.007, (a + b) / 2 + 0.007, (i * D) / 3 - 0.007, (i * D) / 3 + 0.007, y0, y0 + rail - 0.02, c); }
     }
-    if (o.hanging) for (let i = 0; i <= n; i++) { const u = Math.min(u1 - 0.025, Math.max(u0 + 0.025, u0 + i * step)); block(m, s, u - 0.022, u + 0.022, 0, 0.16, y0 - 0.09, y0 - 0.05, c); block(m, s, u - 0.022, u + 0.022, 0, 0.09, y0 - 0.14, y0 - 0.09, c); }
+    if (o.hanging) for (let i = 0; i <= n; i++) { const u = Math.min(Math.min(u1, e.back[1]) - 0.025, Math.max(Math.max(u0, e.back[0]) + 0.025, u0 + i * step)); block(m, s, u - 0.022, u + 0.022, 0, 0.16, y0 - 0.09, y0 - 0.05, c); block(m, s, u - 0.022, u + 0.022, 0, 0.09, y0 - 0.14, y0 - 0.09, c); }
   }
   const spring = top - step * (o.shape === 'keel' ? 0.84 : o.shape === 'pointed' ? 0.8 : 0.64);
   for (let i = 0; i <= n; i++) {
@@ -495,9 +530,16 @@ export function arcade(m: MeshBuilder, w: World, s: Seg, u0: number, u1: number,
     else for (const [a, b] of [[u0 + i * step + 0.02, 0.08], [u0 + (i + 1) * step - 0.02, -0.08]] as const) m.branch(spot(s, a, top - 0.1, D - 0.02), spot(s, a + b, top - 0.01, D - 0.02), 0.012, 0.012, TIMBER);
   }
   block(m, s, u0, u1, D - 0.045, D + 0.005, top - 0.005, top + 0.03, c);
-  if (o.last) {
-    m.quad(spot(s, u0, top + 0.03, D + 0.03), spot(s, u1, top + 0.03, D + 0.03), spot(s, u1, y0 + h - 0.015, -0.01), spot(s, u0, y0 + h - 0.015, -0.01), o.roof);
-    m.quad(spot(s, u1, top + 0.015, D + 0.03), spot(s, u0, top + 0.015, D + 0.03), spot(s, u0, y0 + h - 0.04, -0.01), spot(s, u1, y0 + h - 0.04, -0.01), tint(o.roof, 0.6));
+  for (const [a, b] of sides) block(m, s, a, b, 0, D - 0.045, top - 0.005, top + 0.03, c);
+  if (!o.last) return;
+  arcadePlate(m, s, e, D + 0.03, top + 0.03, y0 + h - 0.015, o.roof);
+  arcadePlate(m, s, e, D + 0.03, top + 0.015, y0 + h - 0.04, tint(o.roof, 0.6), false);
+  for (const i of [0, 1] as const) {
+    if (!e.cap[i]) continue;
+    const u = (off: number): number => e.back[i] + ((e.edge[i] - e.back[i]) * off) / D;
+    const [a, b, d] = [spot(s, u(D + 0.03), top + 0.03, D + 0.03), spot(s, e.back[i], y0 + h - 0.015, 0), spot(s, e.back[i], top + 0.015, 0)];
+    m.tri(a, b, d, c);
+    m.tri(d, b, a, c);
   }
 }
 

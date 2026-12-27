@@ -4,6 +4,7 @@ import { arm, crest, crestMiddle, hasWalk, isGateSide, isPassage, links } from '
 import { bridgeAt, endToward } from './bridges';
 import { roadAims, roadAt, roadTouch, SQUARE, townGround } from './roads';
 import { deckEdge, deckOf, isMiddle } from './viaducts';
+import { craftOf, readRace, type Shore, SHORE_KINDS } from './crafts';
 import type { Structure, World } from './world';
 
 /**
@@ -24,9 +25,23 @@ export interface HouseTile {
   /** Nárožní kameny a vysoká okna přes dvě patra; když chybí, rozhodne dům sám. */
   quoins?: boolean;
   tall?: boolean;
+  /** Řemeslo z houses.json, nebo NO_CRAFT; když chybí, pozná se podle stavby a okolí (crafts.ts). */
+  craft?: string;
+  /** Zdi u vody s mlýnským kolem, molem nebo lávkou; doplňuje je simulace. */
+  shore?: Shore[];
   /** Ručně umístěné dveře tohoto čtverce. */
   doors?: HouseDoor[];
+  /** Vyříznutá podlaží: místo zdí otevřená lodžie, dům nad ní drží podpěry. Materiál si podlaží pamatuje, jsou z něj ty podpěry. */
+  cuts?: HouseCut[];
 }
+/** Tvary otvorů lodžie; tramy jsou jen ze dřeva, mříž a sloupky ze všeho, oblouky ze zdiva. */
+export const CUT_LOOKS = { oblouky: 'Kulaté oblouky', lomene: 'Lomené oblouky s kružbou', sloupky: 'Štíhlé sloupky s překladem', tramy: 'Trámy se vzpěrami', podkovy: 'Podkovy s pruhy', osli: 'Oslí hřbety', mriz: 'Řezbovaná mříž' } as const;
+export type CutLook = keyof typeof CUT_LOOKS;
+export const CUT_EXTRAS = { balkon: 'Vystupuje jako balkon', zavesy: 'Závěsy', kvetiny: 'Truhlíky s květinami', lucerna: 'Lucerna', posezeni: 'Posezení' } as const;
+export type CutExtra = keyof typeof CUT_EXTRAS;
+export interface HouseCut { /** Podlaží, 0 = přízemí. */ k: number; /** Když chybí, vybere tvar i doplňky dům sám podle zástavby. */ look?: CutLook; extras?: CutExtra[] }
+/** Hodí se tvar k materiálu podpěr? */
+export const lookFits = (look: CutLook, masonry: boolean): boolean => (masonry ? look !== 'tramy' : ['tramy', 'sloupky', 'mriz'].includes(look));
 /** Dveře umístěné ručně: prosté, zadní dvířka, vrata, nebo zákaz dveří na té zdi. */
 export const DOOR_KINDS = ['dvere', 'dvirka', 'vrata', 'zadne'] as const;
 export type DoorKind = (typeof DOOR_KINDS)[number];
@@ -49,8 +64,14 @@ export function houseTile(h: Partial<HouseTile> | undefined, rules: Rules): Hous
   const floors = known.length > 0 ? known : [materials.hrazdeni ? 'hrazdeni' : firstKey(materials)];
   while (floors.length < rule.minFloors) floors.push(floors[floors.length - 1]!);
   const doors = (Array.isArray(h?.doors) ? h.doors : []).filter((e, i, all) => SIDES[e?.d] && Number.isInteger(e.k) && e.k >= 0 && e.k < floors.length && DOOR_KINDS.includes(e.kind) && all.findIndex((o) => o?.d === e.d && o.k === e.k) === i).map(({ d, k, kind }) => ({ d, k, kind }));
+  // Horní podlaží vyříznout nejde, nebylo by co podpírat.
+  const cuts = (Array.isArray(h?.cuts) ? h.cuts : []).filter((e, i, all) => Number.isInteger(e?.k) && e.k >= 0 && e.k < floors.length - 1 && all.findIndex((o) => o?.k === e.k) === i)
+    .map(({ k, look, extras }): HouseCut => ({ k, ...(look !== undefined && look in CUT_LOOKS ? { look } : {}), ...(Array.isArray(extras) ? { extras: extras.filter((e) => e in CUT_EXTRAS) } : {}) }));
   const flags = Object.fromEntries((['quoins', 'tall'] as const).filter((f) => typeof h?.[f] === 'boolean').map((f) => [f, h![f]]));
-  return { style, floors, unit: h?.unit ?? 0, ...flags, ...(doors.length > 0 ? { doors } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
+  const shore = (Array.isArray(h?.shore) ? h.shore : []).filter((e) => SIDES[e?.d] && SHORE_KINDS.includes(e.kind) && (e.kind !== 'rybnik' || (Array.isArray(e.at) && e.at.length === 2 && e.at.every(Number.isInteger))))
+    .map(({ d, kind, at, race }): Shore => ({ d, kind, ...(kind === 'rybnik' ? { at: [at![0], at![1]] } : {}), ...(kind === 'kolo' ? readRace(race) : {}) }));
+  const craft = h?.craft !== undefined && (h.craft === 'zadne' || rules.houses.crafts[h.craft]?.rank === rule.rank) ? { craft: h.craft } : {};
+  return { style, floors, unit: h?.unit ?? 0, ...flags, ...craft, ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
 }
 
 export const houseStyle = (w: World, s: Structure): HouseStyleRule => w.rules.houses.styles[s.house!.style]!;
@@ -272,7 +293,7 @@ export function waysOf(w: World): { list: Way[]; at: Map<number, Way> } {
       const outer = w.ground(end[0] + 0.5 + dx * 0.55, end[1] + 0.5 + dy * 0.55);
       const drops = [Math.abs(base - inner), Math.abs(base - outer)];
       const kinds = [doorAt(w, ...end, d, 0), doorAt(w, ...start, back, 0)];
-      if (Math.max(...drops) > 2 * LEVEL_H + 0.01 || kinds.includes('zadne')) continue;
+      if (Math.max(...drops) > 2 * LEVEL_H + 0.01 || kinds.includes('zadne') || line.some(([i, j]) => cutAt(w, i, j, 0))) continue;
       const cost = 2 * line.length + 3 * (drops[0]! + drops[1]!) + line.filter(([i, j]) => isHouseTower(w, i, j)).length * 3 + (shut.has(w.tile(x, y)) ? 12 : 0)
         - (roadAt(w, x, y) ? 1.5 : 0) - (roadAt(w, yx, yy) ? 0.5 : 0) - 50 * kinds.filter((e) => e === 'vrata').length + 0.05 * Math.hypot(yx - cx, yy - cy) + 0.001 * [1, 0, 2, 3][d]!;
       if (cost < least - 1e-9) { least = cost; best = { tiles: line.reverse(), out: d, base, outer, inner }; }
@@ -294,6 +315,24 @@ export const wayThrough = (w: World, x: number, y: number, d: number): Way | nul
 /** Ručně umístěné dveře, nebo null. */
 export const doorAt = (w: World, x: number, y: number, d: number, k: number): DoorKind | null => w.structureAt(x, y)?.house?.doors?.find((e) => e.d === d && e.k === k)?.kind ?? null;
 
+/** Vyříznutý blok podlaží k, nebo null. */
+export const cutAt = (w: World, x: number, y: number, k: number): HouseCut | null => (w.isLand(x, y) ? w.structureAt(x, y)?.house?.cuts?.find((e) => e.k === k) ?? null : null);
+/** Proč blok domu vyříznout nejde, nebo null. */
+export function cutProblem(w: World, x: number, y: number, k: number): string | null {
+  const s = w.isLand(x, y) ? w.structureAt(x, y) : null;
+  if (s?.type !== 'house') return 'Vyříznout jde jen blok domu.';
+  if (s.ruined) return 'Z trosek se nic vyříznout nedá.';
+  if (!(k >= 0 && k < s.house!.floors.length)) return 'Tak vysoko dům nesahá.';
+  if (k === s.house!.floors.length - 1) return 'Nad tímhle blokem už žádné patro není, smaž ho celý.';
+  const tiles = unitTiles(w, x, y);
+  if (inBody(churchBody(w, tiles), x, y) || naveOf(w, tiles)?.some(([i, j]) => i === x && j === y)) return 'Loď kostela musí zůstat celá.';
+  if (k === 0 && waysOf(w).at.has(w.tile(x, y))) return 'Tudy vede průjezd na nádvoří.';
+  if (k === 0 && s.house!.shore?.length) return 'U zdi je kolo nebo molo, přízemí tu musí zůstat.';
+  if (craftOf(w, x, y) === 'vetrny_mlyn') return 'Ve větrném mlýně je soukolí.';
+  if (SIDES.every(([dx, dy]) => housesMeet(w, x, y, dx, dy, k) && !(sameUnit(s, w.structureAt(x + dx, y + dy)) && cutAt(w, x + dx, y + dy, k)))) return 'Tenhle blok je uvnitř domu, začni od kraje.';
+  return null;
+}
+
 /** Proč do zdi dveře nejdou, nebo null. */
 export function doorProblem(w: World, x: number, y: number, d: number, k: number): string | null {
   const s = w.isLand(x, y) ? w.structureAt(x, y) : null;
@@ -301,6 +340,7 @@ export function doorProblem(w: World, x: number, y: number, d: number, k: number
   if (s.ruined) return 'Trosky dveře nemají.';
   if (!SIDES[d] || !(k >= 0 && k < s.house!.floors.length)) return 'Tak vysoko dům nesahá.';
   const [dx, dy] = SIDES[d]!;
+  if (cutAt(w, x, y, k)) return 'Tady je lodžie, zeď tu není.';
   if (housesMeet(w, x, y, dx, dy, k)) return 'Tady stojí další část domu nebo soused, zeď je uvnitř.';
   const o = w.isLand(x + dx, y + dy) ? w.structureAt(x + dx, y + dy) : null;
   if (o && !o.ruined && o.type !== 'bridge' && (k === 0 || leanOf(w, unitTiles(w, x, y))?.d === d)) return 'Dveře by vedly do sousední stavby.';
@@ -433,7 +473,7 @@ export function doorOf(w: World, tiles: [number, number][]): Door | null {
   let least = Infinity;
   for (const [x, y] of tiles) for (const [d, [dx, dy]] of SIDES.entries()) {
     const [i, j] = [x + dx, y + dy];
-    if (!w.isLand(i, j) || housesMeet(w, x, y, dx, dy, 0) || doorAt(w, x, y, d, 0) === 'zadne' || wayThrough(w, x, y, d)) continue;
+    if (!w.isLand(i, j) || cutAt(w, x, y, 0) || housesMeet(w, x, y, dx, dy, 0) || doorAt(w, x, y, d, 0) === 'zadne' || wayThrough(w, x, y, d)) continue;
     const bridge = bridgeFloor(w, x, y, d, base, rule.floorHeight) === 0;
     if (w.structureAt(i, j) && !bridge) continue;
     const drop = base - stepOf(w, x, y, x + 0.5 + dx * 0.55, y + 0.5 + dy * 0.55);
@@ -485,7 +525,7 @@ export function doorsOf(w: World, tiles: [number, number][]): Door[] {
     let most = 1;
     for (const [x, y] of tiles) {
       const [i, j] = [x + dx, y + dy];
-      if (!w.isLand(i, j) || w.structureAt(i, j) || served.has(w.tile(i, j)) || !roadAt(w, i, j) || Math.abs(base - w.ground(x + 0.5 + dx * 0.55, y + 0.5 + dy * 0.55)) > 2 * LEVEL_H + 0.01) continue;
+      if (!w.isLand(i, j) || cutAt(w, x, y, 0) || w.structureAt(i, j) || served.has(w.tile(i, j)) || !roadAt(w, i, j) || Math.abs(base - w.ground(x + 0.5 + dx * 0.55, y + 0.5 + dy * 0.55)) > 2 * LEVEL_H + 0.01) continue;
       const back = inner[w.tile(i, j)] === 1;
       if (!back && !alone) continue;
       const touch = roadTouch(w, i, j, d);
@@ -512,7 +552,7 @@ function yardDoors(w: World, tiles: [number, number][], main: Door): Door[] {
     let best: Door | null = null;
     let least = Infinity;
     for (const [x, y] of tiles) for (const [d, [dx, dy]] of SIDES.entries()) {
-      if (!w.isLand(x + dx, y + dy) || !yard.has(w.tile(x + dx, y + dy)) || wayThrough(w, x, y, d) || doorAt(w, x, y, d, 0) === 'zadne') continue;
+      if (!w.isLand(x + dx, y + dy) || !yard.has(w.tile(x + dx, y + dy)) || cutAt(w, x, y, 0) || wayThrough(w, x, y, d) || doorAt(w, x, y, d, 0) === 'zadne') continue;
       if (Math.abs(way.base - w.ground(x + 0.5 + dx * 0.55, y + 0.5 + dy * 0.55)) > 2 * LEVEL_H + 0.01) continue;
       const far = Math.hypot(x - last[0], y - last[1]) + 0.001 * d;
       if (far < least) { least = far; best = { x, y, d, back: true }; }
@@ -633,6 +673,7 @@ export function joinHouse(w: World, x: number, y: number): void {
   }
   // Vzhled si nový čtverec převezme od domu, ke kterému patří.
   const kin = mine.map(([i, j]) => w.structureAt(i, j)!).find((o) => o !== s)?.house;
+  if (kin) { if (kin.craft === undefined) delete s.house!.craft; else s.house!.craft = kin.craft; }
   if (kin) for (const f of ['quoins', 'tall'] as const) if (kin[f] === undefined) delete s.house![f]; else s.house![f] = kin[f];
   for (const [i, j] of mine) w.structureAt(i, j)!.house!.unit = unit;
 }

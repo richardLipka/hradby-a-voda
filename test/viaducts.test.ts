@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { structuresGeometry } from '../src/render/structureModels';
-import { allPiers, bridgeTowerCost, planSpan, spanCost, spanHeight, tierHalf, tiersOf, type Viaduct } from '../src/sim/viaducts';
+import { allPiers, bridgeTowerCost, finishAt, planSpan, spanCost, spanHeight, tierHalf, tiersOf, type Viaduct } from '../src/sim/viaducts';
 import { type MapFile, World } from '../src/sim/world';
 import { custom, loadMap, rules, run } from './helpers';
 
@@ -44,6 +44,47 @@ describe('volný konec mostu', () => {
     expect(w.viaducts[0]!.draw).toBe(-1);
     w.apply({ type: 'draw', tile: w.tile(6, 8), on: true, free: true });
     expect(w.viaducts[0]!.draw).toBe(2);
+  });
+  it.each(['lavka', 'povozy', 'kamenny', 'velky'])('%s: nedokončený most jde prodloužit a dostavět z obou stran', (kind) => {
+    for (const back of [false, true]) {
+      const m = (x: number): number => (back ? 18 - x : x);
+      const whole = make(3);
+      whole.apply({ type: 'span', kind, x0: 2, y0: 8, x1: 16, y1: 8, free: true });
+      const start = (): World => { const w = make(3); expect(build(w, kind, 'stavba', m(2), m(6))).toBeUndefined(); return w; };
+      const w = start();
+      const len = w.viaducts[0]!.len;
+      // Druh určuje rozestavěný most, ne nabídka.
+      expect(build(w, 'lavka', 'stavba', m(6), m(9))).toBeUndefined();
+      expect(w.viaducts).toMatchObject([{ kind, len: len + 3, end: { at: back ? 0 : 1, look: 'stavba' } }]);
+      w.apply({ type: 'span', kind: 'lavka', x0: m(9), y0: 8, x1: m(16), y1: 8, free: true });
+      expect(w.viaducts).toEqual(whole.viaducts);
+      expect(visit(w, m(16), 8, false)).toBe(true);
+      const o = start();
+      o.apply({ type: 'span', kind: 'lavka', x0: m(16), y0: 8, x1: m(6), y1: 8, free: true });
+      expect(o.viaducts).toEqual(whole.viaducts);
+      const q = start();
+      const far = finishAt(q, q.viaducts[0]!)!;
+      expect(far.plan.span).toEqual(whole.viaducts[0]);
+    }
+  });
+  it('při dostavbě se platí jen nové dílky a věž i padací díl zůstanou na místě', () => {
+    const w = make(3);
+    build(w, 'kamenny', 'stavba', 16, 8);
+    const old = w.viaducts[0]!;
+    w.apply({ type: 'bridgeTower', tile: w.tile(10, 8), on: true, high: 0, free: true });
+    w.apply({ type: 'draw', tile: w.tile(12, 8), on: true, free: true });
+    const { cost, span } = planSpan(w, rules, 'kamenny', 8, 8, 2, 8);
+    expect(cost).toEqual(spanCost(rules.spans.kamenny!, span!.len, span!.tiers).map(([r, n]) => [r, n - Object.fromEntries(spanCost(rules.spans.kamenny!, old.len, old.tiers))[r]!]));
+    w.apply({ type: 'span', kind: 'kamenny', x0: 8, y0: 8, x1: 2, y1: 8, free: true });
+    const v = w.viaducts[0]!;
+    expect(v.end).toBeUndefined();
+    expect([v.x + v.draw, v.x + v.towers[0]!.i]).toEqual([12, 10]);
+    w.events.length = 0;
+    const u = make(3);
+    build(u, 'povozy', 'stavba', 2, 8);
+    u.apply({ type: 'span', kind: 'povozy', x0: 8, y0: 8, x1: 10, y1: 8, free: true });
+    expect(u.events[0]?.text).toMatch(/pevný a rovný břeh/);
+    expect(u.viaducts[0]!.end).toBeDefined();
   });
   it('ukázková mola a nedostavěné mosty odpovídají tomu, co jde postavit', () => {
     const w = new World(loadMap('podmosti'), rules);

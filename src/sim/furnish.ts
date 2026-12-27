@@ -1,5 +1,6 @@
 import { clutterProblem, CENTER, edgeKey, fenceProblem, fieldProblem, hasClutter, isWicket, landAt, openGround, slotKey } from './clutter';
 import { courtyards, doorOf, houseStyle, SIDES, unitTiles } from './houses';
+import { lightRamparts, RAMPARTS } from './ramparts';
 import { porchOf, roadAt, SQUARE, STREET, townGround } from './roads';
 import type { ClutterRule, Land } from './rules';
 import { DIRS } from './constants';
@@ -32,6 +33,7 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
   const { items, crops } = w.rules.clutter;
   const want = new Set(wish.groups);
   const density = Math.min(1, Math.max(0, wish.density));
+  if (want.has(RAMPARTS)) lightRamparts(w, area, density);
   const inside = (x: number, y: number): boolean => x >= area.x0 && x <= area.x1 && y >= area.y0 && y <= area.y1;
   const tiles: [number, number][] = [];
   for (let y = area.y0; y <= area.y1; y++) for (let x = area.x0; x <= area.x1; x++) if (openGround(w, x, y)) tiles.push([x, y]);

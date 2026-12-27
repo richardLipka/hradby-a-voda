@@ -7,12 +7,14 @@ import { Rain } from './rain';
 import { hingeAtA, spanOf } from '../sim/bridges';
 import { viaductTop } from './viaductModel';
 import { deckOf } from '../sim/viaducts';
+import { Works } from './works';
 import { rockGeometry, structuresGeometry, workerGeometry } from './structureModels';
 import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry, tileCells } from './roadModel';
 import { snowOnTop } from './snow';
 import { lamps, type Sky, skyAt } from '../sim/day';
 import { SkyView } from './sky';
 import { ClutterView } from './clutterView';
+import { cutAt, houseHeight, unitBase } from '../sim/houses';
 import { Forest } from './forest';
 import { waterMaterial } from './waterMaterial';
 import { WaterSurface } from './waterSurface';
@@ -110,6 +112,7 @@ export class View {
   private readonly springs = new THREE.Group();
   private readonly units = new Map<number, { root: THREE.Group; tool: THREE.Mesh; phase: number; floor: number }>();
   private readonly clutter: ClutterView;
+  private readonly works: Works;
   private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1 };
   private arrowTimer = 0;
   private waterTick = -1;
@@ -119,6 +122,7 @@ export class View {
     this.surface = new WaterSurface(world);
     this.forest = new Forest(world, this.treeMat);
     this.clutter = new ClutterView(world, this.solidMat);
+    this.works = new Works(world, this.solidMat);
     const { nx, ny } = world.water;
     this.wetness = new THREE.DataTexture(new Uint8Array(nx * ny * 2), nx, ny, THREE.RGFormat);
     this.wetness.minFilter = this.wetness.magFilter = THREE.LinearFilter;
@@ -185,7 +189,7 @@ export class View {
     sun.shadow.camera.far = 120;
     sun.shadow.normalBias = 0.04;
     this.group.add(sun, sun.target, this.ambient, this.sky.group);
-    this.group.add(this.terrain, this.roads, this.structures, this.clutter.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.farSea(), this.rain.lines);
+    this.group.add(this.terrain, this.roads, this.structures, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.farSea(), this.rain.lines);
   }
 
   /** Moře za okrajem mapy, stejný materiál jako voda uvnitř, aby nebyl vidět šev. */
@@ -251,10 +255,11 @@ export class View {
       this.surface.refreshTerrain();
       this.waterTick = -1;
     }
-    this.clutter.update();
+    this.clutter.update(time);
     if (terrain || turned || seen.trees !== rev.trees) this.forest.rebuild();
     if (terrain || seen.rocks !== rev.rocks) this.rebuildRocks();
     if (terrain || seen.sources !== rev.sources) this.rebuildSprings();
+    if (this.works.update(dt, time)) this.shadowsDirty = true;
     this.shadowTimer -= dt;
     if (turned || (Object.keys(rev) as (keyof typeof rev)[]).some((k) => seen[k] !== rev[k])) this.shadowsDirty = true;
     else if (this.shadowTimer <= 0 && this.world.units.some((u) => u.path.length > 0 || u.working || this.walking(u.id, u.x, u.y))) this.shadowsDirty = true;
@@ -582,7 +587,9 @@ export function pick(world: World, ray: THREE.Ray, withStructures: boolean, hous
   const p = new THREE.Vector3();
   // Dno pod domem končí u okapu, střecha je ještě výš.
   const roof = (x: number, z: number): number => { const s = world.structureAt(Math.floor(x), Math.floor(z)); return s?.type === 'house' && !s.ruined ? 0.3 : 0; };
-  const solid = (x: number, z: number): number => { const [bed, ground] = [world.water.bed[world.cellAt(x, z)]!, world.ground(x, z)]; return bed > ground + 0.1 ? bed + roof(x, z) : ground; };
+  // Dům s vyříznutým přízemím je pro vodu jen podlaha, myš ale trefí celý.
+  const hall = (x: number, z: number): number | null => { const [i, j] = [Math.floor(x), Math.floor(z)]; return cutAt(world, i, j, 0) ? unitBase(world, i, j) + houseHeight(world, world.structureAt(i, j)!) + 0.3 : null; };
+  const solid = (x: number, z: number): number => { const open = hall(x, z); if (open !== null) return open; const [bed, ground] = [world.water.bed[world.cellAt(x, z)]!, world.ground(x, z)]; return bed > ground + 0.1 ? bed + roof(x, z) : ground; };
   const height = (x: number, z: number): number => (withStructures ? Math.max(world.ground(x, z), world.water.bed[world.cellAt(x, z)]!, solid(x, z), bridgeTop(world, x, z), shutTop(world, x, z)) : world.ground(x, z));
   if (ray.direction.y >= -0.01) return null;
   let t = Math.max(0, (MAX_LEVEL * LEVEL_H + 2 - ray.origin.y) / ray.direction.y);

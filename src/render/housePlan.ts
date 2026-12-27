@@ -2,6 +2,7 @@ import { endToward } from '../sim/bridges';
 import { type Body, bridgeFloor, churchBody, type Door, doorsOf, exitsOf, inBody, courtyards, houseStyle, housesMeet, isHouseTower, isMasonry, innerYards, isShed, SHED_HIGH, type Lean, leanOf, type Way, waysOf, naveOf, SIDES, unitBase } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule, RoofShape } from '../sim/rules';
 import { type Porch, porchOf, roadAt, townGround } from '../sim/roads';
+import { craftOf, waterStyle } from '../sim/crafts';
 import type { World } from '../sim/world';
 import { hash } from './meshBuilder';
 
@@ -9,6 +10,8 @@ import { hash } from './meshBuilder';
 
 export interface Part { tiles: [number, number][]; n: number; shape: RoofShape; /** Dotýká se vyšší části téhož domu. */ attached: boolean; masonry: boolean; tower: boolean; nave: boolean }
 export interface HousePlan {
+  /** Cihlový dům u vody v severském slohu, viz waterStyle. */
+  north: boolean;
   rule: HouseStyleRule;
   unit: number;
   base: number;
@@ -26,6 +29,8 @@ export interface HousePlan {
   shed: boolean;
   /** Průjezdy na nádvoří, které domem vedou. */
   ways: Way[];
+  /** Řemeslo domu. */
+  craft: string | null;
   /** Velký jednolitý palác s okny přes dvě patra na vnější straně. */
   grand: boolean;
   /** Je za stranou d jakkoli velký uzavřený dvůr? */
@@ -102,6 +107,7 @@ export function housePlan(w: World, tiles: [number, number][]): HousePlan {
   const all = new Set(tiles.map(([x, y]) => w.tile(x, y)));
   const left = new Set(tiles.filter(([x, y]) => !inBody(body, x, y)).map(([x, y]) => w.tile(x, y)));
   const own = (x: number, y: number): boolean => w.isLand(x, y) && all.has(w.tile(x, y));
+  const north = !shed && waterStyle(w, tiles) === 'sever';
   const at = new Map<number, Part>();
   const parts: Part[] = [];
   for (const [x, y] of tiles) {
@@ -118,6 +124,8 @@ export function housePlan(w: World, tiles: [number, number][]): HousePlan {
     const tower = part.length === 1 && isHouseTower(w, x, y);
     const isNave = holy.has(w.tile(x, y));
     let shape = roofShape(rule, unit, n, masonry, attached);
+    // Severský dům u vody má místo střešních tvarů štíty v průčelí, viz northGable.
+    if (north && !tower) shape = part.length === 1 ? 'stepped' : 'hip';
     if (isNave) shape = rule.look === 'castle' ? 'gable' : 'dome';
     else if (nave) shape = rule.look === 'castle' ? 'hip' : masonry ? 'battlement' : 'terrace';
     const p: Part = { tiles: part, n, shape, attached, masonry, tower, nave: isNave };
@@ -137,10 +145,10 @@ export function housePlan(w: World, tiles: [number, number][]): HousePlan {
   const doors = first.ruined ? [] : doorsOf(w, tiles);
   return {
     body, winds: windTowers(rule, tiles, parts, unit), door: doors[0] ?? null, more: doors.slice(1),
-    shed, ways: waysOf(w).list.filter((v) => all.has(w.tile(...v.tiles[0]!))), grand: !shed && !nave && isGrand(w, rule, tiles),
+    shed, craft: first.ruined ? null : craftOf(w, ax, ay), ways: waysOf(w).list.filter((v) => all.has(w.tile(...v.tiles[0]!))), grand: !shed && !nave && isGrand(w, rule, tiles),
     within: (x, y, d) => { const [dx, dy] = SIDES[d]!; return w.isLand(x + dx, y + dy) && inner[w.tile(x + dx, y + dy)] === 1; },
     porch: shed ? null : porchOf(w, tiles, (x, y) => yards[w.tile(x, y)] === 1),
-    rule, unit, base, parts, sacred: nave !== null || rule.rank === 'church', lean: leanOf(w, tiles),
+    north, rule, unit, base, parts, sacred: nave !== null || rule.rank === 'church', lean: leanOf(w, tiles),
     partAt: (x, y) => at.get(w.tile(x, y)),
     court: (x, y, d) => { const [dx, dy] = SIDES[d]!; return w.isLand(x + dx, y + dy) && yards[w.tile(x + dx, y + dy)] === 1; },
     bridge: (x, y, d) => bridgeFloor(w, x, y, d, base, rule.floorHeight),
@@ -155,7 +163,7 @@ export function planKey(w: World, tiles: [number, number][]): string {
   const lean = leanOf(w, tiles);
   if (lean) key += `o${lean.d},${lean.reach},${lean.top};`;
   const first = w.structureAt(...tiles[0]!)!.house!;
-  key += `${first.plaster ?? ''}${first.quoins}${first.tall}${isShed(w, ...tiles[0]!)}`;
+  key += `${craftOf(w, ...tiles[0]!)}${first.plaster ?? ''}${first.quoins}${first.tall}${isShed(w, ...tiles[0]!)}`;
   const all = new Set(tiles.map(([x, y]) => w.tile(x, y)));
   for (const v of waysOf(w).list) if (all.has(w.tile(...v.tiles[0]!))) key += `p${v.tiles},${v.out},${v.inner},${v.outer};`;
   const inner = innerYards(w);
@@ -164,13 +172,16 @@ export function planKey(w: World, tiles: [number, number][]): string {
   const span = w.viaductAt(...tiles[0]!);
   if (span) key += `most${span.ha},${span.hb},${span.x},${span.y},${span.len}`;
   for (const [x, y] of tiles) {
+    for (const e of w.structureAt(x, y)!.house!.shore ?? []) key += `b${e.d}${e.kind}`;
     for (const e of w.structureAt(x, y)!.house!.doors ?? []) key += `r${e.d}${e.k}${e.kind}`;
+    // Arkáda na dvoře navazuje na arkády sousedních domů.
+    if (SIDES.some(([dx, dy]) => w.isLand(x + dx, y + dy) && yards[w.tile(x + dx, y + dy)])) for (let j = y - 1; j <= y + 1; j++) for (let i = x - 1; i <= x + 1; i++) { const o = w.isLand(i, j) && !all.has(w.tile(i, j)) ? w.structureAt(i, j) : null; if (o?.type === 'house') key += `s${i - x},${j - y},${o.house!.style},${o.house!.floors},${o.ruined},${unitBase(w, i, j)}`; }
     key += SIDES.map(([dx, dy]) => (w.isLand(x + dx, y + dy) ? inner[w.tile(x + dx, y + dy)] : 0)).join('');
     for (const e of exitsOf(w, x, y, body)) key += `v${e.d},${e.h},${e.beside};`;
     for (let j = y - 1; j <= y + 1; j++) for (let i = x - 1; i <= x + 1; i++) {
       const s = w.structureAt(i, j);
       key += `${w.corners(i, j)}${s ? s.type + (s.ruined ? 'r' : '') : w.isLand(i, j) && yards[w.tile(i, j)] ? 'n' : ''}`;
-      if (s?.house) key += `${s.house.style},${s.house.floors},${s.house.unit}`;
+      if (s?.house) key += `${s.house.style},${s.house.floors},${s.house.unit}${s.house.cuts ? JSON.stringify(s.house.cuts) : ''}`;
       if (s?.type === 'bridge') key += `${s.size}${s.dir}`;
       key += ';';
     }

@@ -1077,6 +1077,156 @@ const wave = (x, y, k = 1) => (Math.sin(x * 0.31 * k + 1.3) + Math.sin(y * 0.27 
   }));
 }
 
+// Mlýny u řeky a na návrší, vesnická řemesla, domy na kanálech
+{
+  const size = 52;
+  const [K, C, H, D, M] = ['kamen', 'cihla', 'hrazdeni', 'drevo', 'hlina'];
+  const structures = [];
+  const grid = Array.from({ length: size }, () => Array(size).fill('.'));
+  const pave = (code, x0, y0, x1 = x0, y1 = y0) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y][x] = code; };
+  const house = (style, floors, x0, y0, x1 = x0, y1 = y0, extra = {}) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) structures.push({ type: 'house', x, y, house: { style, floors, ...extra } }); };
+  const river = (x, y) => x >= 9 && x <= 11 && y >= 4;
+  const canal = (x, y) => (x >= 36 && x <= 38 && y >= 4 && y <= 20) || (x >= 36 && x <= 48 && y >= 11 && y <= 13);
+  const pond = (x, y) => x >= 26 && x <= 30 && y >= 22 && y <= 25;
+  const clutter = {};
+  const put = (kind, slot, ...at) => { for (const [x, y] of at) (clutter[kind] ??= []).push(x, y, slot); };
+  const level = (x, y) => (pond(x, y) ? 2 : river(x, y) ? (y < 9 ? 5 : y > 40 ? 0 : y > 34 ? 1 : 2) : canal(x, y) ? 2 : y < 9 && x > 4 && x < 16 ? 7 : 4);
+
+  // Vodní mlýny: evropský na východním břehu, pouštní s velkou norií naproti po proudu.
+  house('vesnicka', [K, H], 11, 13, 12, 14);
+  // Druhý mlýn níž po proudu se napojí na náhon prvního.
+  house('vesnicka', [K, D], 11, 16, 12, 17);
+  house('poustni_vesnice', [M], 7, 29, 8, 30);
+  // Větrné mlýny stojí stranou od ostatních.
+  house('vesnicka', [K, D], 21, 8); house('vesnicka', [H], 22, 8, 23, 8);
+  house('poustni_vesnice', [C, M], 4, 40); house('poustni_vesnice', [M], 4, 41, 5, 41);
+
+  // Ves s řemesly podél cesty.
+  pave('v', 13, 20, 30, 20);
+  house('vesnicka', [K], 14, 19, 15, 19);
+  house('vesnicka', [C], 18, 19, 19, 19);
+  house('vesnicka', [D], 22, 18, 24, 19, { big: true });
+  house('vesnicka', [D], 14, 21, 15, 21, {}); house('vesnicka', [K, D], 18, 21, 19, 21);
+  house('vesnicka', [C, H], 23, 21, 24, 21);
+  house('vesnicka', [K, D], 11, 24, 12, 24);
+  house('vesnicka', [H], 27, 18, 27, 19);
+  pave('p', 5, 34, 7, 34);
+  house('poustni_vesnice', [C], 3, 33, 4, 33, { craft: 'hrncir' }); house('poustni_vesnice', [M], 3, 36, 4, 36, { craft: 'barvir' });
+
+  // Evropské domy na kanálech, za nimi ulice a náměstí.
+  let unit = 9000; // sousední domy mají vlastní čísla, aby nesplynuly
+  const row = (list) => { for (const [f, x0, y0, x1, y1, plaster, extra] of list) house('mestska', f, x0, y0, x1, y1, { big: true, plaster, unit: ++unit, ...extra }); };
+  pave('R', 33, 4, 33, 20); pave('R', 40, 5, 47, 8);
+  // Vlevo Benátky z kamene a hrázdění, vpravo sever z cihel.
+  row([[[K, H, H], 34, 4, 35, 5, 'okr'], [[K, H], 34, 6, 35, 7, 'ruzova'], [[K, K, H], 34, 8, 35, 10, 'zluta', { craft: 'hostinec' }], [[K, H], 34, 11, 35, 12, 'vapno'], [[K, K, H], 34, 13, 35, 15, 'cihlova'], [[K, H, H], 34, 16, 35, 17, 'piskova', { craft: 'rybar' }], [[K, K], 34, 18, 35, 19, 'zelena']]);
+  row([[[K, C, C], 38, 4, 39, 6], [[C, C, C, C], 38, 7, 39, 10], [[C, C, C], 40, 9, 42, 10, undefined, { craft: 'lekarnik' }], [[K, C], 43, 9, 44, 10, undefined, { craft: 'pekar' }], [[C, C, C], 45, 9, 47, 10, undefined, { craft: 'vinar' }]]);
+  // Naproti arabské nábřeží.
+  pave('H', 40, 15, 48, 16);
+  const quay = (f, x0, y0, x1, y1, plaster) => house('poustni', f, x0, y0, x1, y1, { big: true, plaster, unit: ++unit });
+  quay([K, H, H], 38, 13, 39, 15, 'vapno'); quay([K, H], 40, 13, 41, 14, 'okr'); quay([C, C, C], 42, 13, 44, 14, 'piskova'); quay([C, C], 45, 13, 47, 14, 'vapno'); quay([C, C, C], 38, 16, 39, 18, 'ruzova');
+
+  // Řemeslná ulice: každé městské řemeslo ve stavbě, která mu podle pravidel patří. Na konci městská brána a u ní kovář.
+  pave('R', 15, 28, 46, 28);
+  const trade = (craft, f, x0, y0, x1, plaster, extra = {}) => house('mestska', f, x0, y0, x1, 27, { craft, plaster, unit: ++unit, ...extra });
+  trade('hostinec', [K, C], 16, 26, 17, 'zluta', { big: true }); trade('lekarnik', [K, C, C], 19, 27, 20, 'vapno'); trade('krejci', [C, H, H], 22, 27, 23, 'ruzova');
+  trade('vinar', [K, H], 25, 27, 27, 'okr'); trade('zamecnik', [K, C], 29, 27, 30, 'piskova'); trade('pekar', [C, H], 32, 27, 33, 'vapno');
+  trade('svec', [H], 35, 27, 36, 'zelena'); trade('lazebnik', [C], 38, 27, 39, 'cihlova'); trade('podkovar', [K, H], 41, 27, 42, 'okr');
+  for (let y = 25; y <= 31; y++) structures.push({ type: y === 28 ? 'gate' : 'wall', x: 45, y });
+
+  // Lodě a mola z vybavení.
+  put('molo_prkna', 4, [47, 11], [48, 11]); put('clun', 4, [44, 12]); put('gondola', 5, [36, 20]); put('plachetnice', 4, [47, 13]); put('kuly_pruhovane', 4, [37, 20]); put('jerab', 7, [40, 8]); put('pramice', 4, [28, 24]);
+  // Ležení za městem: šlechtické stany, jurta, velký arabský stan a řady vojáků.
+  pave('v', 34, 38, 46, 38);
+  put('stan_gotika', 4, [36, 36], [37, 36], [38, 36], [37, 35], [41, 36], [43, 36], [44, 36]);
+  put('stan_arab', 4, [35, 41], [36, 41], [35, 42], [36, 42], [39, 41], [40, 41], [41, 41], [41, 42], [44, 41]);
+  for (let x = 24; x <= 30; x += 2) { put('stan_acko', 4, [x, 35]); put('stan_acko', 6, [x, 41]); }
+  put('stan_maly_arab', 4, [38, 44], [40, 44], [42, 44]);
+  put('pokryvky', 4, [25, 38], [29, 38], [31, 39]); put('ohniste', 4, [27, 37]); put('ohen_kotlik', 4, [25, 39]); put('vatra', 4, [32, 38]); put('ohniste', 4, [38, 42]);
+  put('kos_ohen', 3, [40, 38], [35, 38]); put('pochoden', 1, [37, 38], [43, 38], [45, 38]);
+
+  const sand = (x, y) => (x < 9 && y >= 25) || (x >= 33 && y >= 39 && y <= 46) || (x >= 38 && y >= 13 && y <= 21);
+  maps.push(map('mlyny', 'Mlýny, řemesla, domy na vodě a tábor', 'U řeky dva vodní mlýny na společném náhonu od vodopádu a velká noria, na návrší a v poušti větrné mlýny. Ve vsi a v řemeslné ulici má každé řemeslo svou stavbu. Na vesnickém rybníku kotví pramice. Vpravo domy na kanálech: benátské z kamene a hrázdění s gondolami, severské z cihel s nákladními čluny a arabské se schody do vody. Dole ležení se šlechtickými stany, jurtou a řadami vojáků.', {
+    size, seed: 301, level, range: [0, 10],
+    climate: { temperature: 20, soaking: false, evaporation: false },
+    soil: (x, y) => (sand(x, y) ? 'p' : (x >= 8 && x <= 11) || (x >= 35 && y <= 21) ? 'j' : 't'),
+    sources: [{ x: 9, y: 5, rate: 0.4 }, { x: 10, y: 5, rate: 0.4 }],
+    water: [{ x: 8, y: 9, w: 4, h: 19, level: 3.4 }, { x: 8, y: 28, w: 4, h: 6, level: 2.8 }, { x: 8, y: 34, w: 4, h: 6, level: 1.8 }, { x: 8, y: 40, w: 4, h: 8, level: 1 }, { x: 8, y: 3, w: 4, h: 5, level: 5.4 }, { x: 35, y: 3, w: 4, h: 18, level: 3.3 }, { x: 36, y: 10, w: 13, h: 4, level: 3.3 }, { x: 25, y: 21, w: 6, h: 5, level: 3.4 }],
+    roads: grid.map((l) => l.join('')),
+    clutter,
+    forest: scatter(302, 60, (x, y) => y >= 32 && x >= 15 && !(x >= 23 && y >= 34 && y <= 46), LIST),
+    structures, units: worker(16, 20),
+  }));
+}
+
+// Lodžie vyříznuté do domů všech zástaveb, ohně na hradbách a látkové pavilony
+{
+  const size = 44;
+  const [K, C, H, D, M] = ['kamen', 'cihla', 'hrazdeni', 'drevo', 'hlina'];
+  const structures = [];
+  const clutter = {};
+  const put = (kind, slot, ...at) => { for (const [x, y] of at) (clutter[kind] ??= []).push(x, y, slot); };
+  const grid = Array.from({ length: size }, () => Array(size).fill('.'));
+  const pave = (code, x0, y0, x1, y1) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) grid[y][x] = code; };
+  let unit = 12000;
+  /** Dům s výřezy: [x0, y0, x1, y1, podlaží, tvar?, doplňky?] v souřadnicích domu. */
+  const house = (style, floors, x0, y0, w, h, cuts = [], extra = {}) => {
+    unit++;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const own = cuts.filter(([a, b, c, d]) => x >= a && x <= c && y >= b && y <= d).map(([, , , , k, look, extras]) => ({ k, ...(look ? { look } : {}), ...(extras ? { extras } : {}) })).sort((a, b) => a.k - b.k);
+      structures.push({ type: 'house', x: x0 + x, y: y0 + y, house: { style, floors, unit, ...(own.length ? { cuts: own } : {}), ...extra } });
+    }
+  };
+  // Město: průčelí s oblouky, radnice na sloupech, hrázděný dům s pavlačí a nárožní lodžie.
+  house('mestska', [K, C, C], 4, 5, 4, 3, [[1, 2, 2, 2, 1, 'oblouky', ['kvetiny', 'lucerna']], [3, 2, 3, 2, 0, 'oblouky', ['lucerna']]], { big: true, plaster: 'okr' });
+  house('mestska', [K, C, C], 10, 5, 3, 3, [[0, 0, 2, 2, 0, 'oblouky', ['lucerna']], [1, 2, 1, 2, 1, 'sloupky', ['balkon', 'kvetiny']]], { big: true, plaster: 'vapno' });
+  house('mestska', [K, H, H], 15, 5, 3, 2, [[0, 1, 1, 1, 1, 'tramy', ['balkon', 'kvetiny']]], { big: true });
+  house('mestska', [K, C, C, C], 20, 5, 3, 3, [[2, 2, 2, 2, 1, 'lomene', ['balkon', 'lucerna']], [2, 2, 2, 2, 2, 'lomene', ['balkon']]], { big: true, plaster: 'cihlova' });
+  pave('H', 4, 8, 22, 10);
+  // Ves: zápraží a podsíň.
+  house('vesnicka', [D, D], 26, 6, 3, 2, [[0, 1, 1, 1, 0, 'tramy', ['posezeni']]]);
+  house('vesnicka', [K, H], 31, 6, 3, 2, [[1, 1, 1, 1, 0, 'oblouky', ['posezeni', 'lucerna']]]);
+  house('vesnicka', [H, H], 36, 6, 2, 2, [[1, 1, 1, 1, 0]]);
+  pave('v', 25, 9, 39, 9);
+  // Hradní palác: krytá chodba dole, kružby v patře.
+  house('hradni', [K, K, K, K], 4, 14, 5, 3, [[1, 2, 3, 2, 0, 'oblouky', ['lucerna']], [1, 2, 2, 2, 2, 'lomene', ['balkon']], [4, 2, 4, 2, 2, 'sloupky']]);
+  house('hradni', [K, K, K], 12, 14, 3, 3, [[0, 2, 0, 2, 1, 'lomene', ['zavesy']], [2, 1, 2, 2, 1, 'oblouky', ['posezeni']]]);
+  // Poušť: palác s podkovami a sloupem uprostřed, mříže, vesnický dům a palácová pevnost.
+  house('poustni', [C, C, C], 20, 14, 4, 3, [[1, 2, 2, 2, 1, 'podkovy', ['zavesy', 'posezeni', 'lucerna']], [3, 2, 3, 2, 0, 'osli', ['lucerna']]], { big: true });
+  house('poustni_vesnice', [M, M], 26, 15, 3, 2, [[0, 1, 1, 1, 0, 'tramy', ['posezeni', 'zavesy']]]);
+  house('poustni_hrad', [C, C, C], 31, 14, 4, 4, [[2, 2, 3, 3, 0, 'podkovy', ['lucerna', 'posezeni']], [0, 3, 0, 3, 1, 'mriz', ['balkon']], [1, 3, 1, 3, 1, 'osli', ['zavesy']]]);
+  house('poustni', [C, D, D], 37, 15, 3, 2, [[1, 1, 2, 1, 1, 'mriz', ['balkon']]], { big: true });
+  pave('H', 20, 18, 30, 20); pave('H', 31, 19, 40, 20);
+
+  // Tvrz s ohni na ochozech, věžích i bráně.
+  const [x0, y0, x1, y1] = [4, 24, 18, 36];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (x !== x0 && x !== x1 && y !== y0 && y !== y1) continue;
+    const corner = (x === x0 || x === x1) && (y === y0 || y === y1);
+    if (corner) structures.push({ type: 'tower', x, y, kind: 'kamen', size: 0, roof: false });
+    else if (x === 11 && y === y1) structures.push({ type: 'gate', x, y, kind: 'kamen', thick: 2, high: 1, dir: 0 });
+    else structures.push({ type: 'wall', x, y, kind: 'kamen', thick: 2, high: 1 });
+  }
+  for (const x of [6, 9, 13, 16]) { put('pochoden_hradba', 1, [x, y1]); put('pochoden_hradba', 3, [x, y0]); }
+  for (const y of [27, 33]) { put('pochoden_hradba', 2, [x0, y]); put('pochoden_hradba', 0, [x1, y]); }
+  put('kos_hradba', 2, [x0, 30]); put('kos_hradba', 0, [x1, 30]); put('kos_hradba', 3, [11, y0]); put('kos_hradba', 1, [11, y1], [x0, y1], [x1, y1]); put('kos_hradba', 3, [x0, y0], [x1, y0]);
+  house('hradni', [K, K, K], 9, 28, 4, 3, [[1, 2, 2, 2, 0, 'lomene', ['lucerna']], [1, 2, 1, 2, 1, 'lomene', ['balkon']]]);
+  pave('v', 11, 37, 11, 39); pave('v', 11, 39, 38, 39);
+  // Ležení: dva pavilony a obyčejné stany kolem.
+  for (const [a, b] of [[23, 26], [31, 29]]) for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) put('stan_gotika', 4, [a + x, b + y]);
+  put('stan_gotika', 4, [24, 32], [28, 34], [29, 34], [36, 27], [36, 33]);
+  put('ohniste', 4, [28, 30]); put('kos_ohen', 3, [27, 27], [35, 30]); put('pochoden', 1, [24, 36], [30, 36], [36, 36]);
+
+  const sand = (x, y) => x >= 19 && y >= 13 && y <= 21;
+  maps.push(map('lodzie', 'Lodžie, ohně na hradbách a pavilony', 'Domy všech zástaveb s vyříznutými bloky: lodžie, podsíně, nároží na sloupech a radnice na pilířích. Vlevo dole tvrz s pochodněmi a koši na ohnivé šípy, vpravo dva látkové pavilony z devíti šlechtických stanů. Vyzkoušej nástroj Lodžie.', {
+    size, seed: 401, level: () => 1, range: [0, 5],
+    climate: { temperature: 20, soaking: false, evaporation: false },
+    soil: (x, y) => (sand(x, y) ? 'p' : 't'),
+    roads: grid.map((l) => l.join('')), clutter,
+    forest: scatter(402, 40, (x, y) => (x < 3 || y < 4 || x > 40) && x > 0, LIST),
+    structures, units: worker(16, 21),
+  }));
+}
+
 for (const m of maps) {
   const { levels, soils, roads, ...head } = m;
   // Terén po řádcích, aby šel číst i upravovat ručně.

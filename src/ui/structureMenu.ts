@@ -1,5 +1,5 @@
 import { costOf, DOOR_AUTO, DOOR_NONE, doorChoices, canRoof, groundDoor, GATES, hasRoof, isPassage, isWaterGate, TOWERS, walkwayCost } from '../sim/walls';
-import { bridgeTowerCost, towerRoof, sliceOf, towerAt, TOWER_HEIGHTS } from '../sim/viaducts';
+import { finishAt, bridgeTowerCost, towerRoof, sliceOf, towerAt, TOWER_HEIGHTS } from '../sim/viaducts';
 import type { Command, World } from '../sim/world';
 import { el } from './dom';
 
@@ -100,8 +100,11 @@ export class StructureMenu {
       const cost = o.free() ? '' : ` ${bridgeTowerCost(world.spanRule(v), high).map(([res, n]) => `${o.icons(res)} ${n}`).join(' ')}`;
       return button(`${tool(high)}${cost}`, () => o.command({ type: 'bridgeTower', tile, on: true, high, free: o.free() }));
     };
+    const far = finishAt(world, v);
+    const price = (cost: [string, number][]): string => (o.free() || cost.length === 0 ? '' : ` ${cost.map(([res, n]) => `${o.icons(res)} ${n}`).join(' ')}`);
     const tool = (high: number): string => (!tower ? `Postavit věž: ${TOWER_HEIGHTS[high]}` : high ? 'Zvýšit věž' : 'Snížit věž');
     this.box!.replaceChildren(el('strong', {}, tower ? `Mostní věž, ${TOWER_HEIGHTS[tower.high]}` : title),
+      ...(far ? [button(`Dostavět na druhý břeh${price(far.plan.cost)}`, () => o.command({ type: 'span', kind: v.kind, x0: x, y0: y, x1: far.x, y1: far.y, free: o.free() }))] : []),
       ...(tower ? [button(tower.open ? 'Zavřít bránu' : 'Otevřít bránu', o.toggleGate)] : []),
       ...(here ? [] : [0, 1].filter((h) => h !== tower?.high).map(build)),
       ...(tower ? [button(towerRoof(world.spanRule(v), tower) ? 'Sundat střechu' : 'Přidat střechu', () => o.command({ type: 'roof', tile, on: !towerRoof(world.spanRule(v), tower) }))] : []),

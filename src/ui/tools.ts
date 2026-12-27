@@ -1,8 +1,8 @@
-import type { DoorKind } from '../sim/houses';
+import type { CutExtra, CutLook, DoorKind } from '../sim/houses';
 import type { EndLook } from '../sim/viaducts';
 import type { Land, StructureType, TreeRule } from '../sim/rules';
 
-export type ToolId = 'unit' | StructureType | 'door' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
+export type ToolId = 'unit' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
 
 export interface ToolInfo { id: ToolId; icon: string; name: string; key: string; hint: string; brush?: boolean }
 
@@ -11,6 +11,7 @@ export const TOOLS: (ToolInfo | null)[] = [
   null,
   { id: 'house', icon: '🏠', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením vznikne řada; sousední čtverce se spojí samy.' },
   { id: 'door', icon: '🗝️', name: 'Dveře', key: 'O', hint: 'Klikni na zeď domu a dostane tam dveře, i v patře. Dalším kliknutím stejné dveře zmizí. Dům, který má dveře od tebe, si sám žádné další nepřidá.' },
+  { id: 'loggia', icon: '🪟', name: 'Lodžie', key: 'N', hint: 'Klikni na blok domu, nad kterým je patro. Zeď zmizí, vznikne balkon dovnitř a patro nad ním ponesou podpěry. Dalším kliknutím se zase zazdí, nebo dostane jiný tvar, když jsi ho mezitím změnil.' },
   { id: 'tower', icon: '🗼', name: 'Věž', key: '3', hint: 'Věž postavená na hradbě ji pohltí. K ochozu dostane dveře, na zemi má vchod z volné strany. Pravým tlačítkem na hotové věži změníš materiál, tvar, střechu i vchod.' },
   { id: 'wall', icon: '🧱', name: 'Hradba', key: '4', hint: 'Táhni myší a postavíš celou řadu, i šikmo; Shift drží rovný směr. Postavená po svahu na hraně kopce drží terén kolmo. Přes starou hradbu postavíš jinou.' },
   { id: 'gate', icon: '🚪', name: 'Brána', key: 'G', hint: 'Klikni do hradby a vznikne brána, která převezme její tvar. Vodní brána je nahoře otevřená a i zavřenou trochu prosakuje; s lávkou na vratech se po zavřené dá přejít. Kliknutím na hotovou bránu ji otevřeš nebo zavřeš, pravým tlačítkem změníš materiál.' },
@@ -28,7 +29,7 @@ export const TOOLS: (ToolInfo | null)[] = [
   { id: 'source', icon: '💧', name: 'Pramen', key: '0', hint: 'Pramen stále přidává vodu, i když hladina stoupá.' },
   { id: 'measure', icon: '📏', name: 'Měřit', key: 'M', hint: 'Ukáže hloubku vody pod myší. Kliknutím tam necháš vodočet, dalším kliknutím ho sebereš.' },
   null,
-  { id: 'erase', icon: '🧹', name: 'Smazat', key: 'X', hint: 'Smaže stavbu, stromy, vybavení, skálu i pramen. Z domu strhne horní podlaží.', brush: true },
+  { id: 'erase', icon: '🧹', name: 'Smazat', key: 'X', hint: 'Smaže stavbu, stromy, vybavení, skálu i pramen. Klik na horní patro nebo střechu ho z domu strhne, klik na zeď níž vyřízne jen ten blok.', brush: true },
 ];
 
 export const toolInfo = (id: ToolId): ToolInfo => TOOLS.find((t) => t?.id === id)!;
@@ -71,10 +72,15 @@ export interface ToolSettings {
   /** Omítka z houses.json, 'zadna', nebo null = dům si barvu vybere sám. */
   housePlaster: string | null;
   /** Nárožní kameny a okna přes dvě patra; null = podle domu. */
+  /** Řemeslo domu: null = podle domu a okolí. */
+  houseCraft: string | null;
   houseQuoins: boolean | null;
   houseTall: boolean | null;
   /** Jaké dveře se umisťují; null = zrušit ruční volbu. */
   doorKind: DoorKind | null;
+  /** Tvar a doplňky vyříznutého bloku; null = podle zástavby domu. */
+  cutLook: CutLook | null;
+  cutExtras: CutExtra[] | null;
   /** Klik na dům jen změní jeho vzhled. */
   housePaint: boolean;
   /** Stavět velkou budovu, která se spojí do bloku. */

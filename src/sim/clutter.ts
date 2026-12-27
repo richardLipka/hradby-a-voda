@@ -1,4 +1,5 @@
 import { SIDES } from './houses';
+import { rampartProblem } from './ramparts';
 import type { ClutterRule, Land } from './rules';
 import type { World } from './world';
 
@@ -34,11 +35,19 @@ export function openGround(w: World, x: number, y: number): boolean {
   return w.rocks[t] === 0 && !w.sources.some((s) => s.x === x && s.y === y) && w.depthAt(x + 0.5, y + 0.5) < 0.03;
 }
 
+/** Unese voda na čtverci loď a je nad ní volno? */
+export const FLOAT = 0.12;
+export function openWater(w: World, x: number, y: number): boolean {
+  if (!w.isLand(x, y) || w.structureAt(x, y) || w.viaductAt(x, y)) return false;
+  return w.rocks[w.tile(x, y)] === 0 && !w.sources.some((s) => s.x === x && s.y === y) && w.depthAt(x + 0.5, y + 0.5) >= FLOAT;
+}
+
 /** Proč sem věc nepatří, nebo null. */
 export function clutterProblem(w: World, kind: string, x: number, y: number, slot: number): string | null {
   const rule = itemRule(w, kind);
   if (!rule || rule.place === 'edge') return 'Tohle se staví na hranu čtverce.';
-  if (!openGround(w, x, y)) return 'Tady není volná suchá zem.';
+  if (rule.rampart) return slot >= CENTER ? 'Sem se tahle věc nevejde.' : rampartProblem(w, x, y, slot);
+  if (rule.water ? !openWater(w, x, y) : !openGround(w, x, y)) return rule.water ? 'Tohle patří na vodu, tady není dost hluboká nebo volná.' : 'Tady není volná suchá zem.';
   const t = w.tile(x, y);
   if (w.fields[t]) return 'Na poli nic nestojí.';
   if ((rule.place === 'center') !== slot >= CENTER) return 'Sem se tahle věc nevejde.';
