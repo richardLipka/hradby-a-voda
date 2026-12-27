@@ -1,0 +1,602 @@
+import { isPassage, isWaterGate, waterGateTop } from '../sim/walls';
+import * as THREE from 'three';
+import { LEVEL_H, MAX_LEVEL, MIN_LEVEL, SEA_LEVEL, SUB } from '../sim/constants';
+import type { World } from '../sim/world';
+import { hash } from './meshBuilder';
+import { Rain } from './rain';
+import { hingeAtA, spanOf } from '../sim/bridges';
+import { viaductTop } from './viaductModel';
+import { deckOf } from '../sim/viaducts';
+import { rockGeometry, structuresGeometry, workerGeometry } from './structureModels';
+import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry, tileCells } from './roadModel';
+import { snowOnTop } from './snow';
+import { lamps, type Sky, skyAt } from '../sim/day';
+import { SkyView } from './sky';
+import { ClutterView } from './clutterView';
+import { Forest } from './forest';
+import { waterMaterial } from './waterMaterial';
+import { WaterSurface } from './waterSurface';
+
+/** O kolik se smí slunce pohnout, než se překreslí stíny (kosinus úhlu). */
+const SUN_STEP = Math.cos(0.008);
+const C = (c: string): THREE.Color => new THREE.Color(c);
+const SKY = { day: C('#9fbccb'), dusk: C('#cf9a7c'), night: C('#0c1524'), rain: C('#5d6b75') };
+const FAR_SEA = 200;
+
+/** Kamera obíhající kolem bodu na mapě. */
+export class CameraRig {
+  readonly camera = new THREE.PerspectiveCamera(32, 1, 0.5, 400);
+  readonly target = new THREE.Vector3();
+  yaw = Math.PI / 4;
+  pitch = 0.82;
+  distance = 34;
+
+  apply(world: World): void {
+    this.target.x = THREE.MathUtils.clamp(this.target.x, 0, world.w);
+    this.target.z = THREE.MathUtils.clamp(this.target.z, 0, world.h);
+    this.pitch = THREE.MathUtils.clamp(this.pitch, 0.25, 1.5);
+    this.distance = THREE.MathUtils.clamp(this.distance, 5, 95);
+    // Střed pohledu zvolna sleduje kopce a údolí.
+    const want = 0.8 + 0.8 * Math.max(0, world.ground(this.target.x, this.target.z) - 1.2);
+    this.target.y += (want - this.target.y) * 0.08;
+    const c = Math.cos(this.pitch);
+    this.camera.position.set(
+      this.target.x + Math.sin(this.yaw) * c * this.distance,
+      this.target.y + Math.sin(this.pitch) * this.distance,
+      this.target.z + Math.cos(this.yaw) * c * this.distance,
+    );
+    // Do kopce se kamera nezaboří.
+    const p = this.camera.position;
+    if (p.x > 0 && p.z > 0 && p.x < world.w && p.z < world.h) p.y = Math.max(p.y, world.ground(p.x, p.z) + 1);
+    this.camera.lookAt(this.target);
+  }
+
+  /** Přepne objektiv mezi pohledem shora a pohledem očí. */
+  setEyes(on: boolean): void {
+    this.camera.fov = on ? 70 : 32;
+    this.camera.near = on ? 0.03 : 0.5;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Posun v rovině mapy vzhledem k natočení kamery. */
+  pan(right: number, forward: number): void {
+    const s = Math.sin(this.yaw);
+    const c = Math.cos(this.yaw);
+    this.target.x += right * c - forward * s;
+    this.target.z += -right * s - forward * c;
+  }
+}
+
+/** Vykreslení jednoho světa. Při změně mapy se zahodí a vytvoří znovu. */
+export class View {
+  readonly group = new THREE.Group();
+  showArrows = true;
+  /** Mají se překreslit stíny? Po stavbě či kácení hned, kvůli chodcům nejvýš dvacetkrát za sekundu. */
+  shadowsDirty = true;
+  private shadowTimer = 0;
+  private readonly surface: WaterSurface;
+  private readonly waterGeo = new THREE.BufferGeometry();
+  /** Směr světla, podle kterého jsou nakreslené stíny. */
+  private readonly beam = new THREE.Vector3(0, 1, 0);
+  private readonly ambient = new THREE.HemisphereLight('#cfe4f5', '#6d6a4e', 1.5);
+  private readonly sky = new SkyView();
+  private readonly lamps = { value: new THREE.Vector2() };
+  /** Barva oblohy za mapou. */
+  readonly backdrop = new THREE.Color();
+  private readonly waterMat = waterMaterial(this.beam);
+  /** Kolik sněhu leží: 0 až 1, při změně období plynule přibývá a taje. */
+  private readonly snow = { value: 0 };
+  private readonly solidMat = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), this.snow, undefined, this.lamps);
+  /** Větve jehličnanů udrží sníh i na strmých plochách. */
+  private readonly treeMat = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), this.snow, 0.17);
+  /** Na lidech sníh neleží. */
+  private readonly unitMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private season = '';
+  private readonly terrain: THREE.Mesh;
+  private readonly terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  /** Cesty a dlažba: vrstva nad terénem, kreslí se po něm a před vodou. */
+  private readonly roads: THREE.Mesh;
+  private readonly roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  /** Po buňkách: R = vlhkost půdy, terén podle ní tmavne; G = kde není sníh (vyšlapaná cesta, voda). */
+  private readonly wetness: THREE.DataTexture;
+  private wetTimer = 0;
+  private readonly rain = new Rain();
+  private readonly sun = new THREE.DirectionalLight('#fff1d8', 2.6);
+  private cloud = 0;
+  private readonly structures: THREE.Mesh;
+  readonly forest: Forest;
+  private readonly rocks: THREE.InstancedMesh;
+  private readonly arrows: THREE.InstancedMesh;
+  private readonly springs = new THREE.Group();
+  private readonly units = new Map<number, { root: THREE.Group; tool: THREE.Mesh; phase: number; floor: number }>();
+  private readonly clutter: ClutterView;
+  private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1 };
+  private arrowTimer = 0;
+  private waterTick = -1;
+  private waterTime = 0;
+
+  constructor(private readonly world: World) {
+    this.surface = new WaterSurface(world);
+    this.forest = new Forest(world, this.treeMat);
+    this.clutter = new ClutterView(world, this.solidMat);
+    const { nx, ny } = world.water;
+    this.wetness = new THREE.DataTexture(new Uint8Array(nx * ny * 2), nx, ny, THREE.RGFormat);
+    this.wetness.minFilter = this.wetness.magFilter = THREE.LinearFilter;
+    this.wetness.unpackAlignment = 1;
+    // Cestu je i pod sněhem trochu poznat.
+    for (const [mat, road, most] of [[this.terrainMat, false, '1.0'], [this.roadMat, true, '0.8']] as const) {
+      mat.customProgramCacheKey = () => `zeme-${road}`;
+      mat.onBeforeCompile = (s) => {
+        s.uniforms.uWet = { value: this.wetness };
+        s.uniforms.uSnow = this.snow;
+        s.uniforms.uSize = { value: new THREE.Vector2(world.w, world.h) };
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uSize;\nvarying vec2 vCell;\nvarying float vUp;' + (road ? `\n${ROAD_VERTEX.head}` : ''))
+          .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCell = position.xz / uSize;\nvUp = normal.y;\n${road ? ROAD_VERTEX.body : ''}`);
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uWet;\nuniform vec2 uSize;\nuniform float uSnow;\nvarying vec2 vCell;\nvarying float vUp;' + (road ? ROAD_FRAGMENT.head : ''))
+          .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+            ${road ? ROAD_FRAGMENT.body : ''}
+            vec2 cell = texture2D(uWet, vCell).rg;
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.56, 0.62), cell.r);
+            if (uSnow > 0.0) {
+              // Udusaný sníh šedne a teprve hodně prošlapaná cesta ukáže zem. Na strmém útesu se neudrží.
+              vec2 tile = floor(vCell * uSize);
+              float light = mod(tile.x + tile.y, 2.0) > 0.5 ? 0.965 : 1.0;
+              vec3 white = mix(vec3(0.87, 0.90, 0.94), vec3(0.60, 0.64, 0.70), smoothstep(0.0, 0.7, cell.g)) * light;
+              float cover = ${most} * uSnow * smoothstep(0.5, 0.72, vUp) * (1.0 - 0.9 * smoothstep(0.45, 1.0, cell.g));
+              // Prošlapaná zem je rozbahněná; plná jednička je dno pod vodou, tam bláto není.
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.13, 0.07), 0.75 * uSnow * smoothstep(0.5, 0.9, cell.g) * (1.0 - smoothstep(0.94, 0.97, cell.g)));
+              diffuseColor.rgb = mix(diffuseColor.rgb, white, cover);
+            }`);
+      };
+    }
+    this.roads = new THREE.Mesh(new THREE.BufferGeometry(), this.roadMat);
+    this.roads.receiveShadow = true;
+    this.roads.renderOrder = -1;
+    this.terrain = new THREE.Mesh(new THREE.BufferGeometry(), this.terrainMat);
+    this.terrain.receiveShadow = true;
+    this.terrain.castShadow = true;
+    this.structures = new THREE.Mesh(new THREE.BufferGeometry(), this.solidMat);
+    this.structures.castShadow = true;
+    this.structures.receiveShadow = true;
+
+    const dynamic = (a: Float32Array, n: number): THREE.BufferAttribute => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
+    this.waterGeo.setAttribute('position', dynamic(this.surface.pos, 3));
+    this.waterGeo.setAttribute('data', dynamic(this.surface.data, 4));
+    this.waterGeo.setIndex(new THREE.BufferAttribute(this.surface.index, 1));
+    const water = new THREE.Mesh(this.waterGeo, this.waterMat);
+    water.frustumCulled = false;
+    water.renderOrder = 1;
+
+    this.rocks = new THREE.InstancedMesh(rockGeometry(), this.solidMat, world.w * world.h);
+    this.rocks.castShadow = true;
+    this.rocks.receiveShadow = true;
+    this.rocks.frustumCulled = false;
+    this.arrows = new THREE.InstancedMesh(arrowGeometry(), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }), world.w * world.h);
+    this.arrows.frustumCulled = false;
+    this.arrows.renderOrder = 2;
+
+    const { sun } = this;
+    const r = Math.max(world.w, world.h) * 0.75;
+    sun.target.position.set(world.w / 2, 0, world.h / 2);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096);
+    sun.shadow.camera.left = sun.shadow.camera.bottom = -r;
+    sun.shadow.camera.right = sun.shadow.camera.top = r;
+    sun.shadow.camera.far = 120;
+    sun.shadow.normalBias = 0.04;
+    this.group.add(sun, sun.target, this.ambient, this.sky.group);
+    this.group.add(this.terrain, this.roads, this.structures, this.clutter.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.farSea(), this.rain.lines);
+  }
+
+  /** Moře za okrajem mapy, stejný materiál jako voda uvnitř, aby nebyl vidět šev. */
+  private farSea(): THREE.Object3D {
+    const { w, h } = this.world;
+    const pos: number[] = [];
+    const data: number[] = [];
+    const quad = (x0: number, z0: number, x1: number, z1: number): void => {
+      for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) { pos.push(x!, SEA_LEVEL, z!); data.push(0.88, 0, 0, 0); }
+    };
+    quad(-FAR_SEA, -FAR_SEA, w + FAR_SEA, 0);
+    quad(-FAR_SEA, h, w + FAR_SEA, h + FAR_SEA);
+    quad(-FAR_SEA, 0, 0, h);
+    quad(w, 0, w + FAR_SEA, h);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('data', new THREE.Float32BufferAttribute(data, 4));
+    const sea = new THREE.Mesh(g, this.waterMat);
+    sea.renderOrder = 1;
+    // Dno má pod mapou díru, protože jezera sahají hlouběji než moře.
+    const bed = new THREE.Mesh(g.clone().translate(0, -1.001 - SEA_LEVEL, 0), new THREE.MeshLambertMaterial({ color: '#6f7257' }));
+    bed.geometry.computeVertexNormals();
+    const o = new THREE.Group();
+    o.add(bed, sea);
+    return o;
+  }
+
+  /** Trojúhelníky všech staveb, od kterých se při chůzi odráží hráč. */
+  get solid(): ArrayLike<number> {
+    const parts = [this.structures.geometry.getAttribute('position')?.array as Float32Array | undefined ?? new Float32Array(), ...this.clutter.solid];
+    const all = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) { all.set(p, at); at += p.length; }
+    return all;
+  }
+
+  /** Připraví rostliny pro pohled kamery; volá se těsně před kreslením. */
+  aim(camera: THREE.PerspectiveCamera, height: number): void { this.sky.follow(camera); this.forest.update(camera, height, this.shadowsDirty); }
+
+  update(dt: number, time: number, center: THREE.Vector3): void {
+    const { rev } = this.world;
+    const { seen } = this;
+    const terrain = seen.terrain !== rev.terrain;
+    const turned = this.season !== this.world.climate.season;
+    if (turned) {
+      if (this.season === '') this.snow.value = this.world.climate.season === 'winter' ? 1 : 0;
+      this.season = this.world.climate.season;
+      this.wetTimer = 0;
+    }
+    if (terrain || turned || seen.soils !== rev.soils) {
+      this.terrain.geometry.dispose();
+      this.terrain.geometry = terrainGeometry(this.world);
+    }
+    // Stavba na cestě ji zakryje a brána zase ukáže; podle dlažby si domy vybírají průčelí a podloubí.
+    if (terrain || seen.roads !== rev.roads || seen.structures !== rev.structures) {
+      this.roads.geometry.dispose();
+      this.roads.geometry = roadGeometry(this.world);
+      this.roads.visible = this.roads.geometry.getAttribute('position').count > 0;
+    }
+    if (terrain || seen.structures !== rev.structures || seen.roads !== rev.roads) {
+      this.structures.geometry.dispose();
+      this.structures.geometry = structuresGeometry(this.world);
+      this.surface.refreshTerrain();
+      this.waterTick = -1;
+    }
+    this.clutter.update();
+    if (terrain || turned || seen.trees !== rev.trees) this.forest.rebuild();
+    if (terrain || seen.rocks !== rev.rocks) this.rebuildRocks();
+    if (terrain || seen.sources !== rev.sources) this.rebuildSprings();
+    this.shadowTimer -= dt;
+    if (turned || (Object.keys(rev) as (keyof typeof rev)[]).some((k) => seen[k] !== rev[k])) this.shadowsDirty = true;
+    else if (this.shadowTimer <= 0 && this.world.units.some((u) => u.path.length > 0 || u.working || this.walking(u.id, u.x, u.y))) this.shadowsDirty = true;
+    if (this.shadowsDirty) this.shadowTimer = 0.05;
+    Object.assign(seen, rev);
+
+    // Hladina se přepočítá nejvýš 30× za sekundu, i když hra běží čtyřnásobnou rychlostí.
+    if (this.waterTick === -1 || (this.waterTick !== this.world.tick && time - this.waterTime > 0.03)) {
+      this.waterTime = time;
+      this.waterTick = this.world.tick;
+      this.surface.update();
+      this.waterGeo.setDrawRange(0, this.surface.quads * 6);
+      for (const [name, n] of [['position', 12], ['data', 16]] as const) {
+        const a = this.waterGeo.getAttribute(name) as THREE.BufferAttribute;
+        a.clearUpdateRanges();
+        const { changed, start } = this.surface;
+        // Sousední bloky leží v poli hned za sebou, pošlou se najednou.
+        for (let i = 0; i < changed.length; i++) {
+          const from = start[changed[i]!]!;
+          while (i + 1 < changed.length && changed[i + 1] === changed[i]! + 1) i++;
+          a.addUpdateRange(from * n, (start[changed[i]! + 1]! - from) * n);
+        }
+        if (changed.length > 0) a.needsUpdate = true;
+      }
+    }
+    this.waterMat.uniforms.uTime!.value = time;
+    this.updateWeather(dt, time, center);
+
+    this.arrowTimer -= dt;
+    this.arrows.visible = this.showArrows;
+    if (this.arrowTimer <= 0 && this.showArrows) { this.arrowTimer = 0.12; this.updateArrows(); }
+    this.springs.children.forEach((c, i) => {
+      const s = this.world.sources[i];
+      if (!s) return;
+      const y = this.world.water.surface(this.world.cellAt(s.x + 0.5, s.y + 0.5));
+      c.children[1]!.position.y = y - c.position.y + 0.55 + Math.sin(time * 2.4 + i) * 0.06;
+      c.children[1]!.rotation.y = time;
+    });
+    this.updateUnits(dt, time);
+  }
+
+  private updateWeather(dt: number, time: number, center: THREE.Vector3): void {
+    const { rain } = this.world.climate;
+    const want = rain > 0 ? 0.45 + 0.55 * Math.min(1, rain / 0.008) : 0;
+    this.cloud += (want - this.cloud) * Math.min(1, dt * 1.5);
+    const sky = skyAt(this.world.rules.weather, this.world.climate);
+    this.shine(sky);
+    this.rain.update(time, center, rain, this.world.snowing, sky.light);
+    const winter = this.world.climate.season === 'winter';
+    const lie = winter ? 1 : 0;
+    this.snow.value = Math.abs(lie - this.snow.value) < 0.01 ? lie : this.snow.value + (lie - this.snow.value) * Math.min(1, dt * 1.8);
+    this.wetTimer -= dt;
+    if (this.wetTimer > 0) return;
+    this.wetTimer = 0.2;
+    const { moisture, capacity, depth, sea, n } = this.world.water;
+    const { tracks } = this.world;
+    const out = this.wetness.image.data as Uint8Array;
+    // Vlhká zem tmavne podle nasycení; skála jen tam, kde po ní právě teče voda.
+    for (let i = 0; i < n; i++) {
+      out[2 * i + 1] = !winter ? 0 : sea[i] || depth[i]! > 0.02 ? 255 : 240 * tracks[i]!;
+      out[2 * i] = 255 * Math.max(capacity[i]! > 0 ? Math.min(1, moisture[i]! / capacity[i]!) : 0, Math.min(0.8, depth[i]! * 250));
+    }
+    this.wetness.needsUpdate = true;
+  }
+
+  /** Světlo podle hodiny: přes den slunce, v noci slabý měsíc. */
+  private shine(sky: Sky): void {
+    const { sun, ambient, beam, cloud } = this;
+    const dir = new THREE.Vector3(...sky.dir);
+    if (dir.dot(beam) < SUN_STEP) {
+      beam.copy(dir);
+      sun.position.copy(sun.target.position).addScaledVector(beam, 60);
+      this.shadowsDirty = true;
+    }
+    sun.intensity = (sky.night ? 0.75 - 0.5 * cloud : 2.6 - 1.5 * cloud) * sky.beam;
+    if (sky.night) sun.color.set('#9db8ea'); else sun.color.set('#fff1d8').lerp(C('#ff9a55'), 0.75 * sky.low);
+    ambient.intensity = 0.62 + 0.88 * sky.light;
+    ambient.color.set('#5f7dbb').lerp(C('#cfe4f5'), sky.light);
+    ambient.groundColor.set('#1d2433').lerp(C('#6d6a4e'), sky.light);
+    this.backdrop.copy(SKY.night).lerp(SKY.day, sky.light).lerp(SKY.dusk, 0.7 * sky.low * (0.35 + 0.65 * sky.light)).lerp(SKY.rain.clone().multiplyScalar(0.12 + 0.88 * sky.light), cloud);
+    (this.waterMat.uniforms.uLight!.value as THREE.Color).setRGB(0.09, 0.14, 0.26).lerp(C('#ffffff'), sky.light).lerp(C('#ffc49a'), 0.3 * sky.low * sky.light);
+    this.lamps.value.set(...lamps(sky, this.world.climate.time));
+    this.sky.update(sky, cloud);
+  }
+
+  private rebuildRocks(): void {
+    let n = 0;
+    const { world } = this;
+    world.rocks.forEach((amount, t) => {
+      if (amount <= 0) return;
+      const x = (t % world.w) + 0.5;
+      const z = Math.floor(t / world.w) + 0.5;
+      const m = new THREE.Matrix4().makeRotationY(hash(t) * 6).scale(new THREE.Vector3(1.1, 1.1, 1.1));
+      this.rocks.setMatrixAt(n++, m.setPosition(x, world.ground(x, z), z));
+    });
+    this.rocks.count = n;
+    this.rocks.instanceMatrix.needsUpdate = true;
+  }
+
+  private rebuildSprings(): void {
+    this.springs.clear();
+    const stone = new THREE.MeshLambertMaterial({ color: '#8f9296' });
+    const drop = new THREE.MeshLambertMaterial({ color: '#4db4ff', emissive: '#145a94' });
+    for (const s of this.world.sources) {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.07, 5, 9).rotateX(Math.PI / 2), stone);
+      const size = 0.08 + 0.07 * Math.min(1.6, s.rate);
+      g.position.set(s.x + 0.5, this.world.ground(s.x + 0.5, s.y + 0.5), s.y + 0.5);
+      g.add(ring, new THREE.Mesh(new THREE.OctahedronGeometry(size).scale(1, 1.5, 1), drop));
+      this.springs.add(g);
+    }
+  }
+
+  private updateArrows(): void {
+    let n = 0;
+    const m = new THREE.Matrix4();
+    for (let y = 1; y < this.world.h - 1; y++) {
+      for (let x = 1; x < this.world.w - 1; x++) {
+        const a = this.surface.arrow(x, y);
+        if (!a) continue;
+        const s = THREE.MathUtils.clamp(0.35 + a.speed * 0.35, 0.35, 0.95);
+        const f = new THREE.Vector3(a.u, a.slope, a.v).normalize();
+        const side = new THREE.Vector3(-a.v, 0, a.u);
+        const up = new THREE.Vector3().crossVectors(side, f);
+        m.makeBasis(f.multiplyScalar(s), up, side.multiplyScalar(s)).setPosition(a.x, a.h + 0.07, a.y);
+        this.arrows.setMatrixAt(n++, m);
+      }
+    }
+    this.arrows.count = n;
+    this.arrows.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Obraz jednotky ještě dojíždí na místo, kde v simulaci už stojí. */
+  private walking(id: number, x: number, y: number): boolean {
+    const p = this.units.get(id)?.root.position;
+    return !p || Math.abs(p.x - x) + Math.abs(p.z - y) > 0.004;
+  }
+
+  private updateUnits(dt: number, time: number): void {
+    for (const u of this.world.units) {
+      let v = this.units.get(u.id);
+      if (!v) {
+        const { body, tool } = workerGeometry();
+        const root = new THREE.Group();
+        const bodyMesh = new THREE.Mesh(body, this.unitMat);
+        const toolMesh = new THREE.Mesh(tool, this.unitMat);
+        bodyMesh.castShadow = toolMesh.castShadow = true;
+        toolMesh.position.set(0.07, 0.17, 0.1);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.25, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe27a', depthTest: false, transparent: true, opacity: 0.8 }));
+        ring.position.y = 0.03;
+        ring.renderOrder = 3;
+        root.add(bodyMesh, toolMesh, ring);
+        root.scale.setScalar(1.15);
+        root.position.set(u.x, 0, u.y);
+        this.group.add(root);
+        v = { root, tool: toolMesh, phase: 0, floor: this.world.unitHeight(u) };
+        this.units.set(u.id, v);
+      }
+      // Simulace běží po krocích, obraz ji plynule dohání.
+      const k = 1 - Math.exp(-dt * 18);
+      v.root.position.x += (u.x - v.root.position.x) * k;
+      v.root.position.z += (u.y - v.root.position.z) * k;
+      const moving = u.path.length > 0;
+      if (moving) v.phase += dt * 11;
+      // Po schodech ve věži stoupá plynule, na zemi se drží přesně terénu.
+      const floor = this.world.unitHeight(u, v.root.position.x, v.root.position.z);
+      v.floor = u.up || Math.abs(v.floor - floor) > 0.3 ? v.floor + (floor - v.floor) * Math.min(1, dt * 7) : floor;
+      v.root.position.y = v.floor + (moving ? Math.abs(Math.sin(v.phase)) * 0.045 : 0);
+      const want = -Math.atan2(u.heading[1], u.heading[0]);
+      const diff = Math.atan2(Math.sin(want - v.root.rotation.y), Math.cos(want - v.root.rotation.y));
+      v.root.rotation.y += diff * Math.min(1, dt * 12);
+      v.tool.rotation.z = u.working ? -0.7 + Math.sin(time * 9) * 0.7 : 0;
+    }
+  }
+
+  dispose(): void {
+    this.group.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+      if (o instanceof THREE.DirectionalLight) o.dispose();
+    });
+    this.forest.dispose();
+    this.waterMat.dispose();
+    this.solidMat.dispose();
+    this.unitMat.dispose();
+    this.treeMat.dispose();
+    this.terrainMat.dispose();
+    this.roads.geometry.dispose();
+    this.roadMat.dispose();
+    this.wetness.dispose();
+    this.rain.dispose();
+    this.sky.dispose();
+  }
+}
+
+const GRASS = [new THREE.Color('#6f8f4a'), new THREE.Color('#7a9a4c'), new THREE.Color('#86a251'), new THREE.Color('#94a75b'), new THREE.Color('#a3a968'), new THREE.Color('#b0ab7c')];
+/** Tráva je na jaře svěží a na podzim žloutne. */
+const MEADOW = { spring: new THREE.Color(0.94, 1.1, 0.8), summer: new THREE.Color(1, 1, 1), autumn: new THREE.Color(1.14, 0.98, 0.82), winter: new THREE.Color(1.05, 0.95, 0.88) };
+const ROCKY = new THREE.Color('#96918a');
+const PEAK = new THREE.Color('#d9dadb');
+const LOW = new THREE.Color('#5d6a45');
+const CLIFF = new THREE.Color('#857a6b');
+const DIRT = new THREE.Color('#93825a');
+const SAND = new THREE.Color('#c9b98a');
+const SEABED = new THREE.Color('#6f7257');
+
+function terrainGeometry(world: World): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const c = new THREE.Color();
+  const soilColors = world.soilIds.map((id) => { const s = world.rules.soils[id]!.color; return s === null ? null : new THREE.Color(s); });
+  for (let y = 0; y < world.h; y++) {
+    for (let x = 0; x < world.w; x++) {
+      const k = world.corners(x, y);
+      const range = Math.round((Math.max(...k) - Math.min(...k)) / LEVEL_H);
+      const mean = (k[0] + k[1] + k[2] + k[3]) / 4 / LEVEL_H;
+      if (!world.isLand(x, y)) c.copy(mean > -1.05 && range < 4 ? SAND : mean < -1.5 ? SEABED : CLIFF);
+      else {
+        const high = THREE.MathUtils.clamp((mean - 5) / 5, 0, 1);
+        const soil = soilColors[world.soils[world.tile(x, y)]!]!;
+        if (soil) c.copy(soil).multiplyScalar(1 - 0.05 * range);
+        else {
+          c.copy(GRASS[Math.max(0, Math.min(5, Math.round(mean)))]!).multiply(MEADOW[world.climate.season]);
+          if (mean < 0) c.lerp(LOW, Math.min(1, -mean / 6));
+          if (range === 2) c.lerp(DIRT, 0.35);
+          else if (range >= 3) c.lerp(CLIFF, range === 3 ? 0.7 : 0.95);
+          c.lerp(ROCKY, high * 0.8);
+        }
+        c.lerp(PEAK, THREE.MathUtils.clamp((mean - 9) / 6, 0, 1) * 0.7);
+      }
+      // jemná šachovnice, aby byly čtverce čitelné
+      c.multiplyScalar(((x + y) % 2 ? 0.96 : 1.03) * (0.97 + 0.06 * hash(x, y)));
+      // Čtverec se zdí se dělí po polovinách buněk, aby šel uprostřed kolmo uříznout.
+      const cut = world.isCut(x, y);
+      tileCells(world, x, y, (a, b, d, e, i, j) => {
+          const [x0, z0, x1, z1] = [a[0], a[2], d[0], d[2]];
+          pos.push(...a, ...e, ...d, ...a, ...d, ...b);
+          for (let v = 0; v < 6; v++) col.push(c.r, c.g, c.b);
+          if (!cut || range === 0) return;
+          // Svislá stěna mezi čtvrtinami; oboustranná, protože nižší může být kterákoli.
+          const wall = (p: number[], q: number[], ph: number, qh: number): void => {
+            if (Math.abs(p[1]! - ph) + Math.abs(q[1]! - qh) < 1e-9) return;
+            const p2 = [p[0]!, ph, p[2]!]; const q2 = [q[0]!, qh, q[2]!];
+            pos.push(...p, ...q, ...q2, ...p, ...q2, ...p2, ...p, ...q2, ...q, ...p, ...p2, ...q2);
+            for (let v = 0; v < 12; v++) col.push(CLIFF.r, CLIFF.g, CLIFF.b);
+          };
+          if (i === SUB - 1) wall(b, d, world.groundPart(x, y, 0.5, z0 - y, true, j >= SUB), world.groundPart(x, y, 0.5, z1 - y, true, j >= SUB));
+          if (j === SUB - 1) wall(e, d, world.groundPart(x, y, x0 - x, 0.5, i >= SUB, true), world.groundPart(x, y, x1 - x, 0.5, i >= SUB, true));
+      });
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+function arrowGeometry(): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const p = [-0.45, 0.06, 0.1, 0.06, 0.1, -0.06, -0.45, -0.06, 0.1, 0.2, 0.45, 0, 0.1, -0.2];
+  const v: number[] = [];
+  for (const i of [0, 1, 2, 0, 2, 3, 4, 5, 6]) v.push(p[i * 2]!, 0, p[i * 2 + 1]!);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  return g;
+}
+
+/** Zvýraznění čtverců a bodů mřížky pod nástrojem. */
+export class Overlay {
+  readonly group = new THREE.Group();
+  private readonly lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#fff3b0', depthTest: false, transparent: true, opacity: 0.9 }));
+  private readonly points = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#ffcf4a', size: 9, sizeAttenuation: false, depthTest: false }));
+
+  constructor() {
+    this.lines.renderOrder = this.points.renderOrder = 5;
+    this.lines.frustumCulled = this.points.frustumCulled = false;
+    this.group.add(this.lines, this.points);
+  }
+
+  /** deck: výška mostovky, na které má obrys ležet místo na zemi. */
+  set(world: World, tiles: number[], verts: number[], ok = true, deck = -Infinity): void {
+    const l: number[] = [];
+    const y = (vx: number, vy: number): number => Math.max(deck, world.vertexHeight(vx, vy)) + 0.02;
+    for (const t of tiles) {
+      const tx = t % world.w;
+      const ty = Math.floor(t / world.w);
+      const c = [[tx, ty], [tx + 1, ty], [tx + 1, ty + 1], [tx, ty + 1]] as const;
+      c.forEach((a, i) => { const b = c[(i + 1) % 4]!; l.push(a[0], y(a[0], a[1]), a[1], b[0], y(b[0], b[1]), b[1]); });
+    }
+    const p = verts.flatMap((v) => { const vx = v % (world.w + 1); const vy = Math.floor(v / (world.w + 1)); return [vx, y(vx, vy), vy]; });
+    (this.lines.material as THREE.LineBasicMaterial).color.set(ok ? '#fff3b0' : '#ff7a5c');
+    for (const [o, a] of [[this.lines, l], [this.points, p]] as const) {
+      o.geometry.dispose();
+      o.geometry = new THREE.BufferGeometry();
+      o.geometry.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
+      o.visible = a.length > 0;
+    }
+  }
+}
+
+/** Vršek zavřených vodních vrat. Ve dně mají spáru, kterou prosakuje voda, ale myš jí projít nesmí. */
+function shutTop(world: World, x: number, z: number): number {
+  const [tx, ty] = [Math.floor(x), Math.floor(z)];
+  const s = world.structureAt(tx, ty);
+  if (!s || s.open || !isWaterGate(s) || !isPassage(s)) return -Infinity;
+  return Math.abs((s.dir === 0 ? z - ty : x - tx) - 0.5) <= (s.walkway ? 0.2 : 0.1) ? waterGateTop(world, tx, ty) : -Infinity;
+}
+/** Vršek mostu nad bodem: spuštěná mostovka, nebo zvednutá u závěsu. */
+function bridgeTop(world: World, x: number, z: number): number {
+  const s = world.structureAt(Math.floor(x), Math.floor(z));
+  const span = s?.type === 'bridge' ? spanOf(world, Math.floor(x), Math.floor(z), s.size, s.dir) : null;
+  if (!s || !span) return world.deckAt(x, z) ?? -Infinity;
+  const t = s.dir === 0 ? x - Math.floor(x) : z - Math.floor(z);
+  if (Math.abs((s.dir === 0 ? z - Math.floor(z) : x - Math.floor(x)) - 0.5) > 0.32) return -Infinity;
+  if (s.open) return span.a.h + (span.b.h - span.a.h) * t;
+  const a = hingeAtA(span);
+  return (a ? t : 1 - t) < 0.15 ? (a ? span.a : span.b).h + 1 : -Infinity;
+}
+
+/**
+ * Kde paprsek kamery protne terén, případně stavby. S houses se míří na celé krajní dílky mostu, na kterém smí stát domy,
+ * i když mostovka zabírá jen jejich část.
+ */
+export function pick(world: World, ray: THREE.Ray, withStructures: boolean, houses = false): THREE.Vector3 | null {
+  const p = new THREE.Vector3();
+  // Dno pod domem končí u okapu, střecha je ještě výš.
+  const roof = (x: number, z: number): number => { const s = world.structureAt(Math.floor(x), Math.floor(z)); return s?.type === 'house' && !s.ruined ? 0.3 : 0; };
+  const solid = (x: number, z: number): number => { const [bed, ground] = [world.water.bed[world.cellAt(x, z)]!, world.ground(x, z)]; return bed > ground + 0.1 ? bed + roof(x, z) : ground; };
+  const height = (x: number, z: number): number => (withStructures ? Math.max(world.ground(x, z), world.water.bed[world.cellAt(x, z)]!, solid(x, z), bridgeTop(world, x, z), shutTop(world, x, z)) : world.ground(x, z));
+  if (ray.direction.y >= -0.01) return null;
+  let t = Math.max(0, (MAX_LEVEL * LEVEL_H + 2 - ray.origin.y) / ray.direction.y);
+  for (let i = 0; i < 8000; i++, t += 0.03) {
+    ray.at(t, p);
+    if (p.y < MIN_LEVEL * LEVEL_H - 0.2) return null;
+    if (p.x < 0 || p.z < 0 || p.x >= world.w || p.z >= world.h) continue;
+    if (p.y <= height(p.x, p.z)) return p;
+    // Most přes údolí je jen deska, pod ní se dá mířit na zem.
+    const over = withStructures || houses ? world.viaductAt(Math.floor(p.x), Math.floor(p.z)) : null;
+    if (!over) continue;
+    const deck = deckOf(over, p.x, p.z);
+    const top = Math.max(withStructures ? viaductTop(world, p.x, p.z) : -Infinity, houses && world.spanRule(over).houses && over.tiers === 1 ? deck : -Infinity);
+    if (p.y <= top && p.y > deck - 0.3) return p;
+  }
+  return null;
+}

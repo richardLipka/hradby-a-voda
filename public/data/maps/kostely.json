@@ -1,0 +1,2238 @@
+{
+ "format": "hradby-mapa",
+ "id": "kostely",
+ "name": "Kostely, hrady u hradeb a paláce",
+ "description": "Vlevo gotická katedrála o pěti lodích, klášter s rajským dvorem, hrady s východy na ochoz a vzorník omítek. Vpravo mešity, pouštní hrad u hradby, paláce s větrnými věžemi a pouštní vesnice.",
+ "width": 58,
+ "height": 58,
+ "seed": 201,
+ "climate": { "temperature": 24, "soaking": true, "evaporation": true },
+ "forest": [
+  { "x": 8, "y": 46, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 11, "y": 51, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 28, "y": 39, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 29, "y": 54, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 13, "y": 2, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 16, "y": 40, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 2, "y": 52, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 18, "y": 43, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 27, "y": 36, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 26, "y": 46, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 2, "y": 44, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 2, "y": 46, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 6, "y": 37, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 29, "y": 53, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 41, "y": 43, "count": 1, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 12, "y": 44, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 2, "y": 51, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 22, "y": 45, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 43, "y": 50, "count": 1, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 54, "y": 55, "count": 2, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 14, "y": 39, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 5, "y": 39, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 29, "y": 45, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 25, "y": 37, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 25, "y": 45, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 16, "y": 39, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 9, "y": 52, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 18, "y": 41, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 19, "y": 46, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 15, "y": 41, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 38, "y": 45, "count": 2, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 10, "y": 53, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 9, "y": 35, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 15, "y": 51, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 20, "y": 42, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 16, "y": 44, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 6, "y": 42, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 40, "y": 46, "count": 1, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 53, "y": 44, "count": 2, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 43, "y": 52, "count": 2, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 21, "y": 55, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 27, "y": 42, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 10, "y": 54, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 28, "y": 35, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 23, "y": 41, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 22, "y": 50, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 18, "y": 52, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 53, "y": 37, "count": 2, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 23, "y": 50, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 48, "y": 48, "count": 1, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 35, "y": 48, "count": 2, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 5, "y": 41, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 15, "y": 53, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 19, "y": 2, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 12, "y": 43, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 21, "y": 52, "count": 1, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 22, "y": 54, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 25, "y": 54, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 43, "y": 47, "count": 1, "species": [ "datlovnik", "washingtonie", "opuncie" ] },
+  { "x": 8, "y": 49, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 17, "y": 50, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] },
+  { "x": 19, "y": 55, "count": 2, "species": [ "dub", "buk", "lipa", "javor", "briza", "jerab", "liska", "trnka" ] }
+ ],
+ "structures": [
+  {
+   "type": "house",
+   "x": 6,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 12,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 13,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 12,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 13,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 12,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 13,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 12,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 13,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 12,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 13,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 5,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 5,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7001 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 5,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 5,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 5,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 5,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 23,
+   "y": 5,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 5,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 5,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 23,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 23,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 7,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 18,
+   "y": 6,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 8,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 9,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 10,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 11,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 11,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 12,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 12,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 13,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 13,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 13,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 13,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 13,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 23,
+   "y": 13,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 13,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen" ], "unit": 7002 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 15,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 15,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 15,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 15,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 16,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 16,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 16,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 16,
+   "house": { "style": "gotika", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7003 }
+  },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 4, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 5, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 6, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 7, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 8, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 9, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 10, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 11, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 12, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 13, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 14, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 15, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 16, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 17, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 18, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 19, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 20, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 21, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 22, "y": 21 },
+  { "type": "wall", "kind": "kamen", "thick": 1, "high": 1, "x": 23, "y": 21 },
+  { "type": "tower", "kind": "kamen", "size": 0, "x": 3, "y": 21 },
+  { "type": "tower", "kind": "kamen", "size": 0, "x": 17, "y": 21 },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 19,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 19,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 19,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 19,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 19,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 12,
+   "y": 19,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 12,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7004 }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 26,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 27,
+   "y": 20,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 21,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 21,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 26,
+   "y": 21,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 27,
+   "y": 21,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 22,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 25,
+   "y": 22,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 26,
+   "y": 22,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 27,
+   "y": 22,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7005 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 19,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 19,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 19,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 19,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 19,
+   "y": 20,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 20,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 20,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 20,
+   "house": { "style": "gotika", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7006 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 26,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 26,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 26,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 26,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 26,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 26,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 27,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 27,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 28,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 28,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 29,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 29,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 30,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 30,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 6,
+   "y": 31,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 7,
+   "y": 31,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 8,
+   "y": 31,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 9,
+   "y": 31,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 10,
+   "y": 31,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 11,
+   "y": 31,
+   "house": { "style": "hradni", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7010 }
+  },
+  {
+   "type": "house",
+   "x": 14,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7020, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 14,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7030, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 15,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7021, "plaster": "piskova" }
+  },
+  {
+   "type": "house",
+   "x": 15,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7031, "plaster": "piskova" }
+  },
+  {
+   "type": "house",
+   "x": 16,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7022, "plaster": "okr" }
+  },
+  {
+   "type": "house",
+   "x": 16,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7032, "plaster": "okr" }
+  },
+  {
+   "type": "house",
+   "x": 17,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7023, "plaster": "zluta" }
+  },
+  {
+   "type": "house",
+   "x": 17,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7033, "plaster": "zluta" }
+  },
+  {
+   "type": "house",
+   "x": 18,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7024, "plaster": "ruzova" }
+  },
+  {
+   "type": "house",
+   "x": 18,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7034, "plaster": "ruzova" }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7025, "plaster": "cihlova" }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7035, "plaster": "cihlova" }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7026, "plaster": "zelena" }
+  },
+  {
+   "type": "house",
+   "x": 21,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7036, "plaster": "zelena" }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7027, "plaster": "modra" }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7037, "plaster": "modra" }
+  },
+  {
+   "type": "house",
+   "x": 23,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7028, "plaster": "seda" }
+  },
+  {
+   "type": "house",
+   "x": 23,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7038, "plaster": "seda" }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 27,
+   "house": { "style": "mestska", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7029, "plaster": "zadna" }
+  },
+  {
+   "type": "house",
+   "x": 24,
+   "y": 30,
+   "house": { "style": "mestska", "floors": [ "kamen", "cihla", "hrazdeni" ], "unit": 7039, "plaster": "zadna" }
+  },
+  {
+   "type": "house",
+   "x": 14,
+   "y": 34,
+   "house": { "style": "vesnicka", "floors": [ "cihla" ], "unit": 7040, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 16,
+   "y": 34,
+   "house": { "style": "vesnicka", "floors": [ "cihla" ], "unit": 7041, "plaster": "piskova" }
+  },
+  {
+   "type": "house",
+   "x": 18,
+   "y": 34,
+   "house": { "style": "vesnicka", "floors": [ "cihla" ], "unit": 7042, "plaster": "okr" }
+  },
+  {
+   "type": "house",
+   "x": 20,
+   "y": 34,
+   "house": { "style": "vesnicka", "floors": [ "cihla" ], "unit": 7043, "plaster": "zluta" }
+  },
+  {
+   "type": "house",
+   "x": 22,
+   "y": 34,
+   "house": { "style": "vesnicka", "floors": [ "cihla" ], "unit": 7044, "plaster": "ruzova" }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "cihla", "cihla", "cihla", "cihla" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7101 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 5,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 48,
+   "y": 5,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 49,
+   "y": 5,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 50,
+   "y": 5,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 51,
+   "y": 5,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 52,
+   "y": 5,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 5,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 48,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 49,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 50,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 51,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 52,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 48,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 49,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 50,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 51,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 52,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 7,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 46,
+   "y": 6,
+   "house": { "style": "islam", "floors": [ "kamen", "kamen", "kamen", "kamen", "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 8,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 9,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 10,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 11,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 11,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 12,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 12,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 47,
+   "y": 13,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 13,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 48,
+   "y": 13,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 49,
+   "y": 13,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 50,
+   "y": 13,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 51,
+   "y": 13,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  {
+   "type": "house",
+   "x": 52,
+   "y": 13,
+   "house": { "style": "islam", "floors": [ "kamen" ], "unit": 7102 }
+  },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 33, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 34, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 35, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 36, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 37, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 38, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 39, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 40, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 41, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 42, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 43, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 44, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 45, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 46, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 47, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 48, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 49, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 50, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 51, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 52, "y": 21 },
+  { "type": "wall", "kind": "cihla", "thick": 1, "high": 1, "x": 53, "y": 21 },
+  { "type": "tower", "kind": "cihla", "size": 0, "x": 32, "y": 21 },
+  { "type": "tower", "kind": "cihla", "size": 0, "x": 54, "y": 21 },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 18,
+   "house": { "style": "poustni_hrad", "floors": [ "kamen", "cihla", "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 18,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 18,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 18,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 18,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 18,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 43,
+   "y": 18,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 19,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 19,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 19,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 19,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 19,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 19,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 43,
+   "y": 19,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 20,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 20,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 20,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 20,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 20,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 20,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 43,
+   "y": 20,
+   "house": { "style": "poustni_hrad", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7103 }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 26,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 26,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 27,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 27,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 28,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 28,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 29,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 29,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 30,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 30,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 34,
+   "y": 31,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 31,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 31,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 31,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 31,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 39,
+   "y": 31,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 31,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7110, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 44,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 45,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 46,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 44,
+   "y": 26,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 45,
+   "y": 26,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 46,
+   "y": 26,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 44,
+   "y": 27,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 45,
+   "y": 27,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 46,
+   "y": 27,
+   "house": { "style": "poustni", "floors": [ "cihla", "cihla" ], "unit": 7111 }
+  },
+  {
+   "type": "house",
+   "x": 49,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina" ], "plaster": "okr" }
+  },
+  {
+   "type": "house",
+   "x": 49,
+   "y": 28,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina" ], "plaster": "cihlova" }
+  },
+  {
+   "type": "house",
+   "x": 50,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina", "hlina" ], "plaster": "zluta" }
+  },
+  {
+   "type": "house",
+   "x": 50,
+   "y": 28,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina", "hlina" ], "plaster": "zelena" }
+  },
+  {
+   "type": "house",
+   "x": 51,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "hlina" ], "plaster": "ruzova" }
+  },
+  {
+   "type": "house",
+   "x": 51,
+   "y": 28,
+   "house": { "style": "poustni", "floors": [ "hlina" ], "plaster": "modra" }
+  },
+  {
+   "type": "house",
+   "x": 52,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina" ], "plaster": "cihlova" }
+  },
+  {
+   "type": "house",
+   "x": 52,
+   "y": 28,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina" ], "plaster": "seda" }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 25,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina", "hlina" ], "plaster": "zelena" }
+  },
+  {
+   "type": "house",
+   "x": 53,
+   "y": 28,
+   "house": { "style": "poustni", "floors": [ "hlina", "hlina", "hlina" ], "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 35,
+   "y": 35,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7120, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 35,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7120, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 36,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7121 }
+  },
+  {
+   "type": "house",
+   "x": 38,
+   "y": 37,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7121 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 35,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7122 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 35,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7122 }
+  },
+  {
+   "type": "house",
+   "x": 41,
+   "y": 36,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7122 }
+  },
+  {
+   "type": "house",
+   "x": 42,
+   "y": 36,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7122 }
+  },
+  {
+   "type": "house",
+   "x": 45,
+   "y": 36,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7123, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 46,
+   "y": 36,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7123, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 48,
+   "y": 35,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7124 }
+  },
+  {
+   "type": "house",
+   "x": 36,
+   "y": 39,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7125 }
+  },
+  {
+   "type": "house",
+   "x": 37,
+   "y": 39,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7125 }
+  },
+  {
+   "type": "house",
+   "x": 40,
+   "y": 39,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7126, "plaster": "vapno" }
+  },
+  {
+   "type": "house",
+   "x": 43,
+   "y": 39,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7127 }
+  },
+  {
+   "type": "house",
+   "x": 44,
+   "y": 39,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7127 }
+  },
+  {
+   "type": "house",
+   "x": 43,
+   "y": 40,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7127 }
+  },
+  {
+   "type": "house",
+   "x": 44,
+   "y": 40,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina", "hlina" ], "unit": 7127 }
+  },
+  {
+   "type": "house",
+   "x": 48,
+   "y": 38,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7128 }
+  },
+  {
+   "type": "house",
+   "x": 49,
+   "y": 38,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7128 }
+  },
+  {
+   "type": "house",
+   "x": 50,
+   "y": 38,
+   "house": { "style": "poustni_vesnice", "floors": [ "hlina" ], "unit": 7128 }
+  }
+ ],
+ "units": [
+  { "kind": "worker", "x": 15, "y": 24 },
+  { "kind": "worker", "x": 31, "y": 24 }
+ ],
+ "soils": [
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp",
+  "tttttttttttttttttttttttttttttttppppppppppppppppppppppppppp"
+ ],
+ "levels": [
+  "00000000000000000000000000000000000000000000000000000000000",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "02222222222222222222222222222222222222222222222222222222220",
+  "00000000000000000000000000000000000000000000000000000000000"
+ ]
+}

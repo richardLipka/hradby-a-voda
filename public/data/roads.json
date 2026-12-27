@@ -1,0 +1,10 @@
+{
+  "pesina": { "name": "Pěšina", "code": "p", "look": "path", "half": 0.12, "color": "#9a7f55" },
+  "vozova": { "name": "Vozová cesta", "code": "v", "look": "cart", "half": 0.27, "color": "#8a7048" },
+  "drevena": { "name": "Dřevěná cesta", "code": "d", "look": "planks", "half": 0.22, "color": "#93714a" },
+  "cihlova": { "name": "Cihlová cesta", "code": "c", "look": "bricks", "half": 0.24, "color": "#a85f48" },
+  "kamenna": { "name": "Kamenná cesta", "code": "k", "look": "stones", "half": 0.26, "color": "#a19b8f" },
+  "blato": { "name": "Náměstí: bláto", "code": "B", "look": "mud", "half": null, "color": "#7b6243" },
+  "kocici": { "name": "Náměstí: kočičí hlavy", "code": "H", "look": "cobbles", "half": null, "color": "#8d897f" },
+  "rovny": { "name": "Náměstí: rovný kámen", "code": "R", "look": "slabs", "half": null, "color": "#b3ac9c" }
+}

@@ -1,0 +1,88 @@
+import { SIDES } from './houses';
+import type { ClutterRule, Land } from './rules';
+import type { World } from './world';
+
+/**
+ * Drobná zástavba: věci na čtverci, ploty na hranách mezi čtverci a pole. Nestojí v ní nic, co by zastavilo vodu.
+ * Věc u strany čtverce stojí zády k ní (místa 0–3 v pořadí SIDES), věc uprostřed má místo 4–7 podle natočení.
+ */
+export const SLOTS = 8;
+export const CENTER = 4;
+export const slotKey = (w: World, x: number, y: number, slot: number): number => w.tile(x, y) * SLOTS + slot;
+
+/** Hrana čtverce na straně d; každá má jediné číslo, i když patří dvěma čtvercům. */
+export function edgeKey(w: World, x: number, y: number, d: number): number {
+  const [i, j] = [x + Math.min(0, SIDES[d]![0]), y + Math.min(0, SIDES[d]![1])];
+  return w.tile(i, j) * 2 + (d % 2);
+}
+/** Čtverec, ke kterému hrana patří, a zda je to jeho východní (0), nebo jižní (1) strana. */
+export const edgeAt = (w: World, e: number): { x: number; y: number; d: 0 | 1 } => { const t = e >> 1; return { x: t % w.w, y: Math.floor(t / w.w), d: (e & 1) as 0 | 1 }; };
+
+export const itemRule = (w: World, kind: string): ClutterRule | undefined => w.rules.clutter.items[kind];
+export const isWicket = (r: ClutterRule): boolean => r.place === 'edge' && r.gate === undefined;
+/** Věc uprostřed čtverce, nebo null. */
+export function centerItem(w: World, t: number): string | null {
+  for (let s = CENTER; s < SLOTS; s++) { const k = w.clutter.get(t * SLOTS + s); if (k) return k; }
+  return null;
+}
+export const hasClutter = (w: World, t: number): boolean => { for (let s = 0; s < SLOTS; s++) if (w.clutter.has(t * SLOTS + s)) return true; return false; };
+
+/** Smí na čtverci stát drobnosti? */
+export function openGround(w: World, x: number, y: number): boolean {
+  if (!w.isLand(x, y) || w.structureAt(x, y) || w.viaductAt(x, y)) return false;
+  const t = w.tile(x, y);
+  return w.rocks[t] === 0 && !w.sources.some((s) => s.x === x && s.y === y) && w.depthAt(x + 0.5, y + 0.5) < 0.03;
+}
+
+/** Proč sem věc nepatří, nebo null. */
+export function clutterProblem(w: World, kind: string, x: number, y: number, slot: number): string | null {
+  const rule = itemRule(w, kind);
+  if (!rule || rule.place === 'edge') return 'Tohle se staví na hranu čtverce.';
+  if (!openGround(w, x, y)) return 'Tady není volná suchá zem.';
+  const t = w.tile(x, y);
+  if (w.fields[t]) return 'Na poli nic nestojí.';
+  if ((rule.place === 'center') !== slot >= CENTER) return 'Sem se tahle věc nevejde.';
+  if (rule.place === 'center' && w.trees[t]!.length > 0) return 'V cestě je strom.';
+  return null;
+}
+export function fenceProblem(w: World, x: number, y: number, d: number): string | null {
+  const [i, j] = [x + SIDES[d]![0], y + SIDES[d]![1]];
+  if (!w.isLand(x, y) || !w.isLand(i, j)) return 'Za okraj pevniny plot nevede.';
+  if (!openGround(w, x, y) && !openGround(w, i, j)) return 'Plot potřebuje aspoň z jedné strany volnou suchou zem.';
+  if (w.viaductAt(x, y) || w.viaductAt(i, j)) return 'Pod mostem plot nestojí.';
+  return null;
+}
+export function fieldProblem(w: World, x: number, y: number): string | null {
+  if (!openGround(w, x, y)) return 'Pole potřebuje volnou suchou zem.';
+  const t = w.tile(x, y);
+  if (w.roads[t]) return 'Na cestě se neseje.';
+  if (w.trees[t]!.length > 0) return 'Na poli nesmí být stromy.';
+  if (hasClutter(w, t)) return 'Na čtverci už něco stojí.';
+  const k = w.corners(x, y);
+  return Math.max(...k) - Math.min(...k) > 0.8 ? 'Na tak prudký svah se neseje.' : null;
+}
+
+/** Evropa, nebo poušť? Rozhodne nejbližší dům, jinak písek pod nohama. */
+export function landAt(w: World, x: number, y: number, reach = 6): Land {
+  for (let r = 0; r <= reach; r++) for (let j = y - r; j <= y + r; j++) for (let i = x - r; i <= x + r; i++) {
+    if (Math.max(Math.abs(i - x), Math.abs(j - y)) !== r || !w.isLand(i, j)) continue;
+    const s = w.structureAt(i, j);
+    if (s?.type === 'house') return w.rules.houses.styles[s.house!.style]!.look === 'desert' ? 'poust' : 'evropa';
+  }
+  return w.rules.soils[w.soilIds[w.soils[w.tile(x, y)]!]!]?.code === 'p' ? 'poust' : 'evropa';
+}
+
+/** O kolik je dražší přejít z čtverce na stranu d: plot se přelézá, branka ne. */
+export function fenceCost(w: World, x: number, y: number, d: number): number {
+  if (w.fences.size === 0) return 0;
+  const k = w.fences.get(edgeKey(w, x, y, d));
+  return k ? itemRule(w, k)?.slow ?? 0 : 0;
+}
+export function itemCost(w: World, t: number): number {
+  if (w.clutter.size === 0) return 0;
+  const k = centerItem(w, t);
+  return k ? itemRule(w, k)?.slow ?? 0 : 0;
+}
+
+/** Zápis do mapy a uložené hry: druh → trojice x, y, místo. */
+export type ClutterKinds = Record<string, number[]>;

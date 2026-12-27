@@ -1,0 +1,2443 @@
+{
+ "format": "hradby-mapa",
+ "id": "zahrada",
+ "name": "Zahrada čtyř ročních období",
+ "description": "Všechny druhy rostlin od nejmenší po největší, stromy vpravo v řadě i v lesním tvaru, vzadu lesík. Roční období přepneš v panelu Počasí. V zimě pošli dělníky na procházku a dívej se, jak vyšlapou cestu ve sněhu.",
+ "width": 40,
+ "height": 40,
+ "seed": 31,
+ "climate": { "temperature": 12, "season": "spring", "soaking": false, "evaporation": false },
+ "water": [
+  { "x": 22, "y": 22, "w": 16, "h": 16, "level": 0.6 }
+ ],
+ "trees": [
+  {
+   "x": 3,
+   "y": 4,
+   "tree": { "species": "dub", "size": 0, "seed": 461, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 4,
+   "tree": { "species": "dub", "size": 1, "seed": 723, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 4,
+   "tree": { "species": "dub", "size": 2, "seed": 985, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 4,
+   "tree": { "species": "dub", "size": 3, "seed": 1247, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 7,
+   "tree": { "species": "buk", "size": 0, "seed": 512, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 7,
+   "tree": { "species": "buk", "size": 1, "seed": 774, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 7,
+   "tree": { "species": "buk", "size": 2, "seed": 1036, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 7,
+   "tree": { "species": "buk", "size": 3, "seed": 1298, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 10,
+   "tree": { "species": "lipa", "size": 0, "seed": 563, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 10,
+   "tree": { "species": "lipa", "size": 1, "seed": 825, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 10,
+   "tree": { "species": "lipa", "size": 2, "seed": 1087, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 10,
+   "tree": { "species": "lipa", "size": 3, "seed": 1349, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 13,
+   "tree": { "species": "javor", "size": 0, "seed": 614, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 13,
+   "tree": { "species": "javor", "size": 1, "seed": 876, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 13,
+   "tree": { "species": "javor", "size": 2, "seed": 1138, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 13,
+   "tree": { "species": "javor", "size": 3, "seed": 1400, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 16,
+   "tree": { "species": "briza", "size": 0, "seed": 665, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 16,
+   "tree": { "species": "briza", "size": 1, "seed": 927, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 16,
+   "tree": { "species": "briza", "size": 2, "seed": 1189, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 16,
+   "tree": { "species": "briza", "size": 3, "seed": 1451, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 19,
+   "tree": { "species": "vrba", "size": 0, "seed": 716, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 19,
+   "tree": { "species": "vrba", "size": 1, "seed": 978, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 19,
+   "tree": { "species": "vrba", "size": 2, "seed": 1240, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 19,
+   "tree": { "species": "vrba", "size": 3, "seed": 1502, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 22,
+   "tree": { "species": "olse", "size": 0, "seed": 767, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 22,
+   "tree": { "species": "olse", "size": 1, "seed": 1029, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 22,
+   "tree": { "species": "olse", "size": 2, "seed": 1291, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 22,
+   "tree": { "species": "olse", "size": 3, "seed": 1553, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 25,
+   "tree": { "species": "jablon", "size": 0, "seed": 818, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 25,
+   "tree": { "species": "jablon", "size": 1, "seed": 1080, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 25,
+   "tree": { "species": "jablon", "size": 2, "seed": 1342, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 25,
+   "tree": { "species": "jablon", "size": 3, "seed": 1604, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 28,
+   "tree": { "species": "tresen", "size": 0, "seed": 869, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 28,
+   "tree": { "species": "tresen", "size": 1, "seed": 1131, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 28,
+   "tree": { "species": "tresen", "size": 2, "seed": 1393, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 28,
+   "tree": { "species": "tresen", "size": 3, "seed": 1655, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 3,
+   "y": 31,
+   "tree": { "species": "jerab", "size": 0, "seed": 920, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 5,
+   "y": 31,
+   "tree": { "species": "jerab", "size": 1, "seed": 1182, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 7,
+   "y": 31,
+   "tree": { "species": "jerab", "size": 2, "seed": 1444, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 9,
+   "y": 31,
+   "tree": { "species": "jerab", "size": 3, "seed": 1706, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 0, "seed": 1902, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 1, "seed": 2164, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 2, "seed": 2426, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 3, "seed": 2688, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 0, "seed": 1953, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 1, "seed": 2215, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 2, "seed": 2477, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 3, "seed": 2739, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 10,
+   "tree": { "species": "borovice", "size": 0, "seed": 2004, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 10,
+   "tree": { "species": "borovice", "size": 1, "seed": 2266, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 10,
+   "tree": { "species": "borovice", "size": 2, "seed": 2528, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 10,
+   "tree": { "species": "borovice", "size": 3, "seed": 2790, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 13,
+   "tree": { "species": "modrin", "size": 0, "seed": 2055, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 13,
+   "tree": { "species": "modrin", "size": 1, "seed": 2317, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 13,
+   "tree": { "species": "modrin", "size": 2, "seed": 2579, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 13,
+   "tree": { "species": "modrin", "size": 3, "seed": 2841, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 16,
+   "tree": { "species": "tis", "size": 0, "seed": 2106, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 16,
+   "tree": { "species": "tis", "size": 1, "seed": 2368, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 16,
+   "tree": { "species": "tis", "size": 2, "seed": 2630, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 16,
+   "tree": { "species": "tis", "size": 3, "seed": 2892, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 19,
+   "tree": { "species": "liska", "size": 0, "seed": 2157, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 19,
+   "tree": { "species": "liska", "size": 1, "seed": 2419, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 19,
+   "tree": { "species": "liska", "size": 2, "seed": 2681, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 19,
+   "tree": { "species": "liska", "size": 3, "seed": 2943, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 22,
+   "tree": { "species": "sipek", "size": 0, "seed": 2208, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 22,
+   "tree": { "species": "sipek", "size": 1, "seed": 2470, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 22,
+   "tree": { "species": "sipek", "size": 2, "seed": 2732, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 22,
+   "tree": { "species": "sipek", "size": 3, "seed": 2994, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 25,
+   "tree": { "species": "bez", "size": 0, "seed": 2259, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 25,
+   "tree": { "species": "bez", "size": 1, "seed": 2521, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 25,
+   "tree": { "species": "bez", "size": 2, "seed": 2783, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 25,
+   "tree": { "species": "bez", "size": 3, "seed": 3045, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 28,
+   "tree": { "species": "trnka", "size": 0, "seed": 2310, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 28,
+   "tree": { "species": "trnka", "size": 1, "seed": 2572, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 28,
+   "tree": { "species": "trnka", "size": 2, "seed": 2834, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 28,
+   "tree": { "species": "trnka", "size": 3, "seed": 3096, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 14,
+   "y": 31,
+   "tree": { "species": "dristal", "size": 0, "seed": 2361, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 16,
+   "y": 31,
+   "tree": { "species": "dristal", "size": 1, "seed": 2623, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 18,
+   "y": 31,
+   "tree": { "species": "dristal", "size": 2, "seed": 2885, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 20,
+   "y": 31,
+   "tree": { "species": "dristal", "size": 3, "seed": 3147, "ox": 0, "oy": 0, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 11,
+   "y": 4,
+   "tree": { "species": "dub", "size": 3, "seed": 1509, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 7,
+   "tree": { "species": "buk", "size": 3, "seed": 1560, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 10,
+   "tree": { "species": "lipa", "size": 3, "seed": 1611, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 13,
+   "tree": { "species": "javor", "size": 3, "seed": 1662, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 16,
+   "tree": { "species": "briza", "size": 3, "seed": 1713, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 19,
+   "tree": { "species": "vrba", "size": 3, "seed": 1764, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 22,
+   "tree": { "species": "olse", "size": 3, "seed": 1815, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 25,
+   "tree": { "species": "jablon", "size": 3, "seed": 1866, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 28,
+   "tree": { "species": "tresen", "size": 3, "seed": 1917, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 11,
+   "y": 31,
+   "tree": { "species": "jerab", "size": 3, "seed": 1968, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 22,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 3, "seed": 2950, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 22,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 3, "seed": 3001, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 22,
+   "y": 10,
+   "tree": { "species": "borovice", "size": 3, "seed": 3052, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 22,
+   "y": 13,
+   "tree": { "species": "modrin", "size": 3, "seed": 3103, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 22,
+   "y": 16,
+   "tree": { "species": "tis", "size": 3, "seed": 3154, "ox": 0, "oy": 0, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 2,
+   "tree": { "species": "lipa", "size": 1, "seed": 3803, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 2,
+   "tree": { "species": "buk", "size": 3, "seed": 3859, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 2,
+   "tree": { "species": "dub", "size": 2, "seed": 3836, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 2,
+   "tree": { "species": "briza", "size": 3, "seed": 3934, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 2,
+   "tree": { "species": "modrin", "size": 2, "seed": 3990, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 2,
+   "tree": { "species": "smrk", "size": 3, "seed": 3967, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 2,
+   "tree": { "species": "buk", "size": 2, "seed": 4065, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 2,
+   "tree": { "species": "dub", "size": 1, "seed": 4121, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 2,
+   "tree": { "species": "jedle", "size": 2, "seed": 4098, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 2,
+   "tree": { "species": "modrin", "size": 3, "seed": 4196, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 2,
+   "tree": { "species": "smrk", "size": 2, "seed": 4252, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 2,
+   "tree": { "species": "borovice", "size": 3, "seed": 4229, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 2,
+   "tree": { "species": "dub", "size": 2, "seed": 4327, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 2,
+   "tree": { "species": "jedle", "size": 3, "seed": 4383, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 2,
+   "tree": { "species": "lipa", "size": 1, "seed": 4360, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 2,
+   "tree": { "species": "smrk", "size": 1, "seed": 4458, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 2,
+   "tree": { "species": "borovice", "size": 2, "seed": 4514, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 2,
+   "tree": { "species": "briza", "size": 3, "seed": 4491, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 2,
+   "tree": { "species": "jedle", "size": 2, "seed": 4589, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 2,
+   "tree": { "species": "lipa", "size": 3, "seed": 4645, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 2,
+   "tree": { "species": "buk", "size": 2, "seed": 4622, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 2,
+   "tree": { "species": "borovice", "size": 3, "seed": 4720, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 2,
+   "tree": { "species": "briza", "size": 1, "seed": 4776, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 2,
+   "tree": { "species": "modrin", "size": 3, "seed": 4753, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 2,
+   "tree": { "species": "lipa", "size": 2, "seed": 4851, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 2,
+   "tree": { "species": "buk", "size": 3, "seed": 4907, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 2,
+   "tree": { "species": "dub", "size": 2, "seed": 4884, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 3,
+   "tree": { "species": "borovice", "size": 3, "seed": 3820, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 3,
+   "tree": { "species": "briza", "size": 2, "seed": 3876, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 3,
+   "tree": { "species": "modrin", "size": 3, "seed": 3853, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 3,
+   "tree": { "species": "lipa", "size": 2, "seed": 3951, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 3,
+   "tree": { "species": "buk", "size": 3, "seed": 4007, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 3,
+   "tree": { "species": "dub", "size": 1, "seed": 3984, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 3,
+   "tree": { "species": "briza", "size": 1, "seed": 4082, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 3,
+   "tree": { "species": "modrin", "size": 2, "seed": 4138, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 3,
+   "tree": { "species": "smrk", "size": 3, "seed": 4115, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 3,
+   "tree": { "species": "buk", "size": 2, "seed": 4213, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 3,
+   "tree": { "species": "dub", "size": 3, "seed": 4269, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 3,
+   "tree": { "species": "jedle", "size": 2, "seed": 4246, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 3,
+   "tree": { "species": "modrin", "size": 3, "seed": 4344, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 3,
+   "tree": { "species": "smrk", "size": 1, "seed": 4400, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 3,
+   "tree": { "species": "borovice", "size": 3, "seed": 4377, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 3,
+   "tree": { "species": "dub", "size": 2, "seed": 4475, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 3,
+   "tree": { "species": "jedle", "size": 3, "seed": 4531, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 3,
+   "tree": { "species": "lipa", "size": 2, "seed": 4508, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 3,
+   "tree": { "species": "smrk", "size": 3, "seed": 4606, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 3,
+   "tree": { "species": "borovice", "size": 2, "seed": 4662, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 3,
+   "tree": { "species": "briza", "size": 1, "seed": 4639, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 3,
+   "tree": { "species": "jedle", "size": 1, "seed": 4737, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 3,
+   "tree": { "species": "lipa", "size": 3, "seed": 4793, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 3,
+   "tree": { "species": "buk", "size": 2, "seed": 4770, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 3,
+   "tree": { "species": "borovice", "size": 3, "seed": 4868, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 3,
+   "tree": { "species": "briza", "size": 2, "seed": 4924, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 3,
+   "tree": { "species": "modrin", "size": 3, "seed": 4901, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 4,
+   "tree": { "species": "jedle", "size": 2, "seed": 3837, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 4,
+   "tree": { "species": "lipa", "size": 3, "seed": 3893, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 4,
+   "tree": { "species": "buk", "size": 2, "seed": 3870, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 4,
+   "tree": { "species": "borovice", "size": 3, "seed": 3968, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 4,
+   "tree": { "species": "briza", "size": 1, "seed": 4024, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 4,
+   "tree": { "species": "modrin", "size": 3, "seed": 4001, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 4,
+   "tree": { "species": "lipa", "size": 2, "seed": 4099, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 4,
+   "tree": { "species": "buk", "size": 3, "seed": 4155, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 4,
+   "tree": { "species": "dub", "size": 2, "seed": 4132, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 4,
+   "tree": { "species": "briza", "size": 3, "seed": 4230, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 4,
+   "tree": { "species": "modrin", "size": 2, "seed": 4286, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 1, "seed": 4263, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 4,
+   "tree": { "species": "buk", "size": 1, "seed": 4361, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 4,
+   "tree": { "species": "dub", "size": 3, "seed": 4417, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 4,
+   "tree": { "species": "jedle", "size": 2, "seed": 4394, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 4,
+   "tree": { "species": "modrin", "size": 3, "seed": 4492, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 2, "seed": 4548, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 4,
+   "tree": { "species": "borovice", "size": 3, "seed": 4525, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 4,
+   "tree": { "species": "dub", "size": 2, "seed": 4623, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 4,
+   "tree": { "species": "jedle", "size": 1, "seed": 4679, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 4,
+   "tree": { "species": "lipa", "size": 2, "seed": 4656, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 4,
+   "tree": { "species": "smrk", "size": 3, "seed": 4754, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 4,
+   "tree": { "species": "borovice", "size": 2, "seed": 4810, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 4,
+   "tree": { "species": "briza", "size": 3, "seed": 4787, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 4,
+   "tree": { "species": "jedle", "size": 2, "seed": 4885, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 4,
+   "tree": { "species": "lipa", "size": 3, "seed": 4941, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 4,
+   "tree": { "species": "buk", "size": 1, "seed": 4918, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 5,
+   "tree": { "species": "smrk", "size": 3, "seed": 3854, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 5,
+   "tree": { "species": "borovice", "size": 2, "seed": 3910, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 5,
+   "tree": { "species": "briza", "size": 1, "seed": 3887, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 5,
+   "tree": { "species": "jedle", "size": 1, "seed": 3985, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 5,
+   "tree": { "species": "lipa", "size": 3, "seed": 4041, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 5,
+   "tree": { "species": "buk", "size": 2, "seed": 4018, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 5,
+   "tree": { "species": "borovice", "size": 3, "seed": 4116, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 5,
+   "tree": { "species": "briza", "size": 2, "seed": 4172, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 5,
+   "tree": { "species": "modrin", "size": 3, "seed": 4149, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 5,
+   "tree": { "species": "lipa", "size": 2, "seed": 4247, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 5,
+   "tree": { "species": "buk", "size": 1, "seed": 4303, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 5,
+   "tree": { "species": "dub", "size": 2, "seed": 4280, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 5,
+   "tree": { "species": "briza", "size": 3, "seed": 4378, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 5,
+   "tree": { "species": "modrin", "size": 2, "seed": 4434, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 5,
+   "tree": { "species": "smrk", "size": 3, "seed": 4411, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 5,
+   "tree": { "species": "buk", "size": 2, "seed": 4509, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 5,
+   "tree": { "species": "dub", "size": 3, "seed": 4565, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 5,
+   "tree": { "species": "jedle", "size": 1, "seed": 4542, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 5,
+   "tree": { "species": "modrin", "size": 1, "seed": 4640, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 5,
+   "tree": { "species": "smrk", "size": 2, "seed": 4696, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 5,
+   "tree": { "species": "borovice", "size": 3, "seed": 4673, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 5,
+   "tree": { "species": "dub", "size": 2, "seed": 4771, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 5,
+   "tree": { "species": "jedle", "size": 3, "seed": 4827, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 5,
+   "tree": { "species": "lipa", "size": 2, "seed": 4804, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 5,
+   "tree": { "species": "smrk", "size": 3, "seed": 4902, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 5,
+   "tree": { "species": "borovice", "size": 1, "seed": 4958, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 5,
+   "tree": { "species": "briza", "size": 3, "seed": 4935, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 6,
+   "tree": { "species": "dub", "size": 2, "seed": 3871, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 6,
+   "tree": { "species": "jedle", "size": 1, "seed": 3927, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 6,
+   "tree": { "species": "lipa", "size": 2, "seed": 3904, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 6,
+   "tree": { "species": "smrk", "size": 3, "seed": 4002, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 6,
+   "tree": { "species": "borovice", "size": 2, "seed": 4058, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 6,
+   "tree": { "species": "briza", "size": 3, "seed": 4035, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 6,
+   "tree": { "species": "jedle", "size": 2, "seed": 4133, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 6,
+   "tree": { "species": "lipa", "size": 3, "seed": 4189, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 6,
+   "tree": { "species": "buk", "size": 1, "seed": 4166, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 6,
+   "tree": { "species": "borovice", "size": 1, "seed": 4264, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 6,
+   "tree": { "species": "briza", "size": 2, "seed": 4320, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 6,
+   "tree": { "species": "modrin", "size": 3, "seed": 4297, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 6,
+   "tree": { "species": "lipa", "size": 2, "seed": 4395, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 6,
+   "tree": { "species": "buk", "size": 3, "seed": 4451, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 6,
+   "tree": { "species": "dub", "size": 2, "seed": 4428, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 6,
+   "tree": { "species": "briza", "size": 3, "seed": 4526, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 6,
+   "tree": { "species": "modrin", "size": 1, "seed": 4582, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 6,
+   "tree": { "species": "smrk", "size": 3, "seed": 4559, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 6,
+   "tree": { "species": "buk", "size": 2, "seed": 4657, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 6,
+   "tree": { "species": "dub", "size": 3, "seed": 4713, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 6,
+   "tree": { "species": "jedle", "size": 2, "seed": 4690, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 6,
+   "tree": { "species": "modrin", "size": 3, "seed": 4788, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 6,
+   "tree": { "species": "smrk", "size": 2, "seed": 4844, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 6,
+   "tree": { "species": "borovice", "size": 1, "seed": 4821, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 6,
+   "tree": { "species": "dub", "size": 1, "seed": 4919, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 6,
+   "tree": { "species": "jedle", "size": 3, "seed": 4975, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 6,
+   "tree": { "species": "lipa", "size": 2, "seed": 4952, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 7,
+   "tree": { "species": "modrin", "size": 1, "seed": 3888, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 7,
+   "tree": { "species": "smrk", "size": 2, "seed": 3944, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 29,
+   "y": 7,
+   "tree": { "species": "borovice", "size": 3, "seed": 3921, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 7,
+   "tree": { "species": "dub", "size": 2, "seed": 4019, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 3, "seed": 4075, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 30,
+   "y": 7,
+   "tree": { "species": "lipa", "size": 2, "seed": 4052, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 7,
+   "tree": { "species": "smrk", "size": 3, "seed": 4150, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 7,
+   "tree": { "species": "borovice", "size": 1, "seed": 4206, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 31,
+   "y": 7,
+   "tree": { "species": "briza", "size": 3, "seed": 4183, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 2, "seed": 4281, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 7,
+   "tree": { "species": "lipa", "size": 3, "seed": 4337, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 32,
+   "y": 7,
+   "tree": { "species": "buk", "size": 2, "seed": 4314, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 7,
+   "tree": { "species": "borovice", "size": 3, "seed": 4412, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 7,
+   "tree": { "species": "briza", "size": 2, "seed": 4468, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 33,
+   "y": 7,
+   "tree": { "species": "modrin", "size": 1, "seed": 4445, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 7,
+   "tree": { "species": "lipa", "size": 1, "seed": 4543, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 7,
+   "tree": { "species": "buk", "size": 3, "seed": 4599, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 34,
+   "y": 7,
+   "tree": { "species": "dub", "size": 2, "seed": 4576, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 7,
+   "tree": { "species": "briza", "size": 3, "seed": 4674, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 7,
+   "tree": { "species": "modrin", "size": 2, "seed": 4730, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 35,
+   "y": 7,
+   "tree": { "species": "smrk", "size": 3, "seed": 4707, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 7,
+   "tree": { "species": "buk", "size": 2, "seed": 4805, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 7,
+   "tree": { "species": "dub", "size": 1, "seed": 4861, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 36,
+   "y": 7,
+   "tree": { "species": "jedle", "size": 2, "seed": 4838, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 7,
+   "tree": { "species": "modrin", "size": 3, "seed": 4936, "ox": -0.3, "oy": -0.18, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 7,
+   "tree": { "species": "smrk", "size": 2, "seed": 4992, "ox": 0.26, "oy": -0.24, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 37,
+   "y": 7,
+   "tree": { "species": "borovice", "size": 3, "seed": 4969, "ox": 0.03, "oy": 0.3, "state": "alive", "wet": 0, "forest": true }
+  },
+  {
+   "x": 27,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 3, "seed": 3917, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 0, "seed": 3969, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 1, "seed": 3947, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 0, "seed": 4048, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 1, "seed": 4100, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 2, "seed": 4078, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 1, "seed": 4179, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 2, "seed": 4231, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 24,
+   "tree": { "species": "rakos", "size": 3, "seed": 4209, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4310, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4362, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4340, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4441, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4493, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4471, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4572, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4624, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 24,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4602, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 2, "seed": 3672, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 3, "seed": 3724, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 0, "seed": 3702, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 3, "seed": 3803, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 0, "seed": 3855, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 1, "seed": 3833, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 0, "seed": 3934, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 1, "seed": 3986, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 2, "seed": 3964, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 1, "seed": 4065, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 2, "seed": 4117, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 3, "seed": 4095, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 2, "seed": 4196, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 3, "seed": 4248, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 25,
+   "tree": { "species": "rakos", "size": 0, "seed": 4226, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4327, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4379, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4357, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4458, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4510, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4488, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4589, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4641, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4619, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4720, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4772, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4750, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4851, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4903, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 25,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4881, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 3, "seed": 3689, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 0, "seed": 3741, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 1, "seed": 3719, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 0, "seed": 3820, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 1, "seed": 3872, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 2, "seed": 3850, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 1, "seed": 3951, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 2, "seed": 4003, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 26,
+   "tree": { "species": "rakos", "size": 3, "seed": 3981, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4606, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4658, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4636, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4737, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4789, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4767, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4868, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4920, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 26,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4898, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 3, "seed": 3575, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 0, "seed": 3627, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 1, "seed": 3605, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 0, "seed": 3706, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 1, "seed": 3758, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 2, "seed": 3736, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 1, "seed": 3837, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 2, "seed": 3889, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 27,
+   "tree": { "species": "rakos", "size": 3, "seed": 3867, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4754, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4806, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4784, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4885, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4937, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4915, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 2, "seed": 5016, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 3, "seed": 5068, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 27,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5046, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 28,
+   "tree": { "species": "rakos", "size": 0, "seed": 3592, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 28,
+   "tree": { "species": "rakos", "size": 1, "seed": 3644, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 28,
+   "tree": { "species": "rakos", "size": 2, "seed": 3622, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 28,
+   "tree": { "species": "rakos", "size": 1, "seed": 3723, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 28,
+   "tree": { "species": "rakos", "size": 2, "seed": 3775, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 28,
+   "tree": { "species": "rakos", "size": 3, "seed": 3753, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 28,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4902, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 28,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4954, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 28,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4932, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 28,
+   "tree": { "species": "orobinec", "size": 3, "seed": 5033, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 28,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5085, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 28,
+   "tree": { "species": "orobinec", "size": 1, "seed": 5063, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 29,
+   "tree": { "species": "rakos", "size": 1, "seed": 3609, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 29,
+   "tree": { "species": "rakos", "size": 2, "seed": 3661, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 29,
+   "tree": { "species": "rakos", "size": 3, "seed": 3639, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 29,
+   "tree": { "species": "rakos", "size": 2, "seed": 3740, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 29,
+   "tree": { "species": "rakos", "size": 3, "seed": 3792, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 29,
+   "tree": { "species": "rakos", "size": 0, "seed": 3770, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 29,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4919, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 29,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4971, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 29,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4949, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 29,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5050, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 29,
+   "tree": { "species": "orobinec", "size": 1, "seed": 5102, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 29,
+   "tree": { "species": "orobinec", "size": 2, "seed": 5080, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 30,
+   "tree": { "species": "rakos", "size": 2, "seed": 3626, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 30,
+   "tree": { "species": "rakos", "size": 3, "seed": 3678, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 30,
+   "tree": { "species": "rakos", "size": 0, "seed": 3656, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 30,
+   "tree": { "species": "rakos", "size": 3, "seed": 3757, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 30,
+   "tree": { "species": "rakos", "size": 0, "seed": 3809, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 30,
+   "tree": { "species": "rakos", "size": 1, "seed": 3787, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 30,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4936, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 30,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4988, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 30,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4966, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 30,
+   "tree": { "species": "orobinec", "size": 1, "seed": 5067, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 30,
+   "tree": { "species": "orobinec", "size": 2, "seed": 5119, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 30,
+   "tree": { "species": "orobinec", "size": 3, "seed": 5097, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 31,
+   "tree": { "species": "rakos", "size": 3, "seed": 3643, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 31,
+   "tree": { "species": "rakos", "size": 0, "seed": 3695, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 31,
+   "tree": { "species": "rakos", "size": 1, "seed": 3673, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 31,
+   "tree": { "species": "rakos", "size": 0, "seed": 3774, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 31,
+   "tree": { "species": "rakos", "size": 1, "seed": 3826, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 31,
+   "tree": { "species": "rakos", "size": 2, "seed": 3804, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 31,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4953, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 31,
+   "tree": { "species": "orobinec", "size": 2, "seed": 5005, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 31,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4983, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 31,
+   "tree": { "species": "orobinec", "size": 2, "seed": 5084, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 31,
+   "tree": { "species": "orobinec", "size": 3, "seed": 5136, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 31,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5114, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 0, "seed": 3660, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 1, "seed": 3712, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 24,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 2, "seed": 3690, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 1, "seed": 3791, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 2, "seed": 3843, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 3, "seed": 3821, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 2, "seed": 3922, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 3, "seed": 3974, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 32,
+   "tree": { "species": "rakos", "size": 0, "seed": 3952, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4839, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4891, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4869, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4970, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 3, "seed": 5022, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5000, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 3, "seed": 5101, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5153, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 35,
+   "y": 32,
+   "tree": { "species": "orobinec", "size": 1, "seed": 5131, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 2, "seed": 3808, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 3, "seed": 3860, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 0, "seed": 3838, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 3, "seed": 3939, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 0, "seed": 3991, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 1, "seed": 3969, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 0, "seed": 4070, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 1, "seed": 4122, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 33,
+   "tree": { "species": "rakos", "size": 2, "seed": 4100, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4725, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4777, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4755, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4856, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4908, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4886, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4987, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5039, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 33,
+   "tree": { "species": "orobinec", "size": 1, "seed": 5017, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 3, "seed": 3825, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 0, "seed": 3877, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 25,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 1, "seed": 3855, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 0, "seed": 3956, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 1, "seed": 4008, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 26,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 2, "seed": 3986, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 1, "seed": 4087, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 2, "seed": 4139, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 3, "seed": 4117, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 2, "seed": 4218, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 3, "seed": 4270, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 0, "seed": 4248, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 3, "seed": 4349, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 0, "seed": 4401, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 34,
+   "tree": { "species": "rakos", "size": 1, "seed": 4379, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4480, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4532, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4510, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4611, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4663, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4641, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4742, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4794, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4772, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4873, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4925, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 33,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4903, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 0, "seed": 5004, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 1, "seed": 5056, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 34,
+   "y": 34,
+   "tree": { "species": "orobinec", "size": 2, "seed": 5034, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 2, "seed": 4104, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 3, "seed": 4156, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 27,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 0, "seed": 4134, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 3, "seed": 4235, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 0, "seed": 4287, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 28,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 1, "seed": 4265, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 0, "seed": 4366, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 1, "seed": 4418, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 29,
+   "y": 35,
+   "tree": { "species": "rakos", "size": 2, "seed": 4396, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4497, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4549, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 30,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4527, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 2, "seed": 4628, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4680, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 31,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4658, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 3, "seed": 4759, "ox": -0.28, "oy": -0.2, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 0, "seed": 4811, "ox": 0.24, "oy": -0.26, "state": "alive", "wet": 0 }
+  },
+  {
+   "x": 32,
+   "y": 35,
+   "tree": { "species": "orobinec", "size": 1, "seed": 4789, "ox": 0.02, "oy": 0.28, "state": "alive", "wet": 0 }
+  }
+ ],
+ "rocks": [
+  { "x": 26, "y": 17, "amount": 60 },
+  { "x": 27, "y": 18, "amount": 60 }
+ ],
+ "structures": [
+  { "type": "house", "x": 26, "y": 10 },
+  { "type": "house", "x": 28, "y": 13 },
+  { "type": "house", "x": 31, "y": 11 },
+  { "type": "tower", "x": 34, "y": 14 },
+  { "type": "wall", "x": 34, "y": 15 },
+  { "type": "wall", "x": 34, "y": 16 },
+  { "type": "wall", "x": 34, "y": 17 },
+  { "type": "wall", "x": 34, "y": 18 },
+  { "type": "tower", "x": 34, "y": 19 }
+ ],
+ "units": [
+  { "kind": "worker", "x": 23, "y": 20 },
+  { "kind": "worker", "x": 25, "y": 20 },
+  { "kind": "worker", "x": 27, "y": 21 }
+ ],
+ "levels": [
+  "00000000000000000000000000000000000000000",
+  "01111111111111111111111113333333333333330",
+  "01111111111111111111111113333333333333330",
+  "01111111111111111111111113333333333333330",
+  "01111111111111111111111113333333333333330",
+  "01111111111111111111111113333333333333330",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111110000011111110",
+  "01111111111111111111111111100aaa001111110",
+  "011111111111111111111111110aaaaaaa0111110",
+  "011111111111111111111111100aaaaaaa0011110",
+  "01111111111111111111111110aaaaaaaaa011110",
+  "01111111111111111111111110aaaaaaaaa011110",
+  "01111111111111111111111110aaaaaaaaa011110",
+  "011111111111111111111111100aaaaaaa0011110",
+  "011111111111111111111111110aaaaaaa0111110",
+  "01111111111111111111111111100aaa001111110",
+  "01111111111111111111111111110000011111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "01111111111111111111111111111111111111110",
+  "00000000000000000000000000000000000000000"
+ ]
+}

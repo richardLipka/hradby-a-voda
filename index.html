@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hradby a voda</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏰</text></svg>" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <header id="top" class="panel">
+      <strong>Hradby a voda</strong>
+      <span id="stock"></span>
+      <label>Mapa <select id="map"></select></label>
+      <button id="reset" title="Začít mapu znovu (R)">↺ Znovu</button>
+      <span id="speed" class="seg" role="group" aria-label="Rychlost"></span>
+      <button id="walk" title="Projít se po mapě z pohledu očí (V)">🚶 Projít se</button>
+      <button id="files">💾 Uložit / načíst</button>
+      <button id="help">?</button>
+    </header>
+    <nav id="tools" class="panel" aria-label="Nástroje"></nav>
+    <section id="options" class="panel" aria-label="Nastavení nástroje"></section>
+    <div id="right">
+      <section id="water" class="panel" aria-label="Bilance vody"></section>
+      <section id="weather" class="panel" aria-label="Počasí"></section>
+    </div>
+    <div id="hint" class="panel"></div>
+    <div id="cross" hidden></div>
+    <div id="walkbar" class="panel" hidden></div>
+    <div id="toasts" aria-live="polite"></div>
+    <dialog id="dialog"></dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

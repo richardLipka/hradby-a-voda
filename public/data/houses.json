@@ -1,0 +1,30 @@
+{
+  "materials": {
+    "drevo": { "name": "Dřevo", "style": "wood", "weight": 1, "carries": 2, "color": "#8a6844", "cost": { "wood": 16 } },
+    "hrazdeni": { "name": "Hrázděné zdivo", "style": "frame", "weight": 2, "carries": 3, "color": "#e6d9bd", "cost": { "wood": 12, "stone": 4 } },
+    "hlina": { "name": "Vepřovice", "style": "mud", "weight": 3, "carries": 4, "color": "#c99e6c", "cost": { "wood": 6, "stone": 6 } },
+    "cihla": { "name": "Cihly", "style": "brick", "weight": 3, "carries": 4, "color": "#ad5c45", "cost": { "wood": 4, "stone": 14 } },
+    "kamen": { "name": "Kámen", "style": "stone", "weight": 4, "carries": 5, "color": "#a39c90", "cost": { "wood": 4, "stone": 20 } }
+  },
+  "styles": {
+    "vesnicka": { "name": "Vesnice", "look": "village", "rank": "village", "exits": false, "plaster": true, "minFloors": 1, "maxFloors": 2, "floorHeight": 0.62, "tiles": 4, "row": false, "bends": true, "leans": false, "arcades": false, "porch": false, "block": 0, "laundry": 0, "spread": 1, "inset": 0.17, "roof": { "shapes": ["gable", "halfhip"], "pitch": 1.05, "colors": ["#b0925a", "#c4a35a", "#8a6f50"], "dormers": 0, "terraces": 0 } },
+    "mestska": { "name": "Město", "look": "town", "rank": "town", "exits": false, "plaster": true, "minFloors": 1, "maxFloors": 4, "floorHeight": 0.66, "tiles": 3, "row": true, "bends": false, "leans": true, "arcades": true, "porch": true, "block": 24, "laundry": 0.4, "spread": 1, "inset": 0.17, "roof": { "shapes": ["gable", "stepped", "halfhip"], "pitch": 1.2, "colors": ["#a8492f", "#b5563a", "#8f3f2c"], "dormers": 0.6, "terraces": 0.5 } },
+    "hradni": { "name": "Hrad", "look": "castle", "rank": "castle", "exits": true, "plaster": false, "minFloors": 2, "maxFloors": 5, "floorHeight": 0.78, "tiles": 64, "row": false, "bends": true, "leans": false, "arcades": true, "porch": false, "block": 0, "laundry": 0, "spread": 3, "inset": 0.11, "roof": { "shapes": ["hip", "parapet", "battlement"], "pitch": 1.1, "colors": ["#55606c", "#4c5763"], "dormers": 0.6, "terraces": 0.4 } },
+    "poustni": { "name": "Pouštní město", "look": "desert", "rank": "town", "exits": false, "plaster": true, "minFloors": 1, "maxFloors": 5, "floorHeight": 0.66, "tiles": 6, "row": true, "bends": true, "leans": true, "arcades": true, "porch": false, "block": 24, "laundry": 0.4, "spread": 1, "inset": 0.15, "roof": { "shapes": ["terrace", "battlement", "dome", "cupolas"], "pitch": 1, "colors": ["#3f8f8c", "#e8e0cc", "#4b7fa3"], "dormers": 0, "terraces": 0 } },
+    "poustni_vesnice": { "name": "Pouštní vesnice", "look": "desert", "rank": "village", "exits": false, "plaster": true, "minFloors": 1, "maxFloors": 2, "floorHeight": 0.6, "tiles": 4, "row": false, "bends": true, "leans": false, "arcades": false, "porch": false, "block": 0, "laundry": 0.3, "spread": 1, "inset": 0.17, "roof": { "shapes": ["terrace", "terrace", "cupolas"], "pitch": 1, "colors": ["#c99e6c", "#d8b98a"], "dormers": 0, "terraces": 0 } },
+    "poustni_hrad": { "name": "Pouštní hrad", "look": "desert", "rank": "castle", "exits": true, "plaster": false, "minFloors": 2, "maxFloors": 5, "floorHeight": 0.78, "tiles": 64, "row": false, "bends": true, "leans": false, "arcades": true, "porch": false, "block": 0, "laundry": 0, "spread": 3, "inset": 0.11, "roof": { "shapes": ["battlement", "battlement", "dome"], "pitch": 1, "colors": ["#3f8f8c", "#4b7fa3"], "dormers": 0, "terraces": 0.4 } },
+    "gotika": { "name": "Církevní gotika", "look": "castle", "rank": "church", "exits": true, "plaster": false, "minFloors": 1, "maxFloors": 5, "floorHeight": 0.78, "tiles": 80, "row": false, "bends": true, "leans": false, "arcades": true, "porch": false, "block": 0, "laundry": 0, "spread": 3, "inset": 0.11, "roof": { "shapes": ["gable"], "pitch": 1.25, "colors": ["#8f3f2c", "#a8492f", "#55606c"], "dormers": 0.4, "terraces": 0 } },
+    "islam": { "name": "Církevní islámská", "look": "desert", "rank": "church", "exits": true, "plaster": false, "minFloors": 1, "maxFloors": 5, "floorHeight": 0.78, "tiles": 80, "row": false, "bends": true, "leans": false, "arcades": true, "porch": false, "block": 0, "laundry": 0, "spread": 3, "inset": 0.11, "roof": { "shapes": ["battlement", "terrace"], "pitch": 1, "colors": ["#2f8f96", "#3f7fb0", "#e8e0cc"], "dormers": 0, "terraces": 0 } }
+  },
+  "plasters": {
+    "vapno": { "name": "Vápno", "color": "#e9e2d2" },
+    "piskova": { "name": "Písková", "color": "#e6d9bd" },
+    "okr": { "name": "Okrová", "color": "#dcae62" },
+    "zluta": { "name": "Žlutá", "color": "#e6c96f" },
+    "ruzova": { "name": "Růžová", "color": "#dba18f" },
+    "cihlova": { "name": "Cihlově červená", "color": "#b9614a" },
+    "zelena": { "name": "Zelená", "color": "#a9b98c" },
+    "modra": { "name": "Modrá", "color": "#93abc0" },
+    "seda": { "name": "Šedá", "color": "#b9b5ab" }
+  }
+}

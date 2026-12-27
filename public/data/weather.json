@@ -1,0 +1,19 @@
+{
+  "rain": [
+    { "name": "Bez deště", "rate": 0 },
+    { "name": "Mrholení", "rate": 0.0003 },
+    { "name": "Déšť", "rate": 0.001 },
+    { "name": "Liják", "rate": 0.003 },
+    { "name": "Průtrž mračen", "rate": 0.008 }
+  ],
+  "evaporation": [[0, 0], [10, 0.0004], [20, 0.001], [30, 0.0022], [40, 0.0045]],
+  "soilEvaporation": 0.5,
+  "dayLength": 480,
+  "seasons": {
+    "spring": { "name": "Jaro", "temperature": 12, "sun": [6, 18.5] },
+    "summer": { "name": "Léto", "temperature": 22, "sun": [5, 20.5] },
+    "autumn": { "name": "Podzim", "temperature": 9, "sun": [6.5, 17.5] },
+    "winter": { "name": "Zima", "temperature": -4, "sun": [8, 16] }
+  },
+  "snow": { "trample": 0.34, "refill": 17 }
+}

@@ -1,0 +1,557 @@
+/** Pravidla hry načtená z JSON souborů ve složce public/data. */
+export type ResourceId = string;
+export type StructureType = 'house' | 'tower' | 'wall' | 'gate' | 'bridge';
+
+export interface ResourceRule { name: string; icon: string; start: number }
+/** Druh hradby; věže a brány ze stejného materiálu se odvodí z něj. Délky jsou v hranách čtverce, výšky v úrovních terénu. */
+export interface WallRule {
+  name: string;
+  /** Hotový vzhled: kůly a trámy, kamenné kvádry, nebo cihly. */
+  style: 'wood' | 'stone' | 'brick';
+  color: string;
+  /** Barva střech. */
+  accent: string;
+  /** Pevnost tenké zdi. Zatím se jen ukazuje, využije ji boj. */
+  strength: number;
+  /** Cena tenké zdi za jednu úroveň výšky. */
+  cost: Record<ResourceId, number>;
+  /** Šířka tenké zdi, ochozu pro pěší a ochozu pro povoz. */
+  widths: [number, number, number];
+  /** Nízká a vysoká hradba, měřeno od vyšší strany terénu. */
+  heights: [number, number];
+  /** Malá, vysoká a velká (2×2) věž. */
+  towers: [number, number, number];
+  /** Kolik vody pustí propustek; 1 = plný otvor. */
+  culvertFlow?: number;
+  /** Průsak zavřené vodní brány jako podíl plného propustku; 0 = těsní. */
+  gateLeak?: number;
+  parapet: 'merlons' | 'rail' | 'none';
+  /** Zakončení věží. */
+  top: 'merlons' | 'roof';
+}
+/** Povolené rozsahy. Šířky jsou svázané s buňkami vody, jinak by zeď netěsnila nebo by ji voda nezakryla. */
+export const WALL_LIMITS = {
+  widths: [[0.22, 0.3], [0.3, 0.38], [0.6, 0.76]], heights: [1, 3], towers: [2, 10], strength: [1, 500],
+  culvertFlow: [0.05, 1], gateLeak: [0, 1],
+} as const;
+/** Průtoky ve výchozím stavu; platí i pro starší mapy a hry, které je ještě neznaly. */
+export const WALL_FLOWS = { culvertFlow: 1, gateLeak: 0.15 } as const;
+export const flowOf = (rule: WallRule, key: keyof typeof WALL_FLOWS): number => rule[key] ?? WALL_FLOWS[key];
+export interface RuinRule {
+  name: string;
+  /** Výška trosek nad podezdívkou. */
+  ruinHeight: number;
+  /** Jak vysoko nad podezdívku musí voda vystoupat, aby stavbu zničila; null = voda ji nezničí. */
+  floodDepth: number | null;
+  /** Po kolika sekundách v takové vodě se stavba zřítí. */
+  floodSeconds: number;
+}
+/** Materiál jednoho podlaží domu. */
+export interface HouseMaterialRule {
+  name: string;
+  style: 'wood' | 'frame' | 'mud' | 'brick' | 'stone';
+  /** Podlaží smí být stejně těžké jako to pod ním, nebo lehčí. */
+  weight: number;
+  /** Kolik podlaží unese, počítáno i s ním samotným. */
+  carries: number;
+  color: string;
+  /** Cena jednoho podlaží na čtverci. */
+  cost: Record<ResourceId, number>;
+}
+/**
+ * Sedlová, polovalbová, valbová, sedlová se stupňovitými štíty, valbová za cimbuřím, plochá s cimbuřím, plochá terasa,
+ * velká kupole a kupolky. Pultová, stanová, sanktusník a minaret vyplynou z půdorysu.
+ */
+export const ROOF_SHAPES = ['gable', 'halfhip', 'hip', 'stepped', 'parapet', 'battlement', 'terrace', 'dome', 'cupolas'] as const;
+export type RoofShape = (typeof ROOF_SHAPES)[number];
+/** Zástavba: vesnická, městská, hradní, pouštní. Délky jsou v hranách čtverce. */
+export interface HouseStyleRule {
+  name: string;
+  /** Zařazení nezávislé na kraji: podle něj se liší okna, dveře, výzdoba i to, co se pozná z půdorysu. */
+  rank: 'village' | 'town' | 'castle' | 'church';
+  /** Dům má východy na ochoz hradby, která u něj končí nebo vede podél něj; jednotky jím projdou. */
+  exits: boolean;
+  /** Smí se vybrat barva omítky. */
+  plaster: boolean;
+  minFloors: number;
+  maxFloors: number;
+  floorHeight: number;
+  /** Největší dům ve čtvercích; u řadové zástavby nejdelší dům v řadě. */
+  tiles: number;
+  /** Řadová zástavba: sousední domy se dotýkají štíty. */
+  row: boolean;
+  /** Dům v řadě smí mít i rohy, takže vznikají křídla a dvory. */
+  bends: boolean;
+  /** Dům se umí přilepit k hradbě a opřít o ni střechu. */
+  leans: boolean;
+  /** Podlaží obrácená do uzavřeného nádvoří mají arkády. */
+  arcades: boolean;
+  /** Velké kamenné domy mají k náměstí podloubí. */
+  porch: boolean;
+  /** Největší velká budova v řadové zástavbě ve čtvercích; 0 = nedovolit. */
+  block: number;
+  /** Podíl míst mezi dvěma stejně vysokými domy, kde visí prádlo. */
+  laundry: number;
+  /** O kolik úrovní se smí lišit výšky terénu pod jedním domem. */
+  spread: number;
+  /** Vzdálenost volné zdi od kraje čtverce. */
+  inset: number;
+  /** Vzhled oken, dveří a střílen. */
+  look: 'village' | 'town' | 'castle' | 'desert';
+  /** shapes = tvary, z nichž si dům vybere podle svého čísla; dormers = podíl domů s vikýři, terraces = podíl nižších zděných částí s terasou. */
+  roof: { shapes: RoofShape[]; /** Výška na délku. */ pitch: number; colors: string[]; dormers: number; terraces: number };
+}
+/** Most přes údolí. */
+export interface SpanRule {
+  name: string;
+  material: 'wood' | 'stone';
+  /** Kolik dílků zabere na šířku; ze tří je celý jen střední. */
+  tiles: 1 | 3;
+  /** Půlka šířky mostovky jednopatrového mostu. */
+  half: number;
+  /** Nejvyšší pilíř v úrovních terénu. */
+  maxHeight: number;
+  /** Nejtlustší hradba, která se na něj vejde (0 až 2). */
+  maxWall: number;
+  color: string;
+  /** Cena za dílek délky a patro oblouků. */
+  cost: Record<ResourceId, number>;
+  /** Cena nízké mostní věže. */
+  tower: Record<ResourceId, number>;
+  /** Domy na krajních dílcích širokého mostu; když chybí, stavět se na něm nesmí. */
+  houses?: { styles: string[]; materials: string[]; /** Nejvíc podlaží. */ floors: number };
+}
+export const SEASONS = ['spring', 'summer', 'autumn', 'winter'] as const;
+export type Season = (typeof SEASONS)[number];
+export const PLANT_KINDS = ['broadleaf', 'conifer', 'shrub', 'reed', 'palm', 'cactus'] as const;
+export const CROWN_SHAPES = ['round', 'oval', 'dome', 'cone', 'spread'] as const;
+export const CROWN_FORMS = ['clumps', 'tiers', 'reeds', 'palm', 'cactus'] as const;
+export const CACTUS_BODIES = ['column', 'pads', 'barrel'] as const;
+/** Nastavení generátoru koruny. Míry jsou podíly výšky rostliny, pokud není uvedeno jinak. */
+export interface CrownRule {
+  /** clumps = chuchvalce listí na větvích, tiers = patra větví kolem kmene, reeds = trs stébel, palm = listy na vrcholu kmene, cactus = dužnaté tělo. */
+  form: (typeof CROWN_FORMS)[number];
+  /** Násobek běžné výšky stromu dané velikosti. */
+  height: number;
+  /** Poloměr koruny; u pater násobek běžné šířky. */
+  width: number;
+  /** Kde nad zemí začíná koruna. */
+  trunk: number;
+  /** Obrys koruny (jen clumps). */
+  shape?: (typeof CROWN_SHAPES)[number];
+  /** Počet chuchvalců u velkého stromu. */
+  clumps?: number;
+  /** Poloměr chuchvalce jako podíl poloměru koruny. */
+  clump?: number;
+  /** Zploštění chuchvalců, 1 = koule. */
+  flat?: number;
+  /** Nepravidelnost povrchu chuchvalců. */
+  noise?: number;
+  /** Délka převislých větví; u pater svěšení špiček. */
+  droop?: number;
+  /** Kolik kmenů či stébel vyrůstá ze země. */
+  stems?: number;
+  /** O kolik pater víc než běžně. */
+  tiers?: number;
+  /** Mezery mezi patry, 0 = hustá koruna. */
+  gap?: number;
+  /** Palma: počet listů, vějířové místo zpeřených a prohnutí kmene. */
+  fronds?: number;
+  fan?: boolean;
+  lean?: number;
+  /** Kaktus: sloup s rameny, ploché články, nebo koule; počet ramen a žeber. */
+  body?: (typeof CACTUS_BODIES)[number];
+  arms?: number;
+  ribs?: number;
+  /** Tvar v lese: kde začíná koruna a kolikrát je užší. Kdo ho nemá, řídí se FOREST_CROWN. */
+  forest?: { trunk: number; width: number };
+}
+/** Stromy v lese se tlačí za světlem: vysoký holý kmen a malá koruna. */
+export const FOREST_CROWN = { trunk: 0.58, width: 0.6 };
+/** Křoviny a rákosiny lesní tvar nemají. */
+export const hasForestShape = (rule: TreeRule | undefined): boolean => rule?.kind === 'broadleaf' || rule?.kind === 'conifer';
+/** Květy nebo plody. */
+export interface DetailRule {
+  color: string;
+  /** dot = kulička, hang = visí (jehněda, třešeň, šiška), up = stojí (jedlová šiška, lata rákosu). */
+  form: 'dot' | 'hang' | 'up';
+  count: number;
+  size: number;
+  /** Jaký podíl listí květy zbarví. */
+  share?: number;
+}
+export interface TreeRule {
+  name: string;
+  kind: (typeof PLANT_KINDS)[number];
+  /** Barvy listí; na podzim se jich střídá víc. Kdo nemá zimní barvu, je v zimě holý. */
+  leaf: { spring: string; summer: string; autumn: string[]; winter?: string };
+  bark?: string;
+  /** Kvete na jaře, plodí v létě. */
+  flower?: DetailRule;
+  fruit?: DetailRule;
+  crown: CrownRule;
+  /** Dřevo z nejmenšího až největšího stromu; samé nuly = nekácí se. */
+  wood: [number, number, number, number];
+  survivesFlood: boolean;
+}
+export interface UnitRule {
+  name: string;
+  /** Čtverců za sekundu. */
+  speed: number;
+  /** Nejhlubší voda, kterou přebrodí. */
+  maxWade: number;
+  chopSeconds: number;
+  mineSeconds: number;
+}
+export interface WaterRule {
+  gravity: number;
+  friction: number;
+  /** Hloubka vody u stromu, od které se počítá zaplavení. */
+  treeFloodDepth: number;
+  treeFloodSeconds: number;
+}
+/** Povrch terénu. Rychlosti jsou v jednotkách výšky za sekundu (1 = hrana čtverce). */
+export interface SoilRule {
+  name: string;
+  /** Jedno písmeno, kterým je povrch zapsaný v mapě. */
+  code: string;
+  /** null = zelená podle nadmořské výšky */
+  color: string | null;
+  /** Jak rychle se voda vsakuje z povrchu; 0 = nepropustný. */
+  soak: number;
+  /** Kolik vody (výška sloupce) zem pojme, než je nasycená. */
+  capacity: number;
+  /** Jak rychle voda z půdy mizí do hloubky. */
+  deep: number;
+  /** 0 = nic neroste, 1 = nejúrodnější. Zatím se jen ukládá, využijí ji pole a lesy. */
+  fertility: number;
+  /** 0 = sypké, 1 = nejtvrdší skála. Zatím se jen ukládá, bude určovat rychlost těžby a úprav terénu. */
+  hardness: number;
+}
+export interface WeatherRule {
+  rain: { name: string; rate: number }[];
+  /** Dvojice [teplota °C, výpar z hladiny za sekundu]; mezi nimi se počítá přímka. */
+  evaporation: [number, number][];
+  /** Z vlhké země se voda odpařuje pomaleji: násobek výparu z hladiny. */
+  soilEvaporation: number;
+  /** Roční období a teplota, která se s ním nastaví. */
+  seasons: Record<Season, { name: string; temperature: number; /** Hodina východu a západu slunce. */ sun: [number, number] }>;
+  /** Kolik sekund hry trvá celý den, když čas plyne. */
+  dayLength: number;
+  /** trample = kolik sněhu udusá jeden průchod (1 = až na zem), refill = jak rychle stopy zasype sněžení. */
+  snow: { trample: number; refill: number };
+}
+export const ROAD_LOOKS = ['path', 'cart', 'planks', 'bricks', 'stones', 'mud', 'cobbles', 'slabs'] as const;
+export interface RoadRule {
+  name: string;
+  /** Písmeno v mapě. */
+  code: string;
+  look: (typeof ROAD_LOOKS)[number];
+  /** Půlka šířky cesty ve čtvercích; null = městská dlažba přes celý čtverec, podle které se pozná náměstí a ulice. */
+  half: number | null;
+  color: string;
+}
+/** Kraj, do kterého drobnosti patří. */
+export type Land = 'evropa' | 'poust';
+/** Drobná zástavba: vzhled kreslí src/render/clutterModels.ts podle klíče. */
+export interface ClutterRule {
+  name: string;
+  group: string;
+  /** side = zády ke straně čtverce, center = uprostřed, edge = plot na hraně. */
+  place: 'side' | 'center' | 'edge';
+  lands: Land[];
+  /** Štítky pro rychlé hledání v katalogu. */
+  tags: string[];
+  /** Nádrž, která se spojí se stejnou nádrží na sousedním čtverci. */
+  joins?: boolean;
+  /** O kolik čtverců chůze je dražší jít přes ni. */
+  slow: number;
+  /** Plot: jaká branka do něj patří; branka sama nic nemá. */
+  gate?: string;
+  /** Jak často ji vybere náhodné vybavení na náměstí, v ulici, na dvoře a v zahradě. */
+  find?: Partial<Record<'square' | 'street' | 'yard' | 'garden', number>>;
+}
+export const CROP_LOOKS = ['grain', 'head', 'leaf', 'vine', 'flower', 'stalk', 'melon'] as const;
+export interface CropRule {
+  name: string;
+  code: string;
+  lands: Land[];
+  tags: string[];
+  look: (typeof CROP_LOOKS)[number];
+  soil: string;
+  seasons: Record<Season, { state: 'grown' | 'ripe' | 'stubble' | 'bare'; height: number; color: string; accent: string }>;
+}
+
+export interface Rules {
+  clutter: { tags: Record<string, string>; groups: Record<string, string>; items: Record<string, ClutterRule>; crops: Record<string, CropRule> };
+  roads: Record<string, RoadRule>;
+  soils: Record<string, SoilRule>;
+  weather: WeatherRule;
+  resources: Record<ResourceId, ResourceRule>;
+  houses: { materials: Record<string, HouseMaterialRule>; styles: Record<string, HouseStyleRule>; plasters: Record<string, { name: string; color: string }> };
+  buildings: { house: RuinRule; tower: RuinRule; bridge: { name: string; cost: Record<string, number> }; walkway: { name: string; cost: Record<string, number> } };
+  walls: Record<string, WallRule>;
+  spans: Record<string, SpanRule>;
+  trees: Record<string, TreeRule>;
+  units: Record<string, UnitRule>;
+  water: WaterRule;
+}
+
+/** Kontrola povrchů; používá ji načítání souborů i editor ve hře. */
+export function validateSoils(soils: Record<string, SoilRule>): string[] {
+  const errors: string[] = [];
+  const codes = new Set<string>();
+  const list = Object.entries(soils ?? {});
+  if (list.length === 0) errors.push('soils.json: chybí alespoň jeden povrch.');
+  for (const [id, s] of list) {
+    for (const k of ['soak', 'capacity', 'deep', 'fertility', 'hardness'] as const) {
+      const v: unknown = s[k];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errors.push(`soils.json: „${id}.${k}“ musí být nezáporné číslo.`);
+      else if ((k === 'fertility' || k === 'hardness') && v > 1) errors.push(`soils.json: „${id}.${k}“ musí být od 0 do 1.`);
+    }
+    if (typeof s.name !== 'string' || s.name.trim() === '') errors.push(`soils.json: „${id}“ nemá název.`);
+    if (s.color !== null && !/^#[0-9a-f]{6}$/i.test(String(s.color))) errors.push(`soils.json: „${id}.color“ musí být barva jako #a1b2c3 nebo null.`);
+    if (typeof s.code !== 'string' || s.code.length !== 1) errors.push(`soils.json: „${id}.code“ musí být jedno písmeno.`);
+    else if (codes.has(s.code)) errors.push(`soils.json: písmeno „${s.code}“ mají dva povrchy.`);
+    codes.add(s.code);
+  }
+  return errors;
+}
+
+function validateClutter(c: Rules['clutter']): string[] {
+  const errors: string[] = [];
+  const { tags = {}, groups = {}, items = {}, crops = {} } = c ?? {};
+  const tagged = (l: unknown): boolean => Array.isArray(l) && l.length > 0 && l.every((x) => tags[x as string] !== undefined);
+  const lands = (l: unknown): boolean => Array.isArray(l) && l.length > 0 && l.every((x) => x === 'evropa' || x === 'poust');
+  for (const [id, r] of Object.entries(items)) {
+    const bad = (what: string): void => { errors.push(`clutter.json: „${id}${what}`); };
+    if (!r.name) bad('.name“ chybí.');
+    if (!groups[r.group]) bad('.group“ není mezi skupinami.');
+    if (!['side', 'center', 'edge'].includes(r.place)) bad('.place“ musí být side, center nebo edge.');
+    if (!lands(r.lands)) bad('.lands“ musí být seznam z evropa a poust.');
+    if (!tagged(r.tags)) bad('.tags“ musí být seznam štítků ze začátku souboru.');
+    if (r.joins && r.place !== 'center') bad('.joins“ patří jen k věci doprostřed čtverce.');
+    if (!(r.slow >= 0 && r.slow <= 20)) bad('.slow“ musí být od 0 do 20.');
+    if (r.gate !== undefined && items[r.gate]?.place !== 'edge') bad('.gate“ musí být branka z tohoto souboru.');
+  }
+  const codes = new Set(['.']);
+  for (const [id, r] of Object.entries(crops)) {
+    const bad = (what: string): void => { errors.push(`clutter.json: „${id}${what}`); };
+    if (typeof r.code !== 'string' || r.code.length !== 1 || codes.has(r.code)) bad('.code“ musí být jedno písmeno, které nemá jiná plodina.');
+    codes.add(r.code);
+    if (!CROP_LOOKS.includes(r.look)) bad(`.look“ musí být ${CROP_LOOKS.join(', ')}.`);
+    if (!lands(r.lands)) bad('.lands“ musí být seznam z evropa a poust.');
+    if (!tagged(r.tags)) bad('.tags“ musí být seznam štítků ze začátku souboru.');
+    if (!/^#[0-9a-f]{6}$/i.test(r.soil)) bad('.soil“ musí být barva jako #7a5c3c.');
+    for (const s of SEASONS) {
+      const x = r.seasons?.[s];
+      if (!x || !['grown', 'ripe', 'stubble', 'bare'].includes(x.state) || !(x.height >= 0 && x.height <= 0.8) || !/^#[0-9a-f]{6}$/i.test(x.color) || !/^#[0-9a-f]{6}$/i.test(x.accent)) bad(`.seasons.${s}“ potřebuje state, height do 0,8 a barvy color a accent.`);
+    }
+  }
+  return errors;
+}
+
+function validateRoads(roads: Record<string, RoadRule>): string[] {
+  const errors: string[] = [];
+  const codes = new Set(['.']);
+  if (Object.keys(roads ?? {}).length === 0) errors.push('roads.json: chybí alespoň jedna cesta.');
+  for (const [id, r] of Object.entries(roads ?? {})) {
+    const bad = (what: string): void => { errors.push(`roads.json: „${id}${what}`); };
+    if (typeof r.name !== 'string' || r.name.trim() === '') bad('“ nemá název.');
+    if (!ROAD_LOOKS.includes(r.look)) bad(`.look“ musí být jedno z: ${ROAD_LOOKS.join(', ')}.`);
+    if (r.half !== null && !(typeof r.half === 'number' && r.half >= 0.05 && r.half <= 0.45)) bad('.half“ musí být od 0,05 do 0,45, nebo null pro dlažbu náměstí.');
+    if (!/^#[0-9a-f]{6}$/i.test(String(r.color))) bad('.color“ musí být barva jako #a1b2c3.');
+    if (typeof r.code !== 'string' || r.code.length !== 1 || codes.has(r.code)) bad('.code“ musí být jedno písmeno, které nemá jiná cesta (tečka znamená bez cesty).');
+    codes.add(r.code);
+  }
+  return errors;
+}
+
+/** Kontrola druhů hradeb; používá ji načítání souborů i editor ve hře. */
+export function validateWalls(walls: Record<string, WallRule>): string[] {
+  const errors: string[] = [];
+  const list = Object.entries(walls ?? {});
+  if (list.length === 0) errors.push('walls.json: chybí alespoň jeden druh hradby.');
+  const color = /^#[0-9a-f]{6}$/i;
+  for (const [id, x] of list) {
+    const bad = (what: string): void => { errors.push(`walls.json: „${id}.${what}`); };
+    const within = (key: string, v: unknown, [lo, hi]: readonly [number, number]): void => {
+      if (typeof v !== 'number' || !(v >= lo && v <= hi)) bad(`${key}“ musí být od ${lo} do ${hi}.`);
+    };
+    if (typeof x.name !== 'string' || x.name.trim() === '') bad('name“ nesmí být prázdné.');
+    if (!['wood', 'stone', 'brick'].includes(x.style)) bad('style“ musí být wood, stone nebo brick.');
+    if (!['merlons', 'rail', 'none'].includes(x.parapet)) bad('parapet“ musí být merlons, rail nebo none.');
+    if (!['merlons', 'roof'].includes(x.top)) bad('top“ musí být merlons nebo roof.');
+    if (!color.test(x.color) || !color.test(x.accent)) bad('color“ a „accent“ musí být barvy jako #a1b2c3.');
+    within('strength', x.strength, WALL_LIMITS.strength);
+    for (const key of ['culvertFlow', 'gateLeak'] as const) if (x[key] !== undefined) within(key, x[key], WALL_LIMITS[key]);
+    WALL_LIMITS.widths.forEach((l, i) => within(`widths[${i}]`, x.widths?.[i], l));
+    for (const i of [0, 1]) within(`heights[${i}]`, x.heights?.[i], WALL_LIMITS.heights);
+    if (x.heights?.[0] > x.heights?.[1]) bad('heights“: vysoká hradba nesmí být nižší než nízká.');
+    for (const i of [0, 1, 2]) within(`towers[${i}]`, x.towers?.[i], WALL_LIMITS.towers);
+    for (const [r, n] of Object.entries(x.cost ?? {})) if (typeof n !== 'number' || !(n >= 0)) bad(`cost.${r}“ musí být nezáporné číslo.`);
+  }
+  return errors;
+}
+
+function validateHouses(r: Rules): string[] {
+  const errors: string[] = [];
+  const { materials = {}, styles = {}, plasters = {} } = r.houses ?? {};
+  if (Object.keys(materials).length === 0 || Object.keys(styles).length === 0) return ['houses.json: chybí materiály („materials“) nebo zástavby („styles“).'];
+  const bad = (what: string): void => { errors.push(`houses.json: „${what}`); };
+  const within = (path: string, v: unknown, lo: number, hi: number, whole = false): void => {
+    if (typeof v !== 'number' || !(v >= lo && v <= hi) || (whole && !Number.isInteger(v))) bad(`${path}“ musí být ${whole ? 'celé číslo ' : ''}od ${lo} do ${hi}.`);
+  };
+  const color = (path: string, v: unknown): void => { if (!/^#[0-9a-f]{6}$/i.test(String(v))) bad(`${path}“ musí být barva jako #a1b2c3.`); };
+  for (const [id, x] of Object.entries(materials)) {
+    if (!['wood', 'frame', 'mud', 'brick', 'stone'].includes(x.style)) bad(`${id}.style“ musí být wood, frame, mud, brick nebo stone.`);
+    within(`${id}.weight`, x.weight, 0, 100);
+    within(`${id}.carries`, x.carries, 1, 9, true);
+    color(`${id}.color`, x.color);
+    for (const [res, n] of Object.entries(x.cost ?? {})) {
+      within(`${id}.cost.${res}`, n, 0, 10000);
+      if (!r.resources[res]) bad(`${id}“ stojí neznámou surovinu „${res}“.`);
+    }
+  }
+  if (Object.keys(plasters).length === 0) errors.push('houses.json: chybí barvy omítek („plasters“).');
+  for (const [id, x] of Object.entries(plasters)) color(`plasters.${id}.color`, x.color);
+  for (const [id, x] of Object.entries(styles)) {
+    if (!['village', 'town', 'castle', 'church'].includes(x.rank)) bad(`${id}.rank“ musí být village, town, castle nebo church.`);
+    within(`${id}.minFloors`, x.minFloors, 1, 9, true);
+    within(`${id}.maxFloors`, x.maxFloors, 1, 9, true);
+    if (x.minFloors > x.maxFloors) bad(`${id}.minFloors“ nesmí být víc než maxFloors.`);
+    for (const [m, y] of Object.entries(materials)) if (y.carries < x.minFloors) bad(`${id}.minFloors“ materiál „${m}“ neunese.`);
+    within(`${id}.floorHeight`, x.floorHeight, 0.5, 1.5);
+    within(`${id}.tiles`, x.tiles, 1, 200, true);
+    within(`${id}.block`, x.block, 0, 200, true);
+    within(`${id}.spread`, x.spread, 0, 10);
+    within(`${id}.inset`, x.inset, 0.11, 0.2);
+    if (!['village', 'town', 'castle', 'desert'].includes(x.look)) bad(`${id}.look“ musí být village, town, castle nebo desert.`);
+    for (const k of ['row', 'bends', 'leans', 'arcades', 'porch', 'exits', 'plaster'] as const) if (typeof x[k] !== 'boolean') bad(`${id}.${k}“ musí být true nebo false.`);
+    within(`${id}.laundry`, x.laundry, 0, 1);
+    within(`${id}.roof.terraces`, x.roof?.terraces, 0, 1);
+    if (!Array.isArray(x.roof?.shapes) || x.roof.shapes.length === 0 || x.roof.shapes.some((v) => !ROOF_SHAPES.includes(v))) bad(`${id}.roof.shapes“ musí být seznam z: ${ROOF_SHAPES.join(', ')}.`);
+    within(`${id}.roof.dormers`, x.roof?.dormers, 0, 1);
+    within(`${id}.roof.pitch`, x.roof?.pitch, 0.3, 2);
+    if (!Array.isArray(x.roof?.colors) || x.roof.colors.length === 0) bad(`${id}.roof.colors“ musí být seznam barev.`);
+    else x.roof.colors.forEach((c, i) => color(`${id}.roof.colors[${i}]`, c));
+  }
+  return errors;
+}
+
+/** Srozumitelně ohlásí chybu v JSON pravidlech, místo aby hra spadla někde uvnitř. */
+export function validateRules(r: Rules): string[] {
+  const errors: string[] = [];
+  const num = (file: string, path: string, v: unknown): void => {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) errors.push(`${file}: „${path}“ musí být nezáporné číslo.`);
+  };
+  for (const [id, x] of Object.entries(r.resources)) num('resources.json', `${id}.start`, x.start);
+  for (const id of ['house', 'tower'] as const) {
+    const b = r.buildings[id];
+    if (!b) errors.push(`buildings.json: chybí stavba „${id}“.`);
+    else num('buildings.json', `${id}.ruinHeight`, b.ruinHeight);
+  }
+  for (const id of ['bridge', 'walkway'] as const) {
+    const cost = r.buildings[id]?.cost;
+    if (!cost) { errors.push(`buildings.json: chybí stavba „${id}“ nebo její cena.`); continue; }
+    for (const [res, n] of Object.entries(cost)) {
+      num('buildings.json', `${id}.cost.${res}`, n);
+      if (!r.resources[res]) errors.push(`buildings.json: „${id}“ stojí neznámou surovinu „${res}“.`);
+    }
+  }
+  errors.push(...validateHouses(r));
+  if (Object.keys(r.spans ?? {}).length === 0) errors.push('bridges.json: chybí alespoň jeden druh mostu.');
+  for (const [id, x] of Object.entries(r.spans ?? {})) {
+    if (x.material !== 'wood' && x.material !== 'stone') errors.push(`bridges.json: „${id}.material“ musí být wood nebo stone.`);
+    if (x.tiles !== 1 && x.tiles !== 3) errors.push(`bridges.json: „${id}.tiles“ musí být 1 nebo 3.`);
+    else if (!(x.half >= (x.tiles === 1 ? 0.15 : 0.83) && x.half <= (x.tiles === 1 ? 0.4 : 1))) errors.push(`bridges.json: „${id}.half“ musí být ${x.tiles === 1 ? 'od 0,15 do 0,4' : 'od 0,83 do 1, aby z krajních dílků zabral třetinu až polovinu'}.`);
+    if (!(x.maxHeight >= 1 && x.maxHeight <= (x.material === 'wood' ? 3 : 9))) errors.push(`bridges.json: „${id}.maxHeight“ smí být u dřeva nejvýš 3, u kamene 9.`);
+    num('bridges.json', `${id}.maxWall`, x.maxWall);
+    if (x.houses) {
+      if (x.tiles !== 3) errors.push(`bridges.json: „${id}.houses“ jde jen u mostu přes tři dílky.`);
+      if (!(Number.isInteger(x.houses.floors) && x.houses.floors >= 1)) errors.push(`bridges.json: „${id}.houses.floors“ musí být celé kladné číslo.`);
+      for (const k of x.houses.styles ?? []) if (!r.houses?.styles?.[k]) errors.push(`bridges.json: „${id}.houses.styles“ neznámá zástavba „${k}“.`);
+      for (const k of x.houses.materials ?? []) if (!r.houses?.materials?.[k]) errors.push(`bridges.json: „${id}.houses.materials“ neznámý materiál „${k}“.`);
+    }
+    if (!x.tower) errors.push(`bridges.json: „${id}“ nemá cenu mostní věže („tower“).`);
+    for (const [res, n] of [...Object.entries(x.cost ?? {}), ...Object.entries(x.tower ?? {})]) {
+      num('bridges.json', `${id}: cena, ${res}`, n);
+      if (!r.resources[res]) errors.push(`bridges.json: „${id}“ stojí neznámou surovinu „${res}“.`);
+    }
+  }
+  errors.push(...validateWalls(r.walls));
+  for (const [id, x] of Object.entries(r.walls ?? {})) for (const res of Object.keys(x.cost ?? {})) if (!r.resources[res]) errors.push(`walls.json: „${id}“ stojí neznámou surovinu „${res}“.`);
+  if (Object.keys(r.trees).length === 0) errors.push('trees.json: chybí alespoň jeden druh stromu.');
+  for (const [id, t] of Object.entries(r.trees)) {
+    errors.push(...validatePlant(id, t));
+    if (!Array.isArray(t.wood) || t.wood.length !== 4) errors.push(`trees.json: „${id}.wood“ musí mít 4 čísla.`);
+  }
+  for (const [id, u] of Object.entries(r.units)) num('units.json', `${id}.speed`, u.speed);
+  errors.push(...validateSoils(r.soils), ...validateRoads(r.roads), ...validateClutter(r.clutter));
+  r.weather.rain.forEach((x, i) => num('weather.json', `rain[${i}].rate`, x.rate));
+  num('weather.json', 'soilEvaporation', r.weather.soilEvaporation);
+  for (const s of SEASONS) if (typeof r.weather.seasons?.[s]?.name !== 'string' || !Number.isFinite(r.weather.seasons[s].temperature)) errors.push(`weather.json: v „seasons“ chybí „${s}“ s názvem a teplotou.`);
+  for (const s of SEASONS) { const [a, b] = r.weather.seasons?.[s]?.sun ?? []; if (!(a! >= 1 && b! <= 23 && b! - a! >= 4)) errors.push(`weather.json: „seasons.${s}.sun“ musí být hodina východu a západu slunce, třeba [6, 18].`); }
+  if (!(r.weather.dayLength >= 10)) errors.push('weather.json: „dayLength“ musí být aspoň 10 sekund.');
+  num('weather.json', 'snow.trample', r.weather.snow?.trample);
+  num('weather.json', 'snow.refill', r.weather.snow?.refill);
+  if (r.weather.evaporation.length === 0) errors.push('weather.json: „evaporation“ nesmí být prázdné.');
+  r.weather.evaporation.forEach(([t, e], i, all) => {
+    num('weather.json', `evaporation[${i}]`, e);
+    if (i > 0 && t <= all[i - 1]![0]) errors.push('weather.json: teploty v „evaporation“ musí stoupat.');
+  });
+  num('water.json', 'gravity', r.water.gravity);
+  num('water.json', 'friction', r.water.friction);
+  return errors;
+}
+
+const CROWN_LIMITS: Partial<Record<Exclude<keyof CrownRule, 'forest'>, readonly [number, number]>> = {
+  fronds: [3, 30], lean: [0, 0.4], arms: [0, 6], ribs: [4, 16],
+  height: [0.1, 2], width: [0.05, 1.5], trunk: [0, 0.9], clumps: [1, 20], clump: [0.1, 1], flat: [0.2, 1.5], noise: [0, 0.5], droop: [0, 0.6], stems: [1, 40], tiers: [-1, 4], gap: [0, 0.8],
+};
+function validatePlant(id: string, t: TreeRule): string[] {
+  const out: string[] = [];
+  const bad = (text: string): void => { out.push(`trees.json: „${id}.${text}`); };
+  const color = (key: string, v: unknown): void => { if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) bad(`${key}“ musí být barva jako #5d8a35.`); };
+  if (!PLANT_KINDS.includes(t.kind)) bad(`kind“ musí být ${PLANT_KINDS.join(', ')}.`);
+  color('leaf.spring', t.leaf?.spring);
+  color('leaf.summer', t.leaf?.summer);
+  if (!Array.isArray(t.leaf?.autumn) || t.leaf.autumn.length === 0) bad('leaf.autumn“ musí být seznam barev.');
+  else t.leaf.autumn.forEach((c) => color('leaf.autumn', c));
+  if (t.leaf?.winter !== undefined) color('leaf.winter', t.leaf.winter);
+  if (t.bark !== undefined) color('bark', t.bark);
+  for (const key of ['flower', 'fruit'] as const) {
+    const d = t[key];
+    if (!d) continue;
+    color(`${key}.color`, d.color);
+    if (!['dot', 'hang', 'up'].includes(d.form)) bad(`${key}.form“ musí být dot, hang nebo up.`);
+    if (!(d.count >= 0 && d.count <= 200)) bad(`${key}.count“ musí být od 0 do 200.`);
+    if (!(d.size > 0 && d.size <= 0.2)) bad(`${key}.size“ musí být od 0 do 0,2.`);
+    if (d.share !== undefined && !(d.share >= 0 && d.share <= 1)) bad(`${key}.share“ musí být od 0 do 1.`);
+  }
+  if (!CROWN_FORMS.includes(t.crown?.form)) { bad(`crown.form“ musí být ${CROWN_FORMS.join(', ')}.`); return out; }
+  if (t.crown.form === 'cactus' && !CACTUS_BODIES.includes(t.crown.body!)) bad(`crown.body“ musí být ${CACTUS_BODIES.join(', ')}.`);
+  if (t.crown.shape !== undefined && !CROWN_SHAPES.includes(t.crown.shape)) bad(`crown.shape“ musí být ${CROWN_SHAPES.join(', ')}.`);
+  for (const [key, [min, max]] of Object.entries(CROWN_LIMITS) as [Exclude<keyof CrownRule, 'forest'>, readonly [number, number]][]) {
+    const v = t.crown[key];
+    if (v === undefined ? key === 'height' || key === 'width' || key === 'trunk' : !(typeof v === 'number' && v >= min && v <= max)) bad(`crown.${key}“ musí být od ${min} do ${max}.`);
+  }
+  const { forest } = t.crown;
+  if (forest) {
+    if (!(forest.trunk >= 0.3 && forest.trunk <= 0.85)) bad('crown.forest.trunk“ musí být od 0,3 do 0,85.');
+    if (!(forest.width >= 0.2 && forest.width <= 1)) bad('crown.forest.width“ musí být od 0,2 do 1.');
+  }
+  return out;
+}
+
+/** Výpar z hladiny při dané teplotě (výška za sekundu). */
+export function evaporationAt(rule: WeatherRule, temperature: number): number {
+  const p = rule.evaporation;
+  if (temperature <= p[0]![0]) return p[0]![1];
+  for (let i = 1; i < p.length; i++) {
+    const [t0, e0] = p[i - 1]!;
+    const [t1, e1] = p[i]!;
+    if (temperature <= t1) return e0 + ((e1 - e0) * (temperature - t0)) / (t1 - t0);
+  }
+  return p[p.length - 1]![1];
+}

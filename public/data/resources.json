@@ -1,0 +1,4 @@
+{
+  "wood": { "name": "Dřevo", "icon": "🪵", "start": 40 },
+  "stone": { "name": "Kámen", "icon": "🪨", "start": 40 }
+}

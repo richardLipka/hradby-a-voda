@@ -1,0 +1,6 @@
+{
+  "lavka": { "name": "Dřevěná lávka", "material": "wood", "tiles": 1, "half": 0.21, "maxHeight": 3, "maxWall": 1, "color": "#8a6643", "cost": { "wood": 2 }, "tower": { "wood": 8 } },
+  "povozy": { "name": "Dřevěný most pro povozy", "material": "wood", "tiles": 1, "half": 0.38, "maxHeight": 3, "maxWall": 2, "color": "#7d5a38", "cost": { "wood": 5 }, "tower": { "wood": 16 } },
+  "kamenny": { "name": "Kamenný most pro povozy", "material": "stone", "tiles": 1, "half": 0.36, "maxHeight": 9, "maxWall": 2, "color": "#a39c90", "cost": { "stone": 6 }, "tower": { "stone": 20 } },
+  "velky": { "name": "Velký kamenný most", "material": "stone", "tiles": 3, "half": 0.9, "maxHeight": 9, "maxWall": 2, "color": "#c9bda3", "cost": { "stone": 16 }, "tower": { "stone": 40 }, "houses": { "styles": ["mestska"], "materials": ["hrazdeni", "drevo"], "floors": 2 } }
+}
