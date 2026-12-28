@@ -327,6 +327,7 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
 
 /** Vršek církevní věže: gotická jehla s fiálami a ochozem, nebo minaret. */
 export function steeple(m: MeshBuilder, plan: HousePlan, x: number, z: number, y0: number, half: number, wall: THREE.Color): void {
+  m.mark('jehlan');
   const { rule, unit } = plan;
   if (rule.look === 'desert') {
     const color = new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!);
@@ -378,6 +379,7 @@ export function platform(m: MeshBuilder, w: World, x: number, y: number, d: numb
 
 /** Barevná kachlová nebo cihlová ozdoba pod cimbuřím pouštního hradu. */
 export function kasbahBand(m: MeshBuilder, s: Seg, y1: number, c: THREE.Color): void {
+  m.mark('pas');
   if (s.len < 0.4) return;
   const n = Math.round(s.len / 0.11);
   for (let i = 0; i < n; i++) {
@@ -389,6 +391,7 @@ export function kasbahBand(m: MeshBuilder, s: Seg, y1: number, c: THREE.Color): 
 
 /** Velká větrná věž paláce (bádgír): štíhlý hranol s vysokými průduchy do čtyř stran. */
 export function windTower(m: MeshBuilder, x: number, z: number, y0: number, wall: THREE.Color, seed: number): void {
+  m.mark('badgir');
   const [r, top] = [0.23, y0 + 1.25 + 0.35 * hash(seed, 98)];
   m.box(x, z, r * 2, r * 2, y0, top, wall);
   for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) m.box(x + i * r, z + j * r, 0.055, 0.055, y0, top + 0.02, tint(wall, 1.1));

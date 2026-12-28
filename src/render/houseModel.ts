@@ -484,6 +484,7 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
 
 /** Podlaha arkády nad vodou, její piloty a zábradlí; před vchodem z vody je mezera. */
 function waterWalk(m: MeshBuilder, w: World, s: Seg, e: ArcadeEnds, base: number, c: THREE.Color, gate: boolean): void {
+  m.mark('arkada_voda');
   const D = ARCADE_DEPTH;
   const [u0, u1] = e.front;
   arcadePlate(m, s, e, D + 0.015, base, base, tint(STONE, 0.95));
@@ -568,6 +569,7 @@ function foreignEnd(w: World, plan: ReturnType<typeof housePlan>, s: Seg, right:
 
 /** Spodek patra, které přečnívá, a krátké trámy pod ním. */
 function jetty(m: MeshBuilder, s: Seg, y0: number, j: number): void {
+  m.mark('presah');
   m.quad(spot(s, 0, y0, -j), spot(s, s.len, y0, -j), spot(s, s.len, y0), spot(s, 0, y0), tint(TIMBER, 0.8));
   panel(m, s, 0, s.len, y0, y0 + 0.05, 0.02, TIMBER);
   const n = Math.max(1, Math.round(s.len / 0.2));
@@ -576,6 +578,7 @@ function jetty(m: MeshBuilder, s: Seg, y0: number, j: number): void {
 
 /** Rizalit: střed průčelí předstupuje, na nárožích má kvádry. Vrátí jeho líc. */
 function bulge(m: MeshBuilder, w: World, s: Seg, mat: HouseMaterialRule, c: THREE.Color, y0: number, high: number, ground: boolean, desert: boolean, last: boolean, smooth: boolean): Seg {
+  m.mark('rizalit');
   const D = 0.055;
   const h = last ? high - 0.085 : high; // nejvyšší patro skončí pod okapem
   const half = Math.min(0.37, s.mid - 0.005, s.len - s.mid - 0.005);
@@ -593,6 +596,7 @@ function bulge(m: MeshBuilder, w: World, s: Seg, mat: HouseMaterialRule, c: THRE
 
 /** Opěrné pilíře mezi okny kostela. */
 function buttress(m: MeshBuilder, w: World, s: Seg, base: number, high: number, c: THREE.Color): void {
+  m.mark('operak');
   const low = soleOf(w, s.x, s.y);
   const at = [s.ends[0] ? 0.045 : 0, ...(s.ends[1] ? [s.len - 0.045] : [])];
   if (s.len < 0.45) return;

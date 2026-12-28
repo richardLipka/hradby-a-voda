@@ -167,6 +167,7 @@ export function windows(m: MeshBuilder, s: Seg, look: WindowStyle, y0: number, d
   const w = WIDTH[kind];
   for (const u of places ?? (single ? (door ? [] : [s.len / 2]) : [s.mid - at, s.mid + at])) {
     if (u - w / 2 < 0.028 || u + w / 2 > s.len - 0.028) continue;
+    m.mark(`okno:${kind}`);
     windowAt(m, s, kind, look.variant, u, y0 + (village ? 0.24 : 0.2), village ? 0.19 : 0.29, door ? null : look.shutter);
   }
 }
@@ -176,6 +177,7 @@ export const hallGlass = (s: Seg, y: number): THREE.Color => { lamp(s, y, true);
 
 /** Vysoké gotické (v poušti podkovové) okno; hi je vrchol oblouku. */
 export function tallWindow(m: MeshBuilder, s: Seg, u: number, w: number, lo: number, hi: number, variant: number, desert: boolean): void {
+  m.mark('vysoka');
   const shape: ArchShape = desert ? 'horseshoe' : 'pointed';
   const spring = hi - w * (desert ? 0.88 : 0.87);
   lamp(s, lo, true);
@@ -430,6 +432,7 @@ export function doorway(m: MeshBuilder, w: World, s: Seg, rule: HouseStyleRule, 
 
 /** Krám v přízemí městského domu: otevřený výklad s pultem a plátěnou stříškou. */
 export function shop(m: MeshBuilder, s: Seg, u: number, base: number, masonry: boolean, seed: number, awning = true): void {
+  m.mark('kram');
   const w = 0.27;
   const [lo, hi] = [base + 0.2, base + 0.5];
   if (masonry) {
@@ -494,6 +497,7 @@ export function arcadePlate(m: MeshBuilder, s: Seg, e: ArcadeEnds, off: number, 
 }
 /** Jedno podlaží arkády před zdí: podlaha, zábradlí, sloupky a oblouky; dřevěný dům má pavlač. Konce viz arcades.ts. */
 export function arcade(m: MeshBuilder, w: World, s: Seg, e: ArcadeEnds, y0: number, h: number, o: { masonry: boolean; shape: ArchShape; color: THREE.Color; ground: boolean; hanging: boolean; last: boolean; roof: THREE.Color }): void {
+  m.mark('arkada');
   const D = ARCADE_DEPTH;
   const [u0, u1] = e.front;
   const c = o.masonry ? tint(o.color, 1.1) : TIMBER;
@@ -545,6 +549,7 @@ export function arcade(m: MeshBuilder, w: World, s: Seg, e: ArcadeEnds, y0: numb
 
 /** Arkýř přes jedno nebo víc podlaží: skříňka na konzolách s okny ze tří stran a vlastní stříškou. */
 export function oriel(m: MeshBuilder, s: Seg, y0: number, h: number, floors: number, look: WindowStyle, wall: THREE.Color, roof: THREE.Color): void {
+  m.mark('arkyr');
   const desert = look.rule.look === 'desert';
   const [half, D] = [0.17, 0.13];
   const [u0, u1] = [s.mid - half, s.mid + half];
@@ -576,6 +581,7 @@ export function oriel(m: MeshBuilder, s: Seg, y0: number, h: number, floors: num
 
 /** Balkon nade dveřmi. */
 export function balcony(m: MeshBuilder, s: Seg, y0: number, masonry: boolean, desert: boolean): void {
+  m.mark('balkon');
   const c = masonry && !desert ? STONE : TIMBER;
   const [u0, u1, D] = [s.mid - 0.2, s.mid + 0.2, 0.16];
   block(m, s, u0, u1, 0, D, y0 - 0.04, y0, c);

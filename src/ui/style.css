@@ -34,6 +34,13 @@ input[type='range'] { padding: 0; accent-color: var(--hot); width: 100%; }
 #options label:has(:disabled) { opacity: 0.5; }
 #menu button:disabled { opacity: 0.45; cursor: default; }
 #options p { margin: 0; color: var(--dim); font-size: 13px; }
+#options h3 { font-size: 13px; margin: 4px 0 0; }
+#options dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
+#options dt { color: var(--dim); }
+#options dd { margin: 0; text-align: right; }
+#options ul { margin: 0; padding-left: 16px; font-size: 13px; }
+#options .volume { display: flex; justify-content: space-between; align-items: baseline; }
+#options .volume strong { font-size: 18px; }
 #right { position: fixed; right: 10px; top: 84px; width: 236px; display: grid; gap: 8px; pointer-events: none; }
 #right .panel { position: static; pointer-events: auto; }
 #weather { display: grid; gap: 7px; }

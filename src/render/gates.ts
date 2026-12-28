@@ -118,6 +118,7 @@ export function wayTunnel(m: MeshBuilder, a: Seg, b: Seg, way: Way, h: number, o
 
 /** Nárožní kameny na konci zdi; kvádry se střídají dlouhé a krátké, na sousední zdi obráceně. */
 export function quoins(m: MeshBuilder, s: Seg, left: boolean, y0: number, h: number, c: THREE.Color): void {
+  m.mark('narozi');
   const n = Math.max(3, Math.round(h / 0.13));
   for (let i = 0; i < n; i++) {
     const long = (i + s.d) % 2 === 0;
@@ -129,6 +130,7 @@ export function quoins(m: MeshBuilder, s: Seg, left: boolean, y0: number, h: num
 
 /** Pravoúhlé okno přes dvě patra s kamenným křížem a římsou. */
 export function grandWindow(m: MeshBuilder, s: Seg, u: number, lo: number, hi: number, glass: THREE.Color, variant: number): void {
+  m.mark('vysoka');
   const w = 0.17;
   const [a, b] = [u - w / 2, u + w / 2];
   panel(m, s, a - 0.028, b + 0.028, lo - 0.03, hi + 0.03, 0.014, STONE);

@@ -2,12 +2,13 @@ import type { CutExtra, CutLook, DoorKind } from '../sim/houses';
 import type { EndLook } from '../sim/viaducts';
 import type { Land, StructureType, TreeRule } from '../sim/rules';
 
-export type ToolId = 'unit' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
+export type ToolId = 'unit' | 'inspect' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
 
 export interface ToolInfo { id: ToolId; icon: string; name: string; key: string; hint: string; brush?: boolean }
 
 export const TOOLS: (ToolInfo | null)[] = [
   { id: 'unit', icon: '🧑‍🌾', name: 'Dělník', key: '1', hint: 'Klikni na zem nebo na ochoz a dělník tam dojde, klikni na strom nebo skálu a začne těžit. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.' },
+  { id: 'inspect', icon: '🔍', name: 'Prohlížet', key: 'I', hint: 'Klikni na dům, věž, hradbu, bránu nebo most a ukáže se jeho objem, slohy a zvláštnosti.' },
   null,
   { id: 'house', icon: '🏠', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením vznikne řada; sousední čtverce se spojí samy.' },
   { id: 'door', icon: '🗝️', name: 'Dveře', key: 'O', hint: 'Klikni na zeď domu a dostane tam dveře, i v patře. Dalším kliknutím stejné dveře zmizí. Dům, který má dveře od tebe, si sám žádné další nepřidá.' },

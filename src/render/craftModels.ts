@@ -290,6 +290,7 @@ export function townWork(m: MeshBuilder, w: World, plan: HousePlan, s: Seg, u: n
 
 /** Dřevěný jeřáb nad vraty v patře: sloup u dveří, rameno, kladka a na laně náklad. */
 export function loadCrane(m: MeshBuilder, s: Seg, y0: number, h: number, seed: number): void {
+  m.mark('jerab');
   const wood = tint(TIMBER, 1.2);
   // Plošinka s nízkým bočním zábradlím, vpředu volná.
   block(m, s, s.mid - 0.19, s.mid + 0.19, 0, 0.17, y0 - 0.035, y0, PLANK);
@@ -437,6 +438,7 @@ export function shopSign(m: MeshBuilder, s: Seg, u: number, y: number, craft: st
 
 /** Šestiboký až osmiboký arkýř na rohu: corner je roh domu, out míří ven od obou zdí. */
 export function turret(m: MeshBuilder, at: Seg, corner: V3, out: [number, number], base: number, h: number, floors: number, wall: THREE.Color, roof: THREE.Color, desert: boolean): void {
+  m.mark('arkyr_vez');
   const [x, , z] = corner;
   const [R, turn] = [0.165, Math.PI / 8];
   const c = desert ? new THREE.Color('#7a5230') : wall;
@@ -476,6 +478,7 @@ export function turret(m: MeshBuilder, at: Seg, corner: V3, out: [number, number
 
 /** Portál, kterým se do domu vstupuje rovnou z lodi, a nad ním okna sálu. */
 export function waterGate(m: MeshBuilder, s: Seg, base: number, h: number, masonry: boolean, desert: boolean): void {
+  m.mark('vodni_vchod');
   const shape: ArchShape = desert ? 'horseshoe' : 'keel';
   const [w, spring] = [0.24, base + h * (desert ? 0.46 : 0.44)];
   if (desert) panel(m, s, s.mid - 0.19, s.mid + 0.19, base, base + h - 0.05, 0.02, TILE);
@@ -489,6 +492,7 @@ export function waterGate(m: MeshBuilder, s: Seg, base: number, h: number, mason
 }
 /** Benátské trojokno s balustrádou nad vchodem z vody. */
 export function waterHall(m: MeshBuilder, s: Seg, y0: number, h: number): void {
+  m.mark('sal');
   const [lo, spring] = [y0 + 0.03, y0 + h - 0.27];
   panel(m, s, s.mid - 0.25, s.mid + 0.25, y0 + 0.01, y0 + h - 0.07, 0.013, STONE);
   for (const u of [-0.155, 0, 0.155]) {

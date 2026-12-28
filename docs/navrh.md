@@ -226,6 +226,9 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
   nábřeží s plachetnicí, ostatní směsi obyčejné molo s veslicí.
 - **Rybník** (`pondPiers`): stojatá voda od 4 do 140 čtverců, která nesahá k moři ani na okraj mapy, dostane jedno molo s pramicí. Patří nejbližšímu vesnickému
   domu do 6 čtverců a ukládá se k němu (`rybnik`).
+- **Prohlížet** (`src/render/survey.ts`, klávesa I): klik na stavbu ukáže objem, slohy a zvláštnosti. Objem podlaží se počítá z půdorysu
+  a výšky, prostor pod střechou se měří na skutečném modelu; hrana čtverce platí za 4 metry. Zvláštnosti hlásí samo kreslení (`MeshBuilder.mark`),
+  takže popis vždy odpovídá tomu, co je vidět. Hradba se sčítá po stejném souvislém úseku, u mostů jsou jen rozměry.
 - **Lodžie** (`src/render/loggia.ts`, data `cuts` u čtverce domu, příkaz `cut`): blok, nad kterým zůstalo patro, jde z domu vyříznout.
   Zdi vedlejších bloků ho uzavřou zezadu a dostanou dveře a okna, dopředu je otevřený. Vyřezává se od kraje dovnitř, loď kostela, průjezd
   na nádvoří a zeď s kolem nebo molem zůstanou celé. Patro nad ním nesou podpěry, tím silnější, čím víc pater leží nahoře; kde se rohem potkají

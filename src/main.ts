@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CameraRig, Overlay, pick, View } from './render/view';
+import { cubic, METERS, survey } from './render/survey';
 import { EYE, Walker } from './render/walker';
 import { LEVEL_H, MAX_LEVEL, MIN_LEVEL, TICKS_PER_SECOND } from './sim/constants';
 import { roadAt, SQUARE, townGround } from './sim/roads';
@@ -60,6 +61,8 @@ class Game {
   private placed: { key: number; x: number; y: number } | null = null;
   /** Rozdělané tažení nástrojem. */
   private drag: { from: THREE.Vector3; last: THREE.Vector3; level: number; done: Set<number>; /** Dům: tažení začalo na domě, takže jen přidává podlaží. */ onHouse: boolean; /** Klik věc otočil, tažení už nic nepokládá. */ turned?: boolean; /** Klik vyřízl blok domu, tažení už nemaže. */ cut?: boolean } | null = null;
+  /** Stavba vybraná nástrojem Prohlížet a stav světa, pro který je popis spočítaný. */
+  private chosen: { x: number; y: number; rev: string; tiles: number[] } | null = null;
   /** Vodočty položené nástrojem Měřit. */
   private gauges: { x: number; y: number; box: HTMLElement }[] = [];
   private readonly arrows = el('input', { type: 'checkbox', checked: readArrows(), onchange: () => this.setArrows(this.arrows.checked) });
@@ -110,6 +113,7 @@ class Game {
     this.gauges.forEach((g) => g.box.remove());
     this.gauges = [];
     this.menu.close();
+    this.chosen = null;
     this.world = world;
     this.view = new View(world);
     this.view.showArrows = this.arrows.checked;
@@ -254,6 +258,8 @@ class Game {
     this.renderer.render(this.scene, this.rig.camera);
     this.updateGauges();
     if (this.frames++ % 10 === 0) this.refreshStats();
+    // Přestavěná budova má hned nový popis.
+    if (this.s.tool === 'inspect' && this.chosen && this.chosen.rev !== this.surveyRev()) this.refreshOptions();
   }
 
   private moveCamera(dt: number): void {
@@ -364,8 +370,9 @@ class Game {
   private hover(): void {
     const p = this.pointer.inside && !this.camDrag ? this.target() : null;
     if (!['clutter', 'door', 'loggia', 'erase'].includes(this.s.tool) || !p) this.showGhost([], []);
-    if (!p) { this.overlay.set(this.world, [], []); return; }
+    if (!p) { this.overlay.set(this.world, this.s.tool === 'inspect' ? this.chosen?.tiles ?? [] : [], []); return; }
     const { tool } = this.s;
+    if (tool === 'inspect') { this.hoverInspect(p); return; }
     if (tool === 'clutter') { this.hoverClutter(p); return; }
     if (tool === 'door') { this.hoverDoor(p); return; }
     if (tool === 'loggia') { this.hoverLoggia(p); return; }
@@ -563,6 +570,45 @@ class Game {
     this.ghost.geometry = m.build();
     this.ghost.material.color.set(ok ? '#ffffff' : '#ff5a4a');
     this.ghost.visible = true;
+  }
+
+  /** Stavba pod myší; u domu rozhoduje i jeho střecha, na kterou paprsek narazí dřív než na zem. */
+  private buildingUnder(p: THREE.Vector3): [number, number] | null {
+    const { world } = this;
+    const [x, y] = [Math.floor(p.x), Math.floor(p.z)];
+    if (world.structureAt(x, y) || world.viaductAt(x, y)) return [x, y];
+    const b = this.blockUnder(false);
+    return b ? [b.x, b.y] : null;
+  }
+
+  private hoverInspect(p: THREE.Vector3): void {
+    const at = this.buildingUnder(p);
+    if (this.drag && !this.drag.done.has(-1)) {
+      this.drag.done.add(-1);
+      this.chosen = at ? { x: at[0], y: at[1], rev: '', tiles: [] } : null;
+      this.refreshOptions();
+    }
+    const under = at ? [this.world.tile(...at)] : [];
+    this.overlay.set(this.world, [...new Set([...(this.chosen?.tiles ?? []), ...under])], []);
+  }
+
+  private surveyRev(): string { const { rev } = this.world; return `${rev.structures},${rev.terrain},${rev.clutter}`; }
+
+  private inspectOptions(box: HTMLElement): void {
+    const { chosen } = this;
+    if (!chosen) return;
+    const o = survey(this.world, chosen.x, chosen.y);
+    if (!o) { this.chosen = null; return; }
+    chosen.rev = this.surveyRev();
+    chosen.tiles = o.tiles;
+    const rows = (list: [string, string][]): HTMLElement => el('dl', {}, ...list.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+    const v = o.volume;
+    box.append(el('h3', {}, o.title));
+    if (v) box.append(el('div', { className: 'volume' }, el('span', {}, 'Objem'), el('strong', {}, cubic(v.total))));
+    if (v && v.roof + v.open > 1) box.append(rows([['Podlaží', cubic(v.floors)], ...(v.roof > 1 ? [['Pod střechou', cubic(v.roof)] as [string, string]] : []), ...(v.open > 1 ? [['Z toho otevřené', cubic(v.open)] as [string, string]] : [])]));
+    box.append(rows(o.size), el('h3', {}, 'Sloh'), rows(o.style));
+    if (o.features.length > 0) box.append(el('h3', {}, 'Zvláštnosti'), el('ul', {}, ...o.features.map((f) => el('li', {}, f))));
+    box.append(el('p', {}, `Míry jsou orientační, hrana čtverce se počítá jako ${METERS} metry.`));
   }
 
   private hoverLoggia(p: THREE.Vector3): void {
@@ -1001,6 +1047,7 @@ class Game {
     box.replaceChildren(el('h2', {}, `${t.icon} ${t.name}`), el('p', {}, t.hint));
     if (t.brush && !this.layingRoad()) box.append(range((v) => `Štětec: ${v} (klávesy [ a ])`, s.brush, 1, 7, 1, (v) => { s.brush = v; }));
     if (s.tool === 'raise' || s.tool === 'lower') box.append(range((v) => `O kolik úrovní: ${v}`, s.step, 1, 5, 1, (v) => { s.step = v; }));
+    if (s.tool === 'inspect') this.inspectOptions(box);
     if (s.tool === 'clutter') this.clutterOptions(box, select, check, range);
     if (s.tool === 'measure') {
       box.append(el('p', {}, 'Výšky i hloubky jsou v úrovních terénu, 0 je těsně nad mořem.'));

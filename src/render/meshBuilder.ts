@@ -39,6 +39,9 @@ function ball(detail: number): THREE.BufferAttribute | THREE.InterleavedBufferAt
 export class MeshBuilder {
   private readonly p: number[] = [];
   private readonly c: number[] = [];
+  /** Co se do modelu nakreslilo a kolikrát; z toho se skládá popis budovy. */
+  readonly marks = new Map<string, number>();
+  mark(what: string): void { this.marks.set(what, (this.marks.get(what) ?? 0) + 1); }
 
   tri(a: V3, b: V3, c: V3, color: THREE.Color): void {
     this.p.push(...a, ...b, ...c);

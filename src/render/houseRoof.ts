@@ -442,6 +442,7 @@ export function rail(m: MeshBuilder, s: Seg, left: boolean, right: boolean, y0: 
 
 /** Kupole: bubínek, vypouklý plášť a zlatá špička; v poušti s půlměsícem. */
 export function dome(m: MeshBuilder, x: number, z: number, r: number, y: number, drum: number, color: THREE.Color, wall: THREE.Color, tip = true): void {
+  m.mark('kupole');
   const n = 12;
   if (drum > 0) m.prism(x, z, n, r * 1.04, r * 1.04, y, y + drum, (i) => tint(wall, i % 2 ? 1.1 : 1));
   const line: [number, number][] = [[1, 0], [1.06, 0.2], [1.02, 0.42], [0.86, 0.66], [0.6, 0.88], [0.28, 1.06], [0, 1.22]];
@@ -582,6 +583,7 @@ function battlements(m: MeshBuilder, s: Seg, left: boolean, right: boolean, y0: 
 
 /** Vikýř: malý štít s oknem. Postaví se jen tam, kde je pro něj na ploše střechy místo. */
 function dormer(m: MeshBuilder, s: Seg, y0: number, pitch: number, height: (x: number, z: number) => number, color: THREE.Color, under: THREE.Color, wall: THREE.Color): void {
+  m.mark('vikyr');
   const u = s.len / 2;
   const [half, front] = [0.085, 0.07];
   const roofAt = (v: number, deep: number): number => { const p = spot(s, v, 0, -deep); return height(p[0], p[2]) - y0; };
@@ -628,6 +630,7 @@ function belfry(m: MeshBuilder, part: [number, number][], height: (x: number, z:
 }
 
 function chimney(m: MeshBuilder, x: number, z: number, y0: number, roof: number, craft: string | null): void {
+  m.mark('komin');
   if (craft === 'stodola') return;
   // Kde se peče, kove nebo ohřívá voda, je komín silný a vysoký.
   const hot = craft !== null && ['pekar', 'lazebnik', 'podkovar'].includes(craft);
