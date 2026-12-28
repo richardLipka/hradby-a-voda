@@ -226,6 +226,16 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
   nábřeží s plachetnicí, ostatní směsi obyčejné molo s veslicí.
 - **Rybník** (`pondPiers`): stojatá voda od 4 do 140 čtverců, která nesahá k moři ani na okraj mapy, dostane jedno molo s pramicí. Patří nejbližšímu vesnickému
   domu do 6 čtverců a ukládá se k němu (`rybnik`).
+- **Velké úpravy terénu** (`src/sim/shaping.ts`): funkce svět nemění, jen spočítají nové úrovně bodů. Hra z nich kreslí drátěný náhled a stejný výsledek
+  pošle příkazem `sculpt`, který okolí přepočítá najednou. Koryto, příkop a terasy jde deset sekund vzít zpět.
+  - *Kopec* (H): poloměr, výška, rovné temeno a tvar svahu, i obráceně jako údolí. Při tažení platí v každém bodě nejvyšší z překrytých kopců nad původním terénem.
+  - *Koryto* (K): cesta po největší spádnici ve zvlněném terénu, stejné semínko dá stejný tvar. Přes práh do 3 úrovní se voda prořízne, v hlubší kotlině skončí.
+    Dno nikde nestoupá, u šikmého kroku se sníží i roh vedle, aby ho nepřehradilo sedlo, a břehy se sesunou na nejvýš 2 úrovně na čtverec.
+  - *Příkop* (U): obejde celou souvislou hradbu, hloubka se měří od její paty. Dno i stěny dostanou nepropustný `ubity_jil`. Před branou zůstane hráz, u vodní brány ne.
+  - *Terasy* (J): vodorovné stupně v obdélníku, každý schod drží hradba a terén se pod ní uřízne. Schod do 2 úrovní může mít uprostřed průchod.
+- **Rozložení ovládání**: nástroje jsou ve skupinách po třech v řádku (`TOOL_GROUPS` v `src/ui/tools.ts`), klávesa je v rohu tlačítka. V nastavení nástroje jsou nahoře
+  volby, pravidla se skládají pod Tipy a cena drží dole. Stavět zdarma je jedna volba v horní liště. Panely Počasí a Voda jdou sbalit a prohlížeč si to pamatuje.
+  Nová mapa, začátek znovu i načtená hra nabídnou na deset sekund návrat k předchozímu světu.
 - **Prohlížet** (`src/render/survey.ts`, klávesa I): klik na stavbu ukáže objem, slohy a zvláštnosti. Objem podlaží se počítá z půdorysu
   a výšky, prostor pod střechou se měří na skutečném modelu; hrana čtverce platí za 4 metry. Zvláštnosti hlásí samo kreslení (`MeshBuilder.mark`),
   takže popis vždy odpovídá tomu, co je vidět. Hradba se sčítá po stejném souvislém úseku, u mostů jsou jen rozměry.
@@ -280,6 +290,13 @@ Vrstva nad povrchem půdy, druhy jsou v `roads.json`. Navazování a rozpoznán�
 - **Ve městě** se cesta, která vede podél řady domů, rozšíří až k jejich zdem. Cesta, která do řady jen narazí, dojde nejvýš ke dveřím.
   V uzavřeném dvoře se dotáhne jen k zadním dvířkům.
 - **Dlažba** (bláto, kočičí hlavy, rovný kámen) má `half` null a vyplní celý čtverec. U domu dojde až ke zdi.
+- **Mozaika** (`src/sim/mosaic.ts`) je dlažba s generovaným geometrickým vzorem arabského typu. Rovinu pokryje síť mnohoúhelníků (6 druhů, velké hvězdy s 6 až 12 cípy)
+  a ze středu každé strany vyběhnou dovnitř dva paprsky pod stejným úhlem; kde se setkají, vznikne hvězda. Stejně velké kamínky mají stejnou barvu, takže vzor drží souměrnost.
+  - Vzor popisuje 7 čísel (síť, úhel, propletení, šířka pásků, barvy, semínko, rozteč), obrázek se z nich počítá vždy stejně. Na mapě smí ležet 24 různých vzorů,
+    ukládají se v poli `mosaics` jako vzor a seznam čtverců. Na kraji a mezi dvěma vzory je kamenný lem, u domu dlažba dojde ke zdi.
+  - Tentýž generátor zdobí **církevní stavby**: mešity mají obložený portál, slepé niky mezi okny, pásy pod cimbuřím, buben a spodek kupole a pásy na minaretu,
+    kostely tympanon nad dveřmi a pole kolem růžice v barvách kostelního mramoru. Vzory si stavba vybírá ze zásoby podle svého čísla.
+  - Kreslí se z vrstvené textury (`src/render/mosaicAtlas.ts`), obklady stěn jsou vlastní síť vedle zdiva (`MeshBuilder.tiled`).
 - **Náměstí** je dlažba, do které se vejde volný čtverec 3 × 3; na druhu nezáleží a může se míchat. Užší dlažba je **ulice**.
 - Pod stavbou dlažba zůstane uložená, ale nepočítá se a není vidět. Branou cesta projde. Mazání ji sundá, až když na čtverci nic jiného není.
 - Cesty zatím nemění rychlost chůze ani vsakování a nic nestojí.

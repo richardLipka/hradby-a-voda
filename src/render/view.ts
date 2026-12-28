@@ -1,6 +1,8 @@
+import { MosaicAtlas, tileMaterial } from './mosaicAtlas';
 import { isPassage, isWaterGate, waterGateTop } from '../sim/walls';
 import * as THREE from 'three';
 import { LEVEL_H, MAX_LEVEL, MIN_LEVEL, SEA_LEVEL, SUB } from '../sim/constants';
+import type { Shape } from '../sim/shaping';
 import type { World } from '../sim/world';
 import { hash } from './meshBuilder';
 import { Rain } from './rain';
@@ -8,7 +10,7 @@ import { hingeAtA, spanOf } from '../sim/bridges';
 import { viaductTop } from './viaductModel';
 import { deckOf } from '../sim/viaducts';
 import { Works } from './works';
-import { rockGeometry, structuresGeometry, workerGeometry } from './structureModels';
+import { rockGeometry, structuresMeshes, workerGeometry } from './structureModels';
 import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry, tileCells } from './roadModel';
 import { snowOnTop } from './snow';
 import { lamps, type Sky, skyAt } from '../sim/day';
@@ -106,6 +108,9 @@ export class View {
   private readonly sun = new THREE.DirectionalLight('#fff1d8', 2.6);
   private cloud = 0;
   private readonly structures: THREE.Mesh;
+  /** Vzory mozaik a jimi obložené stěny. */
+  private readonly atlas = new MosaicAtlas();
+  private readonly tiles = new THREE.Mesh(new THREE.BufferGeometry(), tileMaterial(this.atlas));
   readonly forest: Forest;
   private readonly rocks: THREE.InstancedMesh;
   private readonly arrows: THREE.InstancedMesh;
@@ -133,6 +138,7 @@ export class View {
       mat.onBeforeCompile = (s) => {
         s.uniforms.uWet = { value: this.wetness };
         s.uniforms.uSnow = this.snow;
+        if (road) s.uniforms.uMosaic = { value: this.atlas.texture };
         s.uniforms.uSize = { value: new THREE.Vector2(world.w, world.h) };
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 uSize;\nvarying vec2 vCell;\nvarying float vUp;' + (road ? `\n${ROAD_VERTEX.head}` : ''))
           .replace('#include <begin_vertex>', `#include <begin_vertex>\nvCell = position.xz / uSize;\nvUp = normal.y;\n${road ? ROAD_VERTEX.body : ''}`);
@@ -162,6 +168,7 @@ export class View {
     this.structures = new THREE.Mesh(new THREE.BufferGeometry(), this.solidMat);
     this.structures.castShadow = true;
     this.structures.receiveShadow = true;
+    this.tiles.receiveShadow = true;
 
     const dynamic = (a: Float32Array, n: number): THREE.BufferAttribute => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
     this.waterGeo.setAttribute('position', dynamic(this.surface.pos, 3));
@@ -189,7 +196,7 @@ export class View {
     sun.shadow.camera.far = 120;
     sun.shadow.normalBias = 0.04;
     this.group.add(sun, sun.target, this.ambient, this.sky.group);
-    this.group.add(this.terrain, this.roads, this.structures, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.farSea(), this.rain.lines);
+    this.group.add(this.terrain, this.roads, this.structures, this.tiles, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.farSea(), this.rain.lines);
   }
 
   /** Moře za okrajem mapy, stejný materiál jako voda uvnitř, aby nebyl vidět šev. */
@@ -247,11 +254,20 @@ export class View {
     if (terrain || seen.roads !== rev.roads || seen.structures !== rev.structures) {
       this.roads.geometry.dispose();
       this.roads.geometry = roadGeometry(this.world);
+      this.atlas.need(this.world.laidMosaics().map((m) => this.world.mosaics.indexOf(m.design)), this.world.mosaics);
       this.roads.visible = this.roads.geometry.getAttribute('position').count > 0;
     }
     if (terrain || seen.structures !== rev.structures || seen.roads !== rev.roads) {
       this.structures.geometry.dispose();
-      this.structures.geometry = structuresGeometry(this.world);
+      this.tiles.geometry.dispose();
+      const { solid, tiles } = structuresMeshes(this.world);
+      this.structures.geometry = solid;
+      this.tiles.geometry = tiles;
+      const layers = tiles.getAttribute('aMosaic').array;
+      this.tiles.visible = layers.length > 0;
+      const used = new Set<number>();
+      for (let i = 2; i < layers.length; i += 3) used.add(layers[i]!);
+      this.atlas.need(used, this.world.mosaics);
       this.surface.refreshTerrain();
       this.waterTick = -1;
     }
@@ -449,6 +465,9 @@ export class View {
     this.terrainMat.dispose();
     this.roads.geometry.dispose();
     this.roadMat.dispose();
+    this.tiles.geometry.dispose();
+    (this.tiles.material as THREE.Material).dispose();
+    this.atlas.texture.dispose();
     this.wetness.dispose();
     this.rain.dispose();
     this.sky.dispose();
@@ -533,10 +552,48 @@ export class Overlay {
   private readonly lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#fff3b0', depthTest: false, transparent: true, opacity: 0.9 }));
   private readonly points = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: '#ffcf4a', size: 9, sizeAttenuation: false, depthTest: false }));
 
+  private readonly wire = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#9fe8ff', depthTest: false, transparent: true, opacity: 0.75 }));
+  private shape: Shape | null = null;
+
+  /** Drátěný náhled budoucího terénu: mřížka tam, kde se změní, a obrys hradeb, které přibudou. */
+  preview(world: World, shape: Shape | null): void {
+    if (shape === this.shape) return;
+    this.shape = shape;
+    this.wire.visible = shape !== null;
+    if (!shape) return;
+    const W = world.w + 1;
+    const now = new Map(shape.verts.map((v, i) => [v, shape.levels[i]! * LEVEL_H]));
+    const y = (vx: number, vy: number): number => now.get(vy * W + vx) ?? world.vertexHeight(vx, vy);
+    const l: number[] = [];
+    const edges = new Set<number>();
+    for (const v of now.keys()) {
+      const [vx, vy] = [v % W, Math.floor(v / W)];
+      for (const e of [v * 2, v * 2 + 1, ...(vx > 0 ? [(v - 1) * 2] : []), ...(vy > 0 ? [(v - W) * 2 + 1] : [])]) edges.add(e);
+    }
+    for (const e of edges) {
+      const v = e >> 1;
+      const [ax, ay] = [v % W, Math.floor(v / W)];
+      const [bx, by] = e & 1 ? [ax, ay + 1] : [ax + 1, ay];
+      if (bx <= world.w && by <= world.h) l.push(ax, y(ax, ay) + 0.03, ay, bx, y(bx, by) + 0.03, by);
+    }
+    for (const t of shape.walls ?? []) {
+      const [tx, ty] = [t % world.w, Math.floor(t / world.w)];
+      const c = [[tx, ty], [tx + 1, ty], [tx + 1, ty + 1], [tx, ty + 1]] as const;
+      const top = Math.max(...c.map(([a, b]) => y(a, b))) + 0.7;
+      c.forEach((a, i) => { const b = c[(i + 1) % 4]!; l.push(a[0], top, a[1], b[0], top, b[1], a[0], y(a[0], a[1]), a[1], a[0], top, a[1]); });
+    }
+    this.wire.geometry.dispose();
+    this.wire.geometry = new THREE.BufferGeometry();
+    this.wire.geometry.setAttribute('position', new THREE.Float32BufferAttribute(l, 3));
+  }
+
   constructor() {
     this.lines.renderOrder = this.points.renderOrder = 5;
     this.lines.frustumCulled = this.points.frustumCulled = false;
-    this.group.add(this.lines, this.points);
+    this.wire.renderOrder = 5;
+    this.wire.frustumCulled = false;
+    this.wire.visible = false;
+    this.group.add(this.lines, this.points, this.wire);
   }
 
   /** deck: výška mostovky, na které má obrys ležet místo na zemi. */
@@ -557,6 +614,22 @@ export class Overlay {
       o.geometry.setAttribute('position', new THREE.Float32BufferAttribute(a, 3));
       o.visible = a.length > 0;
     }
+  }
+}
+
+/** Kde paprsek protne terén s danými úrovněmi. Při tažení kopce se tak míří na původní zem, ne na svah, který právě roste. */
+export function pickLevels(world: World, levels: ArrayLike<number>, ray: THREE.Ray): THREE.Vector3 | null {
+  if (ray.direction.y >= -0.01) return null;
+  const p = new THREE.Vector3();
+  for (let t = Math.max(0, (MAX_LEVEL * LEVEL_H - ray.origin.y) / ray.direction.y); ; t += 0.05) {
+    ray.at(t, p);
+    if (p.y < MIN_LEVEL * LEVEL_H) return null;
+    if (p.x < 0 || p.z < 0 || p.x >= world.w || p.z >= world.h) continue;
+    const [x, y] = [Math.floor(p.x), Math.floor(p.z)];
+    const [a, b] = [p.x - x, p.z - y];
+    const v = y * (world.w + 1) + x;
+    const u = v + world.w + 1;
+    if (p.y <= ((levels[v]! * (1 - a) + levels[v + 1]! * a) * (1 - b) + (levels[u]! * (1 - a) + levels[u + 1]! * a) * b) * LEVEL_H) return p;
   }
 }
 

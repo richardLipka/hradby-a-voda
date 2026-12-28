@@ -1,41 +1,60 @@
+import type { Mosaic } from '../sim/mosaic';
 import type { CutExtra, CutLook, DoorKind } from '../sim/houses';
+import type { Gully, Moat, Mound, Terraces } from '../sim/shaping';
 import type { EndLook } from '../sim/viaducts';
 import type { Land, StructureType, TreeRule } from '../sim/rules';
 
-export type ToolId = 'unit' | 'inspect' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
+export type ToolId = 'unit' | 'inspect' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'hill' | 'gully' | 'moat' | 'terrace' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
 
-export interface ToolInfo { id: ToolId; icon: string; name: string; key: string; hint: string; brush?: boolean }
+export interface ToolInfo { id: ToolId; icon: string; name: string; key: string; hint: string; /** Podrobnosti, které se skládají pod Tipy. */ more?: string; brush?: boolean }
 
-export const TOOLS: (ToolInfo | null)[] = [
+export const TOOLS: ToolInfo[] = [
   { id: 'unit', icon: '🧑‍🌾', name: 'Dělník', key: '1', hint: 'Klikni na zem nebo na ochoz a dělník tam dojde, klikni na strom nebo skálu a začne těžit. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.' },
   { id: 'inspect', icon: '🔍', name: 'Prohlížet', key: 'I', hint: 'Klikni na dům, věž, hradbu, bránu nebo most a ukáže se jeho objem, slohy a zvláštnosti.' },
-  null,
   { id: 'house', icon: '🏠', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením vznikne řada; sousední čtverce se spojí samy.' },
   { id: 'door', icon: '🗝️', name: 'Dveře', key: 'O', hint: 'Klikni na zeď domu a dostane tam dveře, i v patře. Dalším kliknutím stejné dveře zmizí. Dům, který má dveře od tebe, si sám žádné další nepřidá.' },
-  { id: 'loggia', icon: '🪟', name: 'Lodžie', key: 'N', hint: 'Klikni na blok domu, nad kterým je patro. Zeď zmizí, vznikne balkon dovnitř a patro nad ním ponesou podpěry. Dalším kliknutím se zase zazdí, nebo dostane jiný tvar, když jsi ho mezitím změnil.' },
-  { id: 'tower', icon: '🗼', name: 'Věž', key: '3', hint: 'Věž postavená na hradbě ji pohltí. K ochozu dostane dveře, na zemi má vchod z volné strany. Pravým tlačítkem na hotové věži změníš materiál, tvar, střechu i vchod.' },
-  { id: 'wall', icon: '🧱', name: 'Hradba', key: '4', hint: 'Táhni myší a postavíš celou řadu, i šikmo; Shift drží rovný směr. Postavená po svahu na hraně kopce drží terén kolmo. Přes starou hradbu postavíš jinou.' },
-  { id: 'gate', icon: '🚪', name: 'Brána', key: 'G', hint: 'Klikni do hradby a vznikne brána, která převezme její tvar. Vodní brána je nahoře otevřená a i zavřenou trochu prosakuje; s lávkou na vratech se po zavřené dá přejít. Kliknutím na hotovou bránu ji otevřeš nebo zavřeš, pravým tlačítkem změníš materiál.' },
-  { id: 'bridge', icon: '🌉', name: 'Most', key: 'B', hint: 'Přes údolí nebo řeku táhni z jednoho břehu na druhý. Padací most je na jeden dílek: na zemi přes příkop, nahoře z ochozu k věži, bráně nebo vyšší hradbě. Kliknutím na hotový ho zvedneš nebo spustíš, pravým tlačítkem na most přes údolí do něj vložíš padací díl nebo postavíš mostní věž.' },
+  { id: 'loggia', icon: '🪟', name: 'Lodžie', key: 'N', hint: 'Klikni na blok domu, nad kterým je patro. Zeď zmizí a vznikne balkon dovnitř.', more: 'Patro nad lodžií ponesou podpěry. Dalším kliknutím se zase zazdí, nebo dostane jiný tvar, když jsi ho mezitím změnil.' },
+  { id: 'tower', icon: '🗼', name: 'Věž', key: '3', hint: 'Věž postavená na hradbě ji pohltí. Pravým tlačítkem na hotové věži změníš materiál, tvar, střechu i vchod.', more: 'K ochozu dostane dveře, na zemi má vchod z volné strany.' },
+  { id: 'wall', icon: '🧱', name: 'Hradba', key: '4', hint: 'Táhni myší a postavíš celou řadu, i šikmo; Shift drží rovný směr.', more: 'Postavená po svahu na hraně kopce drží terén kolmo. Přes starou hradbu postavíš jinou.' },
+  { id: 'gate', icon: '🚪', name: 'Brána', key: 'G', hint: 'Klikni do hradby a vznikne brána, která převezme její tvar. Kliknutím na hotovou bránu ji otevřeš nebo zavřeš, pravým tlačítkem změníš materiál.', more: 'Vodní brána je nahoře otevřená a i zavřenou trochu prosakuje; s lávkou na vratech se po zavřené dá přejít.' },
+  { id: 'bridge', icon: '🌉', name: 'Most', key: 'B', hint: 'Přes údolí nebo řeku táhni z jednoho břehu na druhý. Padací most je na jeden dílek.', more: 'Padací most patří na zemi přes příkop, nahoře z ochozu k věži, bráně nebo vyšší hradbě. Kliknutím na hotový ho zvedneš nebo spustíš, pravým tlačítkem na most přes údolí do něj vložíš padací díl nebo postavíš mostní věž.' },
   { id: 'culvert', icon: '🕳️', name: 'Propustek', key: 'C', hint: 'Klikni na hradbu a u její paty vznikne otvor s mříží: voda proteče, jednotky ne. Dalším kliknutím zmizí.' },
   { id: 'tree', icon: '🌲', name: 'Rostliny', key: '5', hint: 'Zaškrtni jeden nebo víc druhů, na každé místo se jeden vylosuje. Táhni a sázej štětcem.', brush: true },
   { id: 'rock', icon: '🪨', name: 'Skála', key: '6', hint: 'Zdroj kamene pro dělníka.' },
-  null,
   { id: 'raise', icon: '⛰️', name: 'Zvýšit', key: '7', hint: 'Zvedne body mřížky, nejvýš na úroveň 15. Táhni a zvedneš víc míst.', brush: true },
   { id: 'lower', icon: '⛏️', name: 'Snížit', key: '8', hint: 'Sníží body mřížky, nejníž na úroveň −10. Pod úrovní 0 je už hladina moře, u pobřeží tam nateče.', brush: true },
   { id: 'level', icon: '📐', name: 'Srovnat', key: '9', hint: 'Táhni přes oblast a celá se srovná na zvolenou úroveň.' },
+  { id: 'hill', icon: '🌋', name: 'Kopec', key: 'H', hint: 'Klikni a vyroste kopec nebo údolí. Tažením vznikne hřeben nebo dlouhé údolí.', more: 'Klávesami [ a ] měníš poloměr. Tah nikde nepřidá víc než nastavenou výšku; další tah po stejném místě se přičte.' },
+  { id: 'gully', icon: '🏞️', name: 'Koryto', key: 'K', hint: 'Klikni na svah a voda si odtud vymele koryto po největší spádnici. Náhled ukazuje, kudy povede.', more: 'Koryto končí v moři nebo v jiné vodě a stavbám se vyhne. Mělkou prohlubeň protrhne, v hluboké kotlině skončí jezerem. Dno nikde nestoupá a příkré břehy se sesunou.' },
+  { id: 'moat', icon: '🏯', name: 'Příkop', key: 'U', hint: 'Klikni na hradbu a kolem celé se vykope příkop s nepropustným dnem.', more: 'Uzavřenou hradbu obejde zvenku. U otevřené se kope na té straně, kam klikneš. Domům a jiným stavbám se vyhne. Vodu dodá Pramen nebo déšť.' },
+  { id: 'terrace', icon: '🪜', name: 'Terasy', key: 'J', hint: 'Táhni přes svah a vzniknou vodorovné stupně, které po stranách drží hradba. S jedním stupněm je to lavice v dané výšce.', more: 'Stupně začínají tam, kde začneš táhnout, a obdélník se počítá i s hradbou. Její materiál, tloušťka a výška jsou stejné jako u nástroje Hradba.' },
   { id: 'soil', icon: '🟫', name: 'Povrch', key: 'P', hint: 'Natři zem jiným povrchem. Určuje, kolik vody se vsákne.', brush: true },
-  { id: 'road', icon: '🛤️', name: 'Cesty', key: 'L', hint: 'Cestu táhni myší, vede středem čtverců i šikmo a navazuje jako hradba; Shift drží rovný směr. Dlažbou náměstí se maluje štětcem. Dlažba aspoň 3 × 3 je náměstí, užší je ulice.', brush: true },
+  { id: 'road', icon: '🛤️', name: 'Cesty', key: 'L', hint: 'Cestu táhni myší, vede středem čtverců i šikmo a navazuje jako hradba; Shift drží rovný směr.', more: 'Dlažbou náměstí se maluje štětcem. Dlažba aspoň 3 × 3 je náměstí, užší je ulice. U mozaiky si vzor vygeneruješ a doladíš; na jedné mapě jich může ležet 24.', brush: true },
   { id: 'clutter', icon: '⛲', name: 'Vybavení', key: 'F', hint: 'Kašny, lavičky, prádlo, ploty, pole a další drobnosti. Vyber věc z katalogu a polož ji, nebo přetáhni přes oblast a nech ji vybavit náhodně.' },
   { id: 'source', icon: '💧', name: 'Pramen', key: '0', hint: 'Pramen stále přidává vodu, i když hladina stoupá.' },
   { id: 'measure', icon: '📏', name: 'Měřit', key: 'M', hint: 'Ukáže hloubku vody pod myší. Kliknutím tam necháš vodočet, dalším kliknutím ho sebereš.' },
-  null,
   { id: 'erase', icon: '🧹', name: 'Smazat', key: 'X', hint: 'Smaže stavbu, stromy, vybavení, skálu i pramen. Klik na horní patro nebo střechu ho z domu strhne, klik na zeď níž vyřízne jen ten blok.', brush: true },
 ];
 
-export const toolInfo = (id: ToolId): ToolInfo => TOOLS.find((t) => t?.id === id)!;
+/** Rozložení nástrojů v panelu, po třech v řádku. */
+export const TOOL_GROUPS: { name: string; tools: ToolId[] }[] = [
+  { name: 'Základní', tools: ['unit', 'inspect', 'erase'] },
+  { name: 'Domy', tools: ['house', 'door', 'loggia', 'clutter'] },
+  { name: 'Opevnění', tools: ['wall', 'tower', 'gate'] },
+  { name: 'Cesty a voda', tools: ['road', 'bridge', 'culvert', 'source', 'measure', 'moat'] },
+  { name: 'Terén', tools: ['raise', 'lower', 'level', 'hill', 'gully', 'terrace'] },
+  { name: 'Krajina', tools: ['soil', 'tree', 'rock'] },
+];
+
+export const toolInfo = (id: ToolId): ToolInfo => TOOLS.find((t) => t.id === id)!;
 
 export interface ToolSettings {
+  /** Nástroj Kopec; výška je vždycky kladná, dolů ji obrátí valley. */
+  hill: Mound & { valley: boolean };
+  gully: Gully;
+  moat: Moat;
+  /** Terasy bez obdélníku, ten určí tažení. */
+  terrace: Omit<Terraces, 'x0' | 'y0' | 'x1' | 'y1'>;
   tool: ToolId;
   brush: number;
   /** null = podle bodu, kde začalo tažení */
@@ -92,6 +111,8 @@ export interface ToolSettings {
   soil: string;
   /** Cesta nebo dlažba z roads.json; null = odstranit. */
   road: string | null;
+  /** Vzor mozaikové dlažby. */
+  mosaic: Mosaic;
   free: boolean;
   /** Materiál hradby. */
   wallKind: string;

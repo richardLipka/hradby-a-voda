@@ -1,3 +1,4 @@
+import { DEFAULT_MOSAIC, MAX_MOSAICS, type Mosaic, mosaicOf, sameMosaic } from './mosaic';
 import {
   DIRS, DX, LEVEL_H, MAX_LEVEL, MAX_TREES, MIN_LEVEL, MAX_WALK_STEP, OUTER_LEVEL, SEA_LEVEL, SUB, TICKS_PER_SECOND, WATER_SUBSTEPS,
 } from './constants';
@@ -125,17 +126,22 @@ export type Command =
   | { type: 'rock'; tile: number; amount: number }
   | { type: 'raise'; verts: number[]; delta: number }
   | { type: 'level'; x0: number; y0: number; x1: number; y1: number; level: number }
+  /** Najednou nastaví úrovně mnoha bodů; tvary počítá shaping.ts. */
+  | { type: 'sculpt'; verts: number[]; levels: number[] }
   | { type: 'soil'; tiles: number[]; soil: string }
-  /** Položí cestu nebo dlažbu ze souboru roads.json; null ji odstraní. */
-  | { type: 'road'; tiles: number[]; road: string | null }
+  /** Položí cestu nebo dlažbu ze souboru roads.json; null ji odstraní. Mozaika si nese svůj vzor. */
+  | { type: 'road'; tiles: number[]; road: string | null; mosaic?: Mosaic }
   /** Nová sada povrchů z editoru. */
   | { type: 'soilRules'; soils: Record<string, SoilRule> }
   | { type: 'climate'; change: Partial<Climate> }
   | { type: 'source'; tile: number; rate: number }
+  /** Odstraní pramen a nechá na místě všechno ostatní. */
+  | { type: 'dry'; tile: number }
   | { type: 'erase'; tiles: number[]; /** Dům zbourat celý, jinak se strhne jen horní podlaží. */ whole?: boolean }
   | { type: 'move'; unit: number; x: number; y: number; up?: boolean }
   | { type: 'gather'; unit: number; tile: number };
 
+export interface LaidMosaic { design: Mosaic; tiles: number[] }
 export interface GameEvent { tile: number; text: string }
 
 export interface MapFile {
@@ -155,6 +161,8 @@ export interface MapFile {
   soils?: string[];
   /** Cesty a dlažba: řádky písmen podle roads.json, tečka = nic. */
   roads?: string[];
+  /** Vzory mozaikové dlažby a čtverce, na kterých leží; mozaika bez záznamu má výchozí vzor. */
+  mosaics?: LaidMosaic[];
   /** Pole: řádky písmen podle clutter.json, tečka = nic. */
   fields?: string[];
   /** Drobnosti podle druhu: trojice x, y, místo na čtverci. */
@@ -195,6 +203,7 @@ export interface SaveFile {
   levels: number[];
   soils?: string[];
   roads?: string[];
+  mosaics?: LaidMosaic[];
   fields?: string[];
   clutter?: ClutterKinds;
   fences?: ClutterKinds;
@@ -231,6 +240,10 @@ export class World {
   /** Cesta nebo dlažba čtverců: pořadí v rules.roads zvětšené o jedna, 0 = nic. */
   readonly roads: Uint8Array;
   readonly roadIds: string[];
+  /** Vzory mozaik na mapě; první je výchozí. */
+  readonly mosaics: Mosaic[] = [DEFAULT_MOSAIC];
+  /** Který vzor na čtverci leží; platí jen tam, kde je mozaiková dlažba. */
+  readonly inlay: Uint8Array;
   rules: Rules;
   climate: Climate;
   readonly structures: (Structure | null)[];
@@ -266,7 +279,8 @@ export class World {
     this.readSoils(map.soils);
     this.roadIds = Object.keys(this.rules.roads);
     this.roads = new Uint8Array(tiles);
-    this.readRoads(map.roads);
+    this.inlay = new Uint8Array(tiles);
+    this.readRoads(map.roads, map.mosaics);
     this.cropIds = Object.keys(this.rules.clutter.crops);
     this.fields = new Uint8Array(tiles);
     this.readClutter(map);
@@ -344,9 +358,39 @@ export class World {
     }
   }
 
-  private readRoads(rows: string[] | undefined): void {
+  private readRoads(rows: string[] | undefined, mosaics: LaidMosaic[] | undefined): void {
     const codes = this.roadIds.map((id) => this.rules.roads[id]!.code);
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.roads[this.tile(x, y)] = this.isLand(x, y) ? codes.indexOf(rows?.[y]?.[x] ?? '') + 1 : 0;
+    this.mosaics.length = 1;
+    this.inlay.fill(0);
+    for (const m of mosaics ?? []) {
+      const k = this.mosaicSlot(m.design);
+      if (k > 0) for (const t of m.tiles) if (this.hasMosaic(t)) this.inlay[t] = k;
+    }
+  }
+
+  private hasMosaic(t: number): boolean { const k = this.roads[t]; return !!k && this.rules.roads[this.roadIds[k - 1]!]!.look === 'mosaic'; }
+
+  /** Místo pro vzor: stejný už na mapě je, jinak nové nebo uvolněné po vzoru, který nikde neleží. −1 = plno. */
+  private mosaicSlot(design: Partial<Mosaic>): number {
+    const m = mosaicOf(design);
+    const same = this.mosaics.findIndex((o) => sameMosaic(o, m));
+    if (same >= 0) return same;
+    let k = this.mosaics.length;
+    if (k >= MAX_MOSAICS) {
+      const used = new Set(this.inlay.filter((_, t) => this.hasMosaic(t)));
+      k = this.mosaics.findIndex((_, i) => i > 0 && !used.has(i));
+      if (k < 0) return -1;
+    }
+    this.mosaics[k] = m;
+    return k;
+  }
+
+  /** Vzory, které na mapě opravdu leží, se svými čtverci. */
+  laidMosaics(): LaidMosaic[] {
+    const tiles = new Map<number, number[]>();
+    this.inlay.forEach((k, t) => { if (this.hasMosaic(t)) tiles.set(k, [...(tiles.get(k) ?? []), t]); });
+    return [...tiles].sort(([a], [b]) => a - b).map(([k, list]) => ({ design: this.mosaics[k]!, tiles: list }));
   }
 
   private writeRoads(): string[] {
@@ -858,17 +902,43 @@ export class World {
     for (const [x, y] of tiles) this.dropLoose(x - 2, y - 2, x + 2, y + 2);
   }
 
-  private setLevel(vx: number, vy: number, level: number): void {
-    if (this.isOuterVertex(vx, vy)) return;
+  /** Přepíše úroveň bodu bez přepočtu okolí; false, když se nic nezměnilo. */
+  private moveVertex(vx: number, vy: number, level: number): boolean {
+    if (this.isOuterVertex(vx, vy)) return false;
     const i = vy * (this.w + 1) + vx;
     const v = clampLevel(level);
-    if (this.levels[i] === v) return;
+    if (this.levels[i] === v) return false;
     if (this.spanBlocks(vx, vy, v)) {
       const text = 'Tady terén drží most.';
       if (this.events[this.events.length - 1]?.text !== text) this.events.push({ tile: this.tile(Math.min(vx, this.w - 1), Math.min(vy, this.h - 1)), text });
-      return;
+      return false;
     }
     this.levels[i] = v;
+    return true;
+  }
+
+  /** Velká úprava terénu: okolí se přepočítá jednou pro všechny body. */
+  private setLevels(verts: number[], levels: number[]): void {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    const houses = new Map<number, [number, number][]>();
+    verts.forEach((v, k) => {
+      const [x, y] = [v % (this.w + 1), Math.floor(v / (this.w + 1))];
+      if (!this.moveVertex(x, y, levels[k] ?? this.levels[v]!)) return;
+      [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+      for (const [i, j] of [[x - 1, y - 1], [x, y - 1], [x - 1, y], [x, y]] as const) {
+        const unit = this.isLand(i, j) ? unitTiles(this, i, j) : [];
+        if (unit.length > 0) houses.set(this.tile(...unit[0]!), unit);
+      }
+    });
+    if (x1 < x0) return;
+    this.refreshBed(x0 - 2, y0 - 2, x1 + 1, y1 + 1);
+    for (const unit of houses.values()) this.refreshHouses(unit);
+    this.rev.terrain++;
+    this.dropLoose(x0 - 3, y0 - 3, x1 + 2, y1 + 2);
+  }
+
+  private setLevel(vx: number, vy: number, level: number): void {
+    if (!this.moveVertex(vx, vy, level)) return;
     this.refreshBed(vx - 2, vy - 2, vx + 1, vy + 1);
     // Podlaha domu se řídí nejvyšším rohem pod celým domem, i když leží dál.
     for (const [x, y] of [[vx - 1, vy - 1], [vx, vy - 1], [vx - 1, vy], [vx, vy]] as const) if (this.isLand(x, y)) this.refreshHouses(unitTiles(this, x, y));
@@ -1598,6 +1668,7 @@ export class World {
           for (let x = Math.min(c.x0, c.x1); x <= Math.max(c.x0, c.x1); x++) this.setLevel(x, y, c.level);
         }
         break;
+      case 'sculpt': this.setLevels(c.verts, c.levels); break;
       case 'soil': {
         const k = this.soilIds.indexOf(c.soil);
         if (k < 0) break;
@@ -1614,9 +1685,12 @@ export class World {
       case 'road': {
         const k = c.road === null ? 0 : this.roadIds.indexOf(c.road) + 1;
         if (k === 0 && c.road !== null) break;
+        const laid = k > 0 && this.rules.roads[c.road!]!.look === 'mosaic' ? this.mosaicSlot(c.mosaic ?? DEFAULT_MOSAIC) : 0;
+        if (laid < 0) { this.events.push({ tile: c.tiles[0] ?? 0, text: `Na mapě už je ${MAX_MOSAICS} různých mozaik, další vzor se nevejde.` }); break; }
         for (const t of c.tiles) {
-          if (!this.isLand(t % this.w, Math.floor(t / this.w)) || this.roads[t] === k) continue;
+          if (!this.isLand(t % this.w, Math.floor(t / this.w)) || (this.roads[t] === k && this.inlay[t] === laid)) continue;
           this.roads[t] = k;
+          this.inlay[t] = laid;
           this.rev.roads++;
         }
         break;
@@ -1645,6 +1719,10 @@ export class World {
         this.rev.sources++;
         break;
       }
+      case 'dry':
+        this.sources = this.sources.filter((s) => this.tile(s.x, s.y) !== c.tile);
+        this.rev.sources++;
+        break;
       case 'erase':
         for (const t of c.tiles) this.erase(t, c.whole);
         for (const t of c.tiles) this.followWalls(t % this.w, Math.floor(t / this.w));
@@ -1953,7 +2031,7 @@ export class World {
     this.water.wakeAll();
     return structuredClone({
       format: 'hradby-hra' as const, version: 1 as const, map: this.map, tick: this.tick, rng: this.rng.state, stock: this.stock,
-      levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
+      levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
       sources: this.sources, units: this.units, nextUnit: this.nextUnit,
       water: {
         depth: pack(this.water.depth), px: pack(this.water.px), py: pack(this.water.py),
@@ -1971,7 +2049,7 @@ export class World {
     w.stock = { ...w.stock, ...f.stock };
     w.levels.set(f.levels);
     if (f.soils) w.readSoils(f.soils);
-    if (f.roads) w.readRoads(f.roads);
+    if (f.roads) w.readRoads(f.roads, f.mosaics);
     if (f.fields) w.readClutter(f);
     if (f.climate) w.climate = climateOf(f.climate);
     for (const [i, v] of f.tracks ?? []) { w.tracks[i] = v; w.trodden = true; }
@@ -2017,7 +2095,7 @@ export class World {
     return structuredClone({
       ...(water.some((v) => v > 1e-4) ? { waterDepth: pack(water) } : {}),
       format: 'hradby-mapa' as const, id, name, description, width: this.w, height: this.h, seed: this.map.seed, levels,
-      soils: this.writeSoils(), roads: this.writeRoads(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate,
+      soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate,
       sources: this.sources,
       structures: this.structures.flatMap((s, t) => (s ? [{ ...s, wet: 0, ...at(t) }] : [])),
       bridges: this.viaducts,
@@ -2079,6 +2157,7 @@ export function validateMap(m: MapFile): string[] {
   if (m.roads && (!Array.isArray(m.roads) || m.roads.length !== m.height || m.roads.some((r) => typeof r !== 'string' || r.length !== m.width))) {
     e.push(`Pole „roads“ musí mít ${m.height} řádků po ${m.width} písmenech.`);
   }
+  for (const o of m.mosaics ?? []) if (!o?.design || !Array.isArray(o.tiles) || o.tiles.some((t) => !Number.isInteger(t) || t < 0 || t >= m.width * m.height)) e.push('Pole „mosaics“ potřebuje u každého vzoru „design“ a seznam čtverců „tiles“.');
   if (m.fields && (!Array.isArray(m.fields) || m.fields.length !== m.height || m.fields.some((r) => typeof r !== 'string' || r.length !== m.width))) {
     e.push(`Pole „fields“ musí mít ${m.height} řádků po ${m.width} písmenech.`);
   }

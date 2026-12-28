@@ -6,5 +6,6 @@
   "kamenna": { "name": "Kamenná cesta", "code": "k", "look": "stones", "half": 0.26, "color": "#a19b8f" },
   "blato": { "name": "Náměstí: bláto", "code": "B", "look": "mud", "half": null, "color": "#7b6243" },
   "kocici": { "name": "Náměstí: kočičí hlavy", "code": "H", "look": "cobbles", "half": null, "color": "#8d897f" },
-  "rovny": { "name": "Náměstí: rovný kámen", "code": "R", "look": "slabs", "half": null, "color": "#b3ac9c" }
+  "rovny": { "name": "Náměstí: rovný kámen", "code": "R", "look": "slabs", "half": null, "color": "#b3ac9c" },
+  "mozaika": { "name": "Náměstí: mozaika", "code": "Z", "look": "mosaic", "half": null, "color": "#cdb994" }
 }

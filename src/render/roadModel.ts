@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LEVEL_H, SUB } from '../sim/constants';
 import { frontage, isPaved, roadAt, roadFills, roadLinks } from '../sim/roads';
+import { mosaicPeriod } from '../sim/mosaic';
 import { SIDES } from '../sim/houses';
 import { isTower } from '../sim/walls';
 import { ROAD_LOOKS, type RoadRule } from '../sim/rules';
@@ -35,14 +36,14 @@ export function tileCells(world: World, x: number, y: number, emit: (a: V3, b: V
 }
 
 /** Dlažba dojde až ke zdi domu: okraj čtverce s domem převezme dlažbu z té strany, na které leží. */
-function pavedBeside(world: World, x: number, y: number, fx: number, fy: number): RoadRule | null {
+function pavedBeside(world: World, x: number, y: number, fx: number, fy: number): { r: RoadRule; t: number; arms: number } | null {
   const sides: [number, number][] = [[Math.sign(fx), 0], [0, Math.sign(fy)]];
   if (Math.abs(fy) > Math.abs(fx) + 1e-6) sides.reverse();
   const corner = Math.abs(Math.abs(fx) - Math.abs(fy)) < 1e-6;
   for (const [dx, dy] of corner ? [...sides, [Math.sign(fx), Math.sign(fy)] as const] : sides.slice(0, 1)) {
     if (dx === 0 && dy === 0) continue;
     const r = roadAt(world, x + dx, y + dy);
-    if (isPaved(r)) return r;
+    if (r && isPaved(r)) return { r, t: world.tile(x + dx, y + dy), arms: r.look !== 'mosaic' || (dx !== 0 && dy !== 0) ? 0 : hem(world, x + dx, y + dy) & (dx === 0 ? 0b0101 : 0b1010) };
   }
   return null;
 }
@@ -50,20 +51,38 @@ function pavedBeside(world: World, x: number, y: number, fx: number, fy: number)
 /** Rohy čtverce, přes které šikmá cesta přesahuje z vedlejších čtverců: soused, směr jeho ramene a pořadí rohu (JV, JZ, SZ, SV). */
 const CORNERS = [[1, 0, 3], [-1, 0, 1], [0, -1, 3], [0, -1, 1]] as const;
 
+/** Strany mozaiky, kde končí nebo na ni navazuje jiný vzor: tam dostane kamenný lem. U zdi domu ne, pod ni dlažba pokračuje. */
+function hem(world: World, x: number, y: number): number {
+  let sides = 0;
+  const own = world.inlay[world.tile(x, y)];
+  SIDES.forEach(([dx, dy], d) => {
+    const [i, j] = [x + dx, y + dy];
+    if (world.isLand(i, j) && !world.viaductAt(i, j) && world.structureAt(i, j)?.type === 'house') return;
+    if (roadAt(world, i, j)?.look !== 'mosaic' || world.inlay[world.tile(i, j)] !== own) sides |= 1 << d;
+  });
+  return sides;
+}
+
 export function roadGeometry(world: World): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
   const way: number[] = [];
   const tile: number[] = [];
+  const inlay: number[] = [];
+  const periods = world.mosaics.map(mosaicPeriod);
   const c = new THREE.Color();
-  const add = (r: RoadRule, x: number, y: number, arms: number, corners: number, [a, b, d, e]: V3[]): void => {
+  const add = (r: RoadRule, x: number, y: number, arms: number, corners: number, [a, b, d, e]: V3[], from = world.tile(x, y)): void => {
     const k = world.corners(x, y);
     c.set(r.color).multiplyScalar(1 - 0.03 * Math.round((Math.max(...k) - Math.min(...k)) / LEVEL_H));
+    const laid = r.look === 'mosaic' ? world.inlay[from]! : 0;
+    const [pw, ph] = periods[laid]!;
     for (const p of [a!, e!, d!, a!, d!, b!]) {
       pos.push(p[0], p[1] + LIFT, p[2]);
       col.push(c.r, c.g, c.b);
       way.push(ROAD_LOOKS.indexOf(r.look), arms, corners, r.half ?? -1);
       tile.push(x, y);
+      // Hvězda leží uprostřed čtverce.
+      inlay.push((p[0] - 0.5) / pw, (p[2] - 0.5) / ph, laid);
     }
   };
   const front = frontage(world);
@@ -77,7 +96,7 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
         tileCells(world, x, y, (a, b, d, e) => {
           const [fx, fy] = [(a[0] + d[0]) / 2 - x - 0.5, (a[2] + d[2]) / 2 - y - 0.5];
           const paved = s!.type === 'house' ? pavedBeside(world, x, y, fx, fy) : null;
-          if (paved) { add(paved, x, y, 0, 0, [a, b, d, e]); return; }
+          if (paved) { add(paved.r, x, y, paved.arms, 0, [a, b, d, e], paved.t); return; }
           const side = Math.abs(fx) > Math.abs(fy) ? (fx > 0 ? 0 : 2) : fy > 0 ? 1 : 3;
           const r = meets[side];
           if (r && r.half !== null) add(r, x, y, front.rows.has(t * 4 + side) ? 0 : 1 << (side * 2), front.rows.has(t * 4 + side) ? 16 << side : 0, [a, b, d, e]);
@@ -105,6 +124,7 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
       });
       if (!r) continue;
       const rule = r;
+      if (rule.look === 'mosaic') arms = hem(world, x, y);
       tileCells(world, x, y, (a, b, d, e) => add(rule, x, y, arms, corners, [a, b, d, e]));
     }
   }
@@ -113,14 +133,17 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aWay', new THREE.Float32BufferAttribute(way, 4));
   g.setAttribute('aTile', new THREE.Float32BufferAttribute(tile, 2));
+  g.setAttribute('aMosaic', new THREE.Float32BufferAttribute(inlay, 3));
   g.computeVertexNormals();
   return g;
 }
 
-export const ROAD_VERTEX = { head: 'attribute vec4 aWay;\nattribute vec2 aTile;\nflat varying vec4 vWay;\nflat varying vec2 vTile;\nvarying vec2 vGround;', body: 'vWay = aWay;\nvTile = aTile;\nvGround = position.xz;' };
+export const ROAD_VERTEX = { head: 'attribute vec4 aWay;\nattribute vec2 aTile;\nattribute vec3 aMosaic;\nvarying vec3 vMosaic;\nflat varying vec4 vWay;\nflat varying vec2 vTile;\nvarying vec2 vGround;', body: 'vWay = aWay;\nvTile = aTile;\nvMosaic = aMosaic;\nvGround = position.xz;' };
 
 export const ROAD_FRAGMENT = {
   head: /* glsl */ `
+    uniform mediump sampler2DArray uMosaic;
+    varying vec3 vMosaic;
     flat varying vec4 vWay;
     flat varying vec2 vTile;
     varying vec2 vGround;
@@ -221,6 +244,17 @@ export const ROAD_FRAGMENT = {
       float stone = smoothstep(0.05, 0.22 + px * 6.0, next - near);
       base *= mix(1.0, mix(0.48, 0.84 + 0.34 * roadHash(id + 9.0), stone) * (1.08 - 0.2 * near), 1.0 - smoothstep(0.02, 0.06, px));
       base *= 0.95 + 0.1 * broad;
+    } else if (look == 8) {
+      vec3 inlay = texture(uMosaic, vec3(vMosaic.xy, floor(vMosaic.z + 0.5))).rgb * (0.94 + 0.1 * grain);
+      // Lem na okraji: pruh kamene a tenká tmavá linka.
+      float ex = min((arms & 1) != 0 ? 0.5 - q.x : 1.0, (arms & 4) != 0 ? q.x + 0.5 : 1.0);
+      float ey = min((arms & 2) != 0 ? 0.5 - q.y : 1.0, (arms & 8) != 0 ? q.y + 0.5 : 1.0);
+      float edge = min(ex, ey);
+      float run = fract((ex < ey ? vGround.y : vGround.x) * 4.0);
+      float gap = smoothstep(0.004, 0.008 + px, min(run, 1.0 - run) * 0.25);
+      base *= (0.93 + 0.12 * grain) * mix(0.7, 1.0, gap);
+      base = mix(base, base * 0.35, smoothstep(0.075 - px, 0.075, edge));
+      base = mix(base, inlay, smoothstep(0.088, 0.088 + px, edge));
     } else {
       float row = floor(vGround.y * 4.0);
       vec2 cell = vec2(vGround.x * 3.0 + 0.5 * mod(row, 2.0) + 0.3 * roadHash(vec2(row, 2.0)), vGround.y * 4.0);

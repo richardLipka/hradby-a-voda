@@ -751,8 +751,15 @@ const wave = (x, y, k = 1) => (Math.sin(x * 0.31 * k + 1.3) + Math.sin(y * 0.27 
     if (x > 30 && r() < 0.6) continue;
     forest.push({ x, y, count: 1 + Math.floor(r() * 2), species: x > 30 ? ['datlovnik', 'washingtonie', 'opuncie'] : LIST });
   }
-  maps.push(map('kostely', 'Kostely, hrady u hradeb a paláce', 'Vlevo gotická katedrála o pěti lodích, klášter s rajským dvorem, hrady s východy na ochoz a vzorník omítek. Vpravo mešity, pouštní hrad u hradby, paláce s větrnými věžemi a pouštní vesnice.', {
-    size, seed: 201, level: () => 2, range: [0, 6],
+  // Mozaiková dlažba: náměstí před mešitou, její dvůr a dvůr paláce
+  const roads = Array.from({ length: size }, () => Array(size).fill('.'));
+  const mosaics = [
+    [[34, 11, 43, 15], { net: 'dvanact_ctverce', angle: 60, depth: 2, strap: 0.35, tint: 'isfahan', seed: 3, size: 2 }],
+    [[48, 8, 52, 12], { net: 'osm', angle: 65, depth: 2, strap: 0.4, tint: 'fez', seed: 1, size: 1 }],
+    [[35, 26, 39, 30], { net: 'deset', angle: 62, depth: 2, strap: 0.35, tint: 'alhambra', seed: 5, size: 1.5 }],
+  ].map(([area, design]) => { const tiles = []; rect(...area, (x, y) => { roads[y][x] = 'Z'; tiles.push(y * size + x); }); return { design, tiles }; });
+  maps.push(map('kostely', 'Kostely, hrady u hradeb a paláce', 'Vlevo gotická katedrála o pěti lodích, klášter s rajským dvorem, hrady s východy na ochoz a vzorník omítek. Vpravo mešity obložené mozaikami, pouštní hrad u hradby, paláce s větrnými věžemi, mozaiková dlažba a pouštní vesnice.', {
+    size, seed: 201, roads: roads.map((r) => r.join('')), mosaics, level: () => 2, range: [0, 6],
     soil: (x) => (x > 30 ? 'p' : 't'),
     climate: { temperature: 24, soaking: true, evaporation: true },
     forest, structures, units: [...worker(15, 24), ...worker(31, 24)],

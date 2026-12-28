@@ -266,7 +266,7 @@ export interface WeatherRule {
   /** trample = kolik sněhu udusá jeden průchod (1 = až na zem), refill = jak rychle stopy zasype sněžení. */
   snow: { trample: number; refill: number };
 }
-export const ROAD_LOOKS = ['path', 'cart', 'planks', 'bricks', 'stones', 'mud', 'cobbles', 'slabs'] as const;
+export const ROAD_LOOKS = ['path', 'cart', 'planks', 'bricks', 'stones', 'mud', 'cobbles', 'slabs', 'mosaic'] as const;
 export interface RoadRule {
   name: string;
   /** Písmeno v mapě. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { unitTiles } from '../sim/houses';
 import type { World } from '../sim/world';
 import { houseKey, houseModel } from './houseModel';
-import { joinParts, MeshBuilder, type MeshPart } from './meshBuilder';
+import { joinParts, joinTiles, MeshBuilder, type MeshPart } from './meshBuilder';
 import { laundryAt, laundryModel } from './laundry';
 import { bridgeModel } from './bridgeModel';
 import { viaductKey, viaductModel } from './viaductModel';
@@ -29,8 +29,11 @@ function fingerprint(world: World, x: number, y: number): string {
   return key;
 }
 
-/** Postaví jednu síť se všemi stavbami na mapě. Hradby se odvozují z terénu, takže zvládnou libovolný sklon. */
-export function structuresGeometry(world: World): THREE.BufferGeometry {
+/** Jen zdivo a střechy, bez obkladů. */
+export const structuresGeometry = (world: World): THREE.BufferGeometry => structuresMeshes(world).solid;
+
+/** Postaví síť se všemi stavbami na mapě a druhou s mozaikovými obklady. Hradby se odvozují z terénu, takže zvládnou libovolný sklon. */
+export function structuresMeshes(world: World): { solid: THREE.BufferGeometry; tiles: THREE.BufferGeometry } {
   let known = cache.get(world);
   if (known?.rules !== world.rules) cache.set(world, known = { rules: world.rules, tiles: new Map(), spans: new Map() });
   const tiles: typeof known.tiles = new Map();
@@ -76,7 +79,7 @@ export function structuresGeometry(world: World): THREE.BufferGeometry {
   }
   known.spans = spans;
   known.tiles = tiles;
-  return joinParts(parts);
+  return { solid: joinParts(parts), tiles: joinTiles(parts) };
 }
 
 export function rockGeometry(): THREE.BufferGeometry {

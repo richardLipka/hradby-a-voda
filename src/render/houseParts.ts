@@ -1,3 +1,4 @@
+import type { Paint } from './mosaicAtlas';
 import type { ArcadeEnds } from './arcades';
 import * as THREE from 'three';
 import { isMasonry, SIDES, stepOf } from '../sim/houses';
@@ -107,6 +108,32 @@ export function arched(m: MeshBuilder, s: Seg, u: number, w: number, lo: number,
     m.tri(spot(s, u, spring, off), spot(s, u + p[0] * w, spring + p[1] * w, off), spot(s, u + q[0] * w, spring + q[1] * w, off), c);
   }
 }
+/** Obklad mozaikou v obdélníku zdi. Uprostřed leží hvězda a do šířky se vejde celý počet půlek vzoru, takže jsou oba konce stejné; size je rozteč hvězd. */
+export function tilePanel(m: MeshBuilder, s: Seg, u0: number, u1: number, y0: number, y1: number, off: number, paint: Paint, size: number): void {
+  const w = u1 - u0;
+  if (w < 0.03 || y1 - y0 < 0.02) return;
+  const half = Math.max(1, Math.round((2 * w) / (paint.period[0] * size))) / 4;
+  const v = (half * paint.period[0] * (y1 - y0)) / (w * paint.period[1]);
+  m.tiled([spot(s, u0, y0, off), spot(s, u1, y0, off), spot(s, u1, y1, off), spot(s, u0, y1, off)], [[-half, -v], [half, -v], [half, v], [-half, v]], paint.layer);
+}
+/** Mozaika v poli s obloukem nahoře: slepá nika nebo tympanon. */
+export function tileArch(m: MeshBuilder, s: Seg, u: number, w: number, lo: number, spring: number, off: number, paint: Paint, size: number, shape: ArchShape): void {
+  const line = archLine(shape);
+  const mid = (lo + spring + w / 2) / 2;
+  const at = (x: number, y: number): [number, number] => [(x - u) / (paint.period[0] * size), (y - mid) / (paint.period[1] * size)];
+  const face = (...p: [number, number][]): void => m.tiled(p.map(([x, y]) => spot(s, x, y, off)), p.map(([x, y]) => at(x, y)), paint.layer);
+  const foot = line[0]![0] * w;
+  if (spring > lo) face([u - foot, lo], [u + foot, lo], [u + foot, spring], [u - foot, spring]);
+  for (let i = 0; i + 1 < line.length; i++) face([u, spring], [u + line[i]![0] * w, spring + line[i]![1] * w], [u + line[i + 1]![0] * w, spring + line[i + 1]![1] * w]);
+}
+/** Vodorovný pás mozaiky mezi dvěma lištami. */
+export function tileFrieze(m: MeshBuilder, s: Seg, u0: number, u1: number, y0: number, y1: number, paint: Paint, frame: THREE.Color): void {
+  if (u1 - u0 < 0.1) return;
+  m.mark('mozaika');
+  for (const y of [y0, y1]) block(m, s, u0, u1, 0, 0.022, y - 0.012, y + 0.012, frame);
+  tilePanel(m, s, u0, u1, y0, y1, 0.009, paint, (y1 - y0) / Math.min(1.2, paint.period[1]));
+}
+
 /** Zeď nad obloukem arkády: od oblouku nahoru po top, tlustá od o0 do o1. */
 export function archPlate(m: MeshBuilder, s: Seg, u0: number, u1: number, spring: number, top: number, o0: number, o1: number, shape: ArchShape, c: THREE.Color): void {
   const n = 8;

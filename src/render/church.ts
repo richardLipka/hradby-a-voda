@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { AISLES, type Exit, frontOf, inBody, SIDES } from '../sim/houses';
 
 import type { World } from '../sim/world';
-import { arched, type ArchShape, block, DARK, FRAME, panel, plainDoor, PLINTH, type Seg, spot, STONE, tallWindow, TILE, TIMBER, tint } from './houseParts';
+import { arched, type ArchShape, block, DARK, FRAME, panel, plainDoor, PLINTH, type Seg, spot, STONE, tallWindow, TILE, tileArch, tileFrieze, tilePanel, TIMBER, tint } from './houseParts';
+import { WALL_ART } from '../sim/mosaic';
+import { type Paint, wallPaint } from './mosaicAtlas';
 import type { HousePlan } from './housePlan';
 import { dome, rail } from './houseRoof';
 import { hash, MeshBuilder, type V3 } from './meshBuilder';
@@ -57,13 +59,44 @@ function rose(m: MeshBuilder, s: Seg, u: number, y: number, r: number): void {
   for (let i = 0; i < n; i++) { const f = (i / n) * Math.PI * 2; m.branch(spot(s, u, y, 0.022), spot(s, u + Math.cos(f) * r, y + Math.sin(f) * r, 0.022), 0.006, 0.006, STONE, 3); }
 }
 
+/** Mozaiky jedné stavby: hlavní vzor na portál, niky a kupoli, druhý na pásy. */
+interface Art { main: Paint; band: Paint }
+export function artOf(plan: HousePlan): Art {
+  const desert = plan.rule.look === 'desert';
+  const [first, n] = desert ? [0, WALL_ART.islam] : [WALL_ART.islam, WALL_ART.gotika];
+  const i = Math.floor(hash(plan.unit, 131) * n);
+  return { main: wallPaint(first + i), band: wallPaint(first + ((i + 1 + Math.floor(hash(plan.unit, 132) * (n - 1))) % n)) };
+}
+
+/** Slepá nika vyložená mozaikou. */
+function niche(m: MeshBuilder, s: Seg, u: number, w: number, lo: number, hi: number, art: Art, c: THREE.Color): void {
+  if (hi - lo < 0.45 || u < w / 2 + 0.05 || u > s.len - w / 2 - 0.05) return;
+  m.mark('mozaika');
+  arched(m, s, u, w + 0.05, lo - 0.025, hi - w * 0.82, 0.01, tint(c, 1.16), 'keel');
+  tileArch(m, s, u, w, lo, hi - w * 0.82, 0.014, art.main, w * 0.8, 'keel');
+}
+
+/** Pás mozaiky kolem mnohobokého hranolu. */
+function tileRing(m: MeshBuilder, x: number, z: number, n: number, r0: number, r1: number, y0: number, y1: number, paint: Paint, turn = 0): void {
+  m.mark('mozaika');
+  const side = 2 * r0 * Math.sin(Math.PI / n);
+  // Kolem dokola vyjde celý počet vzorů.
+  const across = Math.max(1, Math.round((n * side) / ((paint.period[0] * (y1 - y0)) / Math.min(1.2, paint.period[1])))) / n;
+  const v = ((y1 - y0) / side) * across * (paint.period[0] / paint.period[1]) / 2;
+  const at = (i: number, r: number, y: number): V3 => { const f = turn + (i / n) * Math.PI * 2; return [x + Math.cos(f) * r, y, z + Math.sin(f) * r]; };
+  for (let i = 0; i < n; i++) m.tiled([at(i + 1, r0, y0), at(i, r0, y0), at(i, r1, y1), at(i + 1, r1, y1)], [[-(i + 1) * across, -v], [-i * across, -v], [-i * across, v], [-(i + 1) * across, v]], paint.layer);
+}
+
 /** Ustupovaný gotický portál, nebo ívan s kachli; ground = zem před ním. */
-function portal(m: MeshBuilder, s: Seg, u: number, base: number, ground: number, wide: number, high: number, desert: boolean): void {
+function portal(m: MeshBuilder, s: Seg, u: number, base: number, ground: number, wide: number, high: number, desert: boolean, art: Art): void {
+  m.mark('mozaika');
   const shape: ArchShape = desert ? 'keel' : 'pointed';
   const spring = base + high - wide * (desert ? 0.82 : 0.87);
   if (desert) {
     block(m, s, u - wide * 0.78, u + wide * 0.78, -0.05, 0.1, ground - 0.1, base + high + 0.16, tint(TILE, 0.95));
     block(m, s, u - wide * 0.78 - 0.03, u + wide * 0.78 + 0.03, -0.05, 0.12, base + high + 0.16, base + high + 0.21, FRAME);
+    // Celé průčelí ívanu je obložené, kolem zůstane úzký kamenný rám.
+    tilePanel(m, s, u - wide * 0.78 + 0.025, u + wide * 0.78 - 0.025, base + 0.02, base + high + 0.135, 0.102, art.main, Math.max(0.24, wide * 0.55));
     arched(m, s, u, wide + 0.07, base, spring, 0.104, FRAME, shape);
     arched(m, s, u, wide, base, spring, 0.108, tint(TILE, 0.55), shape);
     arched(m, s, u, wide * 0.52, base, base + high * 0.38, 0.112, FRAME, 'horseshoe');
@@ -71,7 +104,10 @@ function portal(m: MeshBuilder, s: Seg, u: number, base: number, ground: number,
   } else {
     for (let i = 0; i < 4; i++) arched(m, s, u, wide + 0.2 - i * 0.055, base, spring, 0.02 + i * 0.006, i % 2 ? tint(STONE, 0.8) : STONE, shape);
     arched(m, s, u, wide, base, spring, 0.046, TIMBER, shape);
-    panel(m, s, u - 0.008, u + 0.008, base, base + high - 0.03, 0.05, DARK);
+    panel(m, s, u - 0.008, u + 0.008, base, spring - 0.02, 0.05, DARK);
+    // Tympanon nad dveřmi.
+    panel(m, s, u - wide / 2, u + wide / 2, spring - 0.03, spring, 0.052, STONE);
+    tileArch(m, s, u, wide, spring, spring, 0.05, art.main, wide * 0.5, shape);
     for (const y of [0.1, 0.3]) panel(m, s, u - wide * 0.45, u + wide * 0.45, base + y, base + y + 0.018, 0.049, DARK);
     // Trojúhelný štít (vimperk) nad portálem.
     const [a, b, top] = [spot(s, u - wide / 2 - 0.13, spring + 0.06, 0.016), spot(s, u + wide / 2 + 0.13, spring + 0.06, 0.016), spot(s, u, base + high + 0.26, 0.016)];
@@ -95,6 +131,7 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
   const b = plan.body!;
   const { rule, base, unit } = plan;
   const desert = rule.look === 'desert';
+  const art = artOf(plan);
   const H = b.n * rule.floorHeight;
   const along = b.along;
   /** Čtverec ve směru podél a napříč. */
@@ -165,18 +202,29 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
           const [x, y] = cell(a, side === 0 ? k0 : k1);
           const v = u(P(a + 0.5, line));
           if (v < 0.16 || v > s.len - 0.16) continue;
+          const crest = top - (desert && top - y0 > 0.9 ? 0.36 : 0.12);
           let from = i === 0 ? base + 0.32 : y0 + 0.1;
           if (i === 0) {
             const exit = exits(x, y).find((e) => e.d === d);
             if (exit) { plainDoor(n, s, v, exit.h, true, desert); continue; }
-            if (main && main.x === x && main.y === y && main.d === d) { portal(n, s, v, base, ground(x, y, d), 0.36, 0.72, desert); from = base + 1.15; }
+            if (main && main.x === x && main.y === y && main.d === d) { portal(n, s, v, base, ground(x, y, d), 0.36, 0.72, desert, art); from = base + 1.15; }
             if (plan.court(x, y, d) && rule.arcades) from = Math.max(from, base + rule.floorHeight + 0.12);
             if (own(x + nx, y + ny)) from = Math.max(from, base + w.structureAt(x + nx, y + ny)!.house!.floors.length * rule.floorHeight + (desert ? 0.2 : 0.75));
           }
-          const to = top - 0.12;
+          const to = crest;
           if (to - from > 0.34) tallWindow(n, s, v, i === 0 ? 0.24 : 0.2, from, to, variant, desert);
         }
-        if (desert) { rail(n, s, true, true, top, c, 'desert', 'battlement'); return; }
+        if (desert) {
+          if (top - y0 > 0.9) tileFrieze(n, s, 0.02, s.len - 0.02, top - 0.27, top - 0.1, art.band, tint(c, 1.18));
+          // Mezi okny slepé niky s mozaikou.
+          if (i === 0) for (let a = a0 + 1; a <= a1; a++) {
+            const near = [a - 1, a].map((q) => cell(q, side === 0 ? k0 : k1));
+            if (near.some(([x, y]) => own(x + nx, y + ny) || exits(x, y).some((e) => e.d === d) || (main && main.x === x && main.y === y && main.d === d) || (plan.court(x, y, d) && rule.arcades))) continue;
+            niche(n, s, u(P(a, line)), 0.24, base + 0.34, top - 0.4, art, c);
+          }
+          rail(n, s, true, true, top, c, 'desert', 'battlement');
+          return;
+        }
         // Opěrné pilíře mezi okny; stojí na hranicích čtverců.
         for (let a = a0; a <= a1 + 1; a++) {
           const t = Math.min(Math.max(a, Math.min(frontLine, end) + 0.05), Math.max(frontLine, end) - 0.05);
@@ -232,8 +280,9 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
         const exit = exits(x, y).find((e) => e.d === d);
         const covered = own(x + dx, y + dy) ? base + w.structureAt(x + dx, y + dy)!.house!.floors.length * rule.floorHeight : base;
         if (exit) plainDoor(n, s, s.len / 2, exit.h, true, desert);
-        else if (main && main.x === x && main.y === y && main.d === d) portal(n, s, s.len / 2, base, ground(x, y, d), 0.36, 0.72, desert);
-        else if (covered < ya - 0.6) tallWindow(n, s, s.len / 2, 0.24, Math.max(base + 0.35, covered + 0.1), ya - 0.12, variant, desert);
+        else if (main && main.x === x && main.y === y && main.d === d) portal(n, s, s.len / 2, base, ground(x, y, d), 0.36, 0.72, desert, art);
+        else if (covered < ya - 0.6) tallWindow(n, s, s.len / 2, 0.24, Math.max(base + 0.35, covered + 0.1), ya - (desert ? 0.36 : 0.12), variant, desert);
+        if (desert && ya - covered > 0.9) tileFrieze(n, s, 0.02, s.len - 0.02, ya - 0.27, ya - 0.1, art.band, tint(c, 1.18));
         if (desert) { rail(n, s, true, true, ya, c, 'desert', 'battlement'); return; }
         // Šikmý vršek pod pultovou střechou.
         const high = u(P(line, kb)) > 0.01 ? s.len : 0;
@@ -256,11 +305,22 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
       }
       const v = s.len / 2;
       const [fx, fy] = rowTiles[Math.floor(rowTiles.length / 2)]!;
-      if (door) portal(n, s, v, base, ground(fx, fy, d), Math.min(0.62, s.len * 0.5), desert ? Math.min(H * 0.72, 1.9) : 1, desert);
+      if (door) portal(n, s, v, base, ground(fx, fy, d), Math.min(0.62, s.len * 0.5), desert ? Math.min(H * 0.72, 1.9) : 1, desert, art);
       if (covered === base) {
         const r = Math.min(0.3, s.len * 0.3);
-        if (!desert && door) rose(n, s, v, base + Math.max(1.55, H * 0.66), r);
-        else if (!door) tallWindow(n, s, v, 0.3, base + 0.4, base + H - 0.15, 1, desert);
+        if (!desert && door) {
+          // Růžice sedí v čtvercovém poli s mozaikou jako na italských katedrálách.
+          const y = base + Math.max(1.55, H * 0.66);
+          const q = Math.min(r * 1.32, s.len / 2 - 0.12);
+          if (y + q < base + H + crown * 0.5) {
+            n.mark('mozaika');
+            panel(n, s, v - q - 0.03, v + q + 0.03, y - q - 0.03, y + q + 0.03, 0.007, tint(c, 1.15));
+            tilePanel(n, s, v - q, v + q, y - q, y + q, 0.0095, art.main, q * 0.5);
+          }
+          rose(n, s, v, y, r);
+        }
+        else if (!door) tallWindow(n, s, v, 0.3, base + 0.4, base + H - (desert ? 0.4 : 0.15), 1, desert);
+        if (desert) tileFrieze(n, s, 0.02, s.len - 0.02, base + H - 0.29, base + H - 0.1, art.band, tint(c, 1.18));
         if (!desert && crown > 0.45) tallWindow(n, s, v, 0.12, base + H + 0.08, base + H + 0.42, 2, false);
       }
       if (desert) { rail(n, s, true, true, base + H, c, 'desert', 'battlement'); return; }
@@ -276,6 +336,10 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
     const [x, z] = P(frontLine + far * (reach - Math.max(r + 0.12, reach / 3)), mid);
     for (let i = 0; i < 8; i++) { const f = ((i + 0.5) / 8) * Math.PI * 2; m.box(x + Math.cos(f) * r * 1.02, z + Math.sin(f) * r * 1.02, 0.05, 0.08, base + H + 0.09, base + H + 0.25, DARK, f); }
     dome(m, x, z, r, base + H, 0.32, roof, c);
+    // Buben nese pás mozaiky a spodek kupole je obložený kachlemi.
+    tileRing(m, x, z, 12, r * 1.055, r * 1.055, base + H + 0.2, base + H + 0.32, art.band);
+    tileRing(m, x, z, 12, r * 1.006, r * 1.066, base + H + 0.32, base + H + 0.32 + 0.2 * r, art.main);
+    tileRing(m, x, z, 12, r * 1.066, r * 1.026, base + H + 0.32 + 0.2 * r, base + H + 0.32 + 0.42 * r, art.main);
     const rest = reach - Math.max(r + 0.12, reach / 3) - r - 0.15;
     for (let i = 0; i < Math.floor(rest / 0.95); i++) { const [p, q] = P(frontLine + far * ((i + 0.5) * rest) / Math.floor(rest / 0.95), mid); dome(m, p, q, Math.min(0.36, half * 0.8), base + H, 0.08, roof, c, false); }
     for (const k of [C0 + 0.1, C1 - 0.1]) { const [p, q] = P(frontLine + far * 0.1, k); m.prism(p, q, 8, 0.09, 0.08, base + H, base + H + 0.42, (i) => tint(c, i % 2 ? 1.08 : 1)); dome(m, p, q, 0.1, base + H + 0.42, 0, roof, c); }
@@ -335,7 +399,11 @@ export function steeple(m: MeshBuilder, plan: HousePlan, x: number, z: number, y
     for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) { m.box(x + i * half, z + j * half, 0.07, 0.07, y0, y0 + 0.14, wall); m.box(x + i * half * 0.45, z + j * half * 1.02, 0.09, 0.04, y0, y0 + 0.1, wall); m.box(x + i * half * 1.02, z + j * half * 0.45, 0.04, 0.09, y0, y0 + 0.1, wall); }
     const r = half * 0.62;
     m.prism(x, z, 8, r, r * 0.94, y0, y0 + 0.95, (i) => tint(wall, i % 2 ? 1.12 : 1));
-    for (const [h, t] of [[0.2, 0.05], [0.72, 0.05]] as const) m.prism(x, z, 8, r * 1.03, r * 1.03, y0 + h, y0 + h + t, () => TILE);
+    const art = artOf(plan);
+    for (const [h, t] of [[0.12, 0.16], [0.68, 0.14]] as const) {
+      m.prism(x, z, 8, r * 1.03, r * 1.03, y0 + h - 0.02, y0 + h + t + 0.02, () => tint(wall, 1.18));
+      tileRing(m, x, z, 8, r * 1.045, r * 1.045, y0 + h, y0 + h + t, art.band);
+    }
     for (let i = 0; i < 4; i++) { const f = (i / 4) * Math.PI * 2 + Math.PI / 8; m.box(x + Math.cos(f) * r * 0.92, z + Math.sin(f) * r * 0.92, 0.04, 0.09, y0 + 0.34, y0 + 0.62, DARK, f); }
     m.prism(x, z, 8, r * 1.05, r * 1.45, y0 + 0.86, y0 + 0.96, () => tint(wall, 1.05));
     m.prism(x, z, 8, r * 1.45, r * 1.45, y0 + 0.96, y0 + 1.06, () => tint(wall, 1.15));

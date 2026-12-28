@@ -13,12 +13,16 @@ export function hash(...n: number[]): number {
   return (h >>> 0) / 4294967296;
 }
 
-export interface MeshPart { position: Float32Array; color: Float32Array; normal: Float32Array }
+/** Obklady mozaikou: vlastní síť, protože místo barvy mají souřadnice ve vzoru a číslo vrstvy. */
+export interface TilePart { position: Float32Array; normal: Float32Array; aMosaic: Float32Array }
+export interface MeshPart { position: Float32Array; color: Float32Array; normal: Float32Array; tiles?: TilePart }
 
-export function joinParts(parts: MeshPart[]): THREE.BufferGeometry {
+export const joinParts = (parts: MeshPart[]): THREE.BufferGeometry => join(parts, ['position', 'color', 'normal']);
+export const joinTiles = (parts: MeshPart[]): THREE.BufferGeometry => join(parts.flatMap((p) => p.tiles ?? []), ['position', 'normal', 'aMosaic']);
+function join<K extends string>(parts: Record<K | 'position', Float32Array>[], names: K[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   const size = parts.reduce((n, p) => n + p.position.length, 0);
-  for (const name of ['position', 'color', 'normal'] as const) {
+  for (const name of names) {
     const all = new Float32Array(size);
     let at = 0;
     for (const p of parts) { all.set(p[name], at); at += p[name].length; }
@@ -39,6 +43,9 @@ function ball(detail: number): THREE.BufferAttribute | THREE.InterleavedBufferAt
 export class MeshBuilder {
   private readonly p: number[] = [];
   private readonly c: number[] = [];
+  /** Obklady mozaikou: body a souřadnice ve vzoru. */
+  private readonly q: number[] = [];
+  private readonly uv: number[] = [];
   /** Co se do modelu nakreslilo a kolikrát; z toho se skládá popis budovy. */
   readonly marks = new Map<string, number>();
   mark(what: string): void { this.marks.set(what, (this.marks.get(what) ?? 0) + 1); }
@@ -46,6 +53,11 @@ export class MeshBuilder {
   tri(a: V3, b: V3, c: V3, color: THREE.Color): void {
     this.p.push(...a, ...b, ...c);
     for (let i = 0; i < 3; i++) this.c.push(color.r, color.g, color.b);
+  }
+
+  /** Vypuklý mnohoúhelník obložený mozaikou; uv jsou souřadnice v opakujícím se obdélníku vzoru. */
+  tiled(pts: V3[], uv: [number, number][], layer: number): void {
+    for (let i = 1; i + 1 < pts.length; i++) for (const k of [0, i, i + 1]) { this.q.push(...pts[k]!); this.uv.push(...uv[k]!, layer); }
   }
 
   /** Čtyřúhelník proti směru hodinových ručiček při pohledu zvenku. */
@@ -150,13 +162,23 @@ export class MeshBuilder {
       this.p.push(px, y + o.p[i + 1]! * scale + (lift ? lift(px, pz) : 0), pz);
     }
     for (const c of o.c) this.c.push(c);
+    for (let i = 0; i < o.q.length; i += 3) {
+      const [px, pz] = [x + o.q[i]! * co - o.q[i + 2]! * si, z + o.q[i]! * si + o.q[i + 2]! * co];
+      this.q.push(px, y + o.q[i + 1]! * scale + (lift ? lift(px, pz) : 0), pz);
+    }
+    for (const v of o.uv) this.uv.push(v);
   }
 
   /** Hotová část modelu, kterou jde později spojit s ostatními. */
   part(): MeshPart {
     const g = this.build();
     const of = (name: string): Float32Array => g.getAttribute(name).array as Float32Array;
-    return { position: of('position'), color: of('color'), normal: of('normal') };
+    const part: MeshPart = { position: of('position'), color: of('color'), normal: of('normal') };
+    if (this.q.length === 0) return part;
+    const t = new THREE.BufferGeometry();
+    t.setAttribute('position', new THREE.Float32BufferAttribute(this.q, 3));
+    t.computeVertexNormals();
+    return { ...part, tiles: { position: t.getAttribute('position').array as Float32Array, normal: t.getAttribute('normal').array as Float32Array, aMosaic: new Float32Array(this.uv) } };
   }
 
   build(): THREE.BufferGeometry {

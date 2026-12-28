@@ -37,7 +37,7 @@ const WINDOWS: Record<string, string> = {
 const DRAWN: [string, string, boolean][] = [
   ['arkyr', 'Arkýř', true], ['arkyr_vez', 'Nárožní věžička', true], ['balkon', 'Balkon', true], ['rizalit', 'Rizalit v průčelí', false], ['arkada', 'Arkády', false], ['arkada_voda', 'Arkáda nad vodou', false],
   ['sal', 'Benátský sál nad vodou', false], ['vodni_vchod', 'Vchod z vody', true], ['jerab', 'Nákladní jeřáb', true], ['kram', 'Krámek', true], ['vysoka', 'Vysoká okna přes dvě patra', false], ['narozi', 'Nárožní kameny', false],
-  ['presah', 'Patro přečnívá přes přízemí', false], ['operak', 'Opěráky', false], ['pas', 'Zdobený pás pod cimbuřím', false], ['badgir', 'Větrná věž', true], ['kupole', 'Kupole', true], ['jehlan', 'Zvonice nebo minaret', true], ['vikyr', 'Vikýř', true], ['komin', 'Komín', true],
+  ['presah', 'Patro přečnívá přes přízemí', false], ['operak', 'Opěráky', false], ['pas', 'Zdobený pás pod cimbuřím', false], ['mozaika', 'Mozaiky na stěnách', false], ['badgir', 'Větrná věž', true], ['kupole', 'Kupole', true], ['jehlan', 'Zvonice nebo minaret', true], ['vikyr', 'Vikýř', true], ['komin', 'Komín', true],
 ];
 const WATER = { benatky: 'benátský', sever: 'severský', arab: 'arabský', prosty: 'prostý' } as const;
 

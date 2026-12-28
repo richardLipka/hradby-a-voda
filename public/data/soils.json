@@ -2,5 +2,6 @@
   "trava": { "name": "Tráva a hlína", "code": "t", "color": null, "soak": 0.004, "capacity": 0.12, "deep": 0.0006, "fertility": 0.8, "hardness": 0.2 },
   "pisek": { "name": "Písek", "code": "p", "color": "#d3bf86", "soak": 0.02, "capacity": 0.3, "deep": 0.005, "fertility": 0.15, "hardness": 0.1 },
   "jil": { "name": "Jíl", "code": "j", "color": "#a9714b", "soak": 0.0004, "capacity": 0.05, "deep": 0.00005, "fertility": 0.45, "hardness": 0.4 },
+  "ubity_jil": { "name": "Ubitý jíl (nepropustný)", "code": "u", "color": "#8f6a52", "soak": 0, "capacity": 0, "deep": 0, "fertility": 0.1, "hardness": 0.6 },
   "skala": { "name": "Skála", "code": "s", "color": "#8b8a86", "soak": 0, "capacity": 0, "deep": 0, "fertility": 0, "hardness": 0.9 }
 }
