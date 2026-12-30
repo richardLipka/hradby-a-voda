@@ -13,6 +13,7 @@ import { evaporationAt, hasForestShape, type Rules, SEASONS, type SoilRule, type
 import { type BuildSpec, type Command, type MapFile, type SaveFile, validateMap, World } from './sim/world';
 import { db, download, loadBuiltInMaps, loadRules, type SavedGame } from './storage';
 import { clock, skyAt } from './sim/day';
+import { fillGap } from './sim/stairs';
 import { edgeAbove, edgeOf, floatingHit, pierAt } from './sim/edges';
 import { CENTER, clutterProblem, edgeAt, edgeKey, fenceProblem, fieldProblem, isWicket, slotKey, SLOTS } from './sim/clutter';
 import { FIELDS } from './sim/furnish';
@@ -912,6 +913,14 @@ class Game {
     // Schodům stačí ukázat i na vodu těsně pod hranou.
     const above = rule.edge !== undefined && world.isLand(x, y) && !edgeOf(world, x, y, slot) ? edgeAbove(world, x, y, slot) : null;
     if (above) ({ x, y, slot } = above);
+    // V mezeře v nábřeží se místo zvolených schodů nabídne schodiště, které ji zaplní.
+    const fill = fillGap(world, s.clutterKind, x, y, slot);
+    if (fill) {
+      this.overlay.set(world, fill.tiles, [], true);
+      this.showGhost(fill.tiles.map((t): [number, string] => [t * SLOTS + fill.slot, fill.kind]), [], true);
+      if (this.drag && !this.drag.done.has(slotKey(world, x, y, slot))) { this.drag.done.add(slotKey(world, x, y, slot)); this.command({ type: 'clutter', tile: world.tile(x, y), slot, kind: s.clutterKind }); }
+      return;
+    }
     if (this.drag && this.drag.done.size === 0 && !rule.joins && this.turnItem(x, y, slot)) { this.drag.done.add(slotKey(world, x, y, slot)); this.drag.turned = true; }
     if (this.drag?.turned) { this.showGhost([], []); this.overlay.set(world, [world.tile(x, y)], []); return; }
     if (!world.isLand(x, y)) { this.showGhost([], []); this.overlay.set(world, [], []); return; }
@@ -1595,7 +1604,7 @@ class Game {
       const crop = s.clutterKind.startsWith(CROP) ? crops[s.clutterKind.slice(CROP.length)] : undefined;
       const rule = items[s.clutterKind];
       const how = crop ? 'Táhni přes oblast a zaseje se. Vzhled se mění s ročním obdobím.' : rule!.place === 'edge' ? (isWicket(rule!) ? 'Klikni na hranu čtverce, třeba do hotového plotu. Brankou se projde.' : 'Klikni na hranu čtverce, nebo táhni a plot povede po mřížce. Shift drží rovný směr. Dělník ho přeleze, ale radši jde brankou.')
-        : rule!.rampart ? 'Klikni na ochoz hradby, na bránu nebo na věž bez střechy, u tenké zdi není kde stát. Tažením po hradbě přibudou další. Po celých hradbách je rozestaví režim Náhodně.' : rule!.edge !== undefined ? 'Klikni na dlažbu u hrany nábřeží nebo na kraj mola. Dolů dosáhne samo až pod hladinu. Pod hranou nesmí být uvázaná loď.' : rule!.place === 'side' ? 'Postaví se zády k té straně čtverce, ke které je myš nejblíž. Dalším klikem ji přestavíš k další straně.' : rule!.water && rule!.joins ? 'Patří na vodu. Táhni přes víc čtverců a mola na sebe naváží; na břeh povede lávka.' : rule!.water ? 'Patří na vodu hlubokou aspoň 12 cm. Dalším klikem ji otočíš o čtvrt kruhu.' : rule!.joins && rule!.group === 'tabor' ? (s.clutterKind === 'stan_arab' ? 'Klikej nebo táhni: stany vedle sebe se spojí do jednoho velkého a čtyři do čtverce udělají kulatou jurtu.' : 'Klikej nebo táhni přes víc čtverců: stany vedle sebe se spojí do jednoho velkého.') : rule!.joins ? 'Klikej nebo táhni přes víc čtverců: stejné nádrže vedle sebe se spojí do jedné. Ve větší je uprostřed i větší kašna.' : 'Stojí uprostřed čtverce. Dalším klikem ji otočíš o čtvrt kruhu.';
+        : rule!.rampart ? 'Klikni na ochoz hradby, na bránu nebo na věž bez střechy, u tenké zdi není kde stát. Tažením po hradbě přibudou další. Po celých hradbách je rozestaví režim Náhodně.' : rule!.edge !== undefined ? `${rule!.cut === 'gap' ? 'Klikni do mezery mezi dvěma nábřežími, široké nejvýš tři čtverce.' : rule!.cut ? 'Klikni na dlažbu u rovné hrany nábřeží, schodiště se do ní zařízne.' : 'Klikni na dlažbu u hrany nábřeží nebo na kraj mola.'}${rule!.fills ? ' V mezeře v nábřeží se místo něj postaví schodiště přes celou její šířku.' : ''} Dolů dosáhne samo až pod hladinu. Pod hranou nesmí být uvázaná loď.` : rule!.place === 'side' ? 'Postaví se zády k té straně čtverce, ke které je myš nejblíž. Dalším klikem ji přestavíš k další straně.' : rule!.water && rule!.joins ? 'Patří na vodu. Táhni přes víc čtverců a mola na sebe naváží; na břeh povede lávka.' : rule!.water ? 'Patří na vodu hlubokou aspoň 12 cm. Dalším klikem ji otočíš o čtvrt kruhu.' : rule!.joins && rule!.group === 'tabor' ? (s.clutterKind === 'stan_arab' ? 'Klikej nebo táhni: stany vedle sebe se spojí do jednoho velkého a čtyři do čtverce udělají kulatou jurtu.' : 'Klikej nebo táhni přes víc čtverců: stany vedle sebe se spojí do jednoho velkého.') : rule!.joins ? 'Klikej nebo táhni přes víc čtverců: stejné nádrže vedle sebe se spojí do jedné. Ve větší je uprostřed i větší kašna.' : 'Stojí uprostřed čtverce. Dalším klikem ji otočíš o čtvrt kruhu.';
       box.append(
         el('div', { className: 'chosen' }, el('img', { src: picture(this.world.rules, s.clutterKind, this.world.climate.season), alt: '' }), el('strong', {}, crop?.name ?? rule!.name)), badges(this.world.rules, (crop ?? rule!).tags),
         el('button', { type: 'button', onclick: () => this.openCatalog() }, 'Vybrat jinou věc z katalogu…'), el('p', {}, how),

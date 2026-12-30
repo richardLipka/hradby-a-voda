@@ -3,6 +3,7 @@ import { landAt } from '../sim/clutter';
 import { SIDES } from '../sim/houses';
 import { bevelDrop, bevelHeight, bevelOut, isQuay, quayDrop } from '../sim/quays';
 import { isWooden, roadAt } from '../sim/roads';
+import { CUT_SIZE } from '../sim/stairs';
 import type { World } from '../sim/world';
 import { baseOf } from '../sim/edges';
 import { WOOD } from './clutterParts';
@@ -18,9 +19,9 @@ const PLANK_H = 0.115;
 const CORNER = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
 
 /** Rovná zeď od hrany dolů: střed hrany, směr ven a délka. id odlišuje kameny sousedních zdí. */
-interface Wall { x: number; z: number; out: readonly [number, number]; len: number; h: number; drop: number; color: THREE.Color; id: number; d: number; coping: boolean; wood: boolean }
+interface Wall { x: number; z: number; out: readonly [number, number]; len: number; h: number; drop: number; color: THREE.Color; id: number; d: number; coping: boolean; wood: boolean; piles?: number }
 
-function wall(m: MeshBuilder, { x, z, out: [nx, nz], len, h, drop, color, id, d, coping, wood }: Wall): void {
+function wall(m: MeshBuilder, { x, z, out: [nx, nz], len, h, drop, color, id, d, coping, wood, piles = len > 1.2 ? 4 : 3 }: Wall): void {
   // Podél hrany běží u od 0 do 1, off je vzdálenost ven.
   const at = (u: number, off: number, y: number): V3 => [x + nx * off + nz * (u - 0.5) * len, y, z + nz * off - nx * (u - 0.5) * len];
   const face = (u0: number, u1: number, z0: number, z1: number, off: number, c: THREE.Color): void => m.quad(at(u0, off, z0), at(u1, off, z0), at(u1, off, z1), at(u0, off, z1), c);
@@ -32,7 +33,6 @@ function wall(m: MeshBuilder, { x, z, out: [nx, nz], len, h, drop, color, id, d,
       const [z0, z1] = [Math.max(low, row * PLANK_H + 0.006), Math.min(h, (row + 1) * PLANK_H - 0.006)];
       if (z1 - z0 > 0.02) face(0, 1, z0, z1, 0.012, tint(WOOD, (0.62 + 0.2 * hash(row, 3)) * (0.8 + 0.2 * Math.min(1, (z0 - low) / 0.6))));
     }
-    const piles = len > 1.2 ? 4 : 3;
     for (let i = 0; i < piles; i++) {
       const [px, , pz] = at((i + 0.5) / piles + (hash(id, d, i) - 0.5) * 0.04, 0.04, 0);
       const c = tint(TIMBER, 0.95 + 0.25 * hash(id, i, d + 9));
@@ -97,6 +97,17 @@ export function quayModel(w: World): MeshBuilder {
       if (drop < 0.01) return;
       const [dx, dy] = SIDES[d]!;
       const taken = (i: number, j: number): boolean => w.isLand(i, j) && (w.viaductAt(i, j) !== null || w.structureAt(i, j) !== null);
+      const stair = w.stairs.get(t);
+      if (stair?.d === d) {
+        // Pod schody pokračuje zeď až na dno, vedle zářezu zůstávají její kraje.
+        const { half } = CUT_SIZE[stair.cut];
+        const own = { out: [dx, dy] as const, color, id: t, d, wood: isWooden(roadAt(w, x, y)) };
+        const h = w.corners(x, y)[0];
+        const at = (u: number): { x: number; z: number } => ({ x: x + 0.5 + dx / 2 - dy * u, z: y + 0.5 + dy / 2 + dx * u });
+        if (drop - (h - stair.foot) > 0.01) wall(m, { ...own, ...at(0), len: half * 2, h: stair.foot, drop: drop - (h - stair.foot), coping: false });
+        if (half < 0.5) for (const s of [-1, 1]) wall(m, { ...own, ...at((s * (half + 0.5)) / 2), len: 0.5 - half, h, drop, coping: true, piles: 1 });
+        return;
+      }
       wall(m, { x: x + 0.5 + dx / 2, z: y + 0.5 + dy / 2, out: [dx, dy], len: 1, h: w.corners(x, y)[0], drop, color, id: t, d, coping: drop >= EDGE && !taken(x, y) && !taken(x + dx, y + dy), wood: isWooden(roadAt(w, x, y)) });
     });
   });

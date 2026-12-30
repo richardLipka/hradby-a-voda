@@ -2,6 +2,7 @@ import { baseOf, berthTaken, edgeAbove, edgeOf, edgeProblem, hangsOver, pierAt }
 import { SIDES } from './houses';
 import { rampartProblem } from './ramparts';
 import type { ClutterRule, Land } from './rules';
+import { stairProblem, stairSlot } from './stairs';
 import type { World } from './world';
 
 /**
@@ -48,6 +49,9 @@ export function clutterProblem(w: World, kind: string, x: number, y: number, slo
   const rule = itemRule(w, kind);
   if (!rule || rule.place === 'edge') return 'Tohle se staví na hranu čtverce.';
   if (rule.stone && baseOf(w, x, y) === 'wood') return 'Kamenná věc na prkna nepatří, potřebuje kámen nebo pevnou zem.';
+  const cut = w.isLand(x, y) ? stairSlot(w, w.tile(x, y)) : -1;
+  if (cut >= 0 && cut !== slot) return 'Je tu vyříznuté schodiště, nic dalšího se nevejde.';
+  if (rule.cut) return slot > 3 || !w.isLand(x, y) ? 'Sem se tahle věc nevejde.' : stairProblem(w, kind, x, y, slot);
   if (rule.rampart) return slot >= CENTER ? 'Sem se tahle věc nevejde.' : rampartProblem(w, x, y, slot);
   const bevel = w.isLand(x, y) ? w.bevels[w.tile(x, y)]! : 0;
   // Na šikmém kraji je jediné místo na dlažbě a jediné na vodě pod ní.
@@ -73,6 +77,7 @@ export function fenceProblem(w: World, x: number, y: number, d: number, kind?: s
   if (!w.isLand(x, y) || !w.isLand(i, j)) return 'Za okraj pevniny plot nevede.';
   if (!openGround(w, x, y) && !openGround(w, i, j)) return 'Plot potřebuje aspoň z jedné strany volnou suchou zem.';
   if (kind !== undefined && itemRule(w, kind)?.stone && baseOf(w, x, y) === 'wood' && baseOf(w, i, j) === 'wood') return 'Kamenná zídka na prkna nepatří.';
+  if ([[x, y, d], [i, j, (d + 2) % 4]].some(([a, b, s]) => stairSlot(w, w.tile(a!, b!)) === s)) return 'Plot by zahradil schodiště k vodě.';
   if (w.viaductAt(x, y) || w.viaductAt(i, j)) return 'Pod mostem plot nestojí.';
   return null;
 }

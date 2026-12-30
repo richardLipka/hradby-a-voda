@@ -299,6 +299,10 @@ export interface ClutterRule {
   edge?: number;
   /** Kolik čtverců nechá náhodné vybavení na nábřeží mezi věcmi stejného druhu (podle začátku klíče). */
   gap?: number;
+  /** Schodiště vyříznuté do nábřeží: podél hrany, kolmo dovnitř, nebo přes celou mezeru v něm. */
+  cut?: 'along' | 'in' | 'gap';
+  /** Schodiště, které tyhle schody nahradí, když se kladou do mezery v nábřeží. */
+  fills?: string;
   /** Kamenná věc: na prkna nepatří. Dřevěná smí na cokoli. */
   stone?: boolean;
   /** Dřevěná náhrada, kterou kamennou věc nahradí, když se podklad předělá na prkna. */
@@ -376,6 +380,8 @@ function validateClutter(c: Rules['clutter']): string[] {
     if (r.rampart && r.place !== 'side') bad('.rampart“ patří jen k věci ke straně čtverce.');
     if ((r.pier || r.edge !== undefined) && (r.place !== 'side' || r.water || r.rampart)) bad('.pier“ a „.edge“ patří jen k suché věci ke straně čtverce.');
     if (r.wood !== undefined && (!r.stone || !items[r.wood] || items[r.wood]!.stone || items[r.wood]!.place !== r.place)) bad('.wood“ musí být dřevěná věc na stejné místo a patří jen ke kamenné.');
+    if (r.cut !== undefined && (!['along', 'in', 'gap'].includes(r.cut) || r.edge === undefined || r.pier)) bad('.cut“ musí být along, in nebo gap, patří k „.edge“ a ne na molo.');
+    if (r.fills !== undefined && items[r.fills]?.cut !== 'gap') bad('.fills“ musí být schodiště do mezery.');
     if (r.edge !== undefined && !(r.edge > 0 && r.edge <= 10)) bad('.edge“ musí být výška od 0 do 10.');
     if (r.gap !== undefined && !(r.gap > 0 && r.gap <= 30)) bad('.gap“ musí být od 0 do 30 čtverců.');
     if (!(r.slow >= 0 && r.slow <= 20)) bad('.slow“ musí být od 0 do 20.');

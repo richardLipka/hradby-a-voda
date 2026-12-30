@@ -80,7 +80,7 @@ export function clutterCatalog(dialog: HTMLDialogElement, o: CatalogOptions): vo
     return b;
   };
   const fill = (): void => {
-    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.rampart ? 'na ochoz hradby' : `${r.edge !== undefined ? 'na hranu nad vodou' : PLACES[r.place]}${r.stone && r.pier ? ', jen na kámen' : ''}`, r.tags)) }));
+    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.rampart ? 'na ochoz hradby' : `${r.cut === 'gap' ? 'do mezery v nábřeží' : r.cut ? 'do rovné hrany nábřeží' : r.edge !== undefined ? 'na hranu nad vodou' : PLACES[r.place]}${r.stone && (r.pier || r.cut) ? ', jen na kámen' : ''}`, r.tags)) }));
     parts.push({ name: 'Pole a záhony', cards: Object.entries(crops).filter(([, r]) => tagged(r.tags, want)).map(([id, r]) => card(CROP + id, r.name, 'táhni přes oblast', r.tags)) });
     const shown = parts.filter((p) => p.cards.length > 0);
     body.replaceChildren(...(shown.length === 0 ? [el('p', {}, 'Tomuhle výběru štítků nic neodpovídá.')] : []), ...shown.flatMap((p) => [el('h3', {}, `${p.name} (${p.cards.length})`), el('div', { className: 'cards' }, ...p.cards)]));

@@ -14,7 +14,8 @@ import {
   type EndLook, isLoose, allPiers, pierHalf, bridgeTowerCost, clearBelow, deckMiddle, deckOf, deckSpot, isDeck, isMiddle, landing, laneOf, pierBetween, planSpan, reachOf, sliceOf, spanTiles, TIER_H, tierHalf, tiersOf, towerAt, towerBeside,
   houseOnSpan, housesOnSlice, type Viaduct, wallOnSpan,
 } from './viaducts';
-import { type CutExtra, type CutLook, cutAt, cutProblem, type DoorKind, doorProblem, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
+import { type Eaves, HOUSE_FLAGS, type CutExtra, type CutLook, cutAt, cutProblem, type DoorKind, doorProblem, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
+import { fillGap, gapOf, type Stair, stairHeight, stairOf } from './stairs';
 import { baseOf, edgeOf, pierAt } from './edges';
 import { bevelAt, bevelHeight, isQuay, NO_QUAY, onBevel, quayLevels, type QuayWish, stepBetween } from './quays';
 import { NO_CRAFT, pondPiers, settleRaces, shoreChanges } from './crafts';
@@ -109,7 +110,7 @@ export type Command =
   /** Vyřízne z domu blok, nad kterým je patro, nebo ho zase zazdí; look a extras null = podle zástavby. */
   | { type: 'cut'; tile: number; floor: number; on: boolean; look?: CutLook | null; extras?: CutExtra[] | null; free?: boolean }
   /** Změní ozdoby celých domů; null = vybere si je dům sám. */
-  | { type: 'dress'; tiles: number[]; quoins?: boolean | null; tall?: boolean | null; craft?: string | null }
+  | { type: 'dress'; tiles: number[]; quoins?: boolean | null; tall?: boolean | null; tower?: boolean | null; roofed?: boolean | null; eaves?: Eaves | null; craft?: string | null }
   /** Drobnost na místo čtverce podle clutter.ts; null ji odnese. */
   | { type: 'clutter'; tile: number; slot: number; kind: string | null }
   /** Plot nebo branka na hrany; null je zboří. */
@@ -186,6 +187,8 @@ export interface MapFile {
   fields?: string[];
   /** Drobnosti podle druhu: trojice x, y, místo na čtverci. */
   clutter?: ClutterKinds;
+  /** Vyříznutá schodiště: trojice x, y a výška paty. */
+  stairs?: number[];
   /** Ploty podle druhu: trojice x, y a 0 = východní, 1 = jižní strana čtverce. */
   fences?: ClutterKinds;
   /** Oblasti, které se při založení hry náhodně vybaví; výsledek určuje semínko mapy. */
@@ -226,6 +229,8 @@ export interface SaveFile {
   quays?: number[];
   fields?: string[];
   clutter?: ClutterKinds;
+  /** Vyříznutá schodiště: trojice x, y a výška paty. */
+  stairs?: number[];
   fences?: ClutterKinds;
   soilRules?: Record<string, SoilRule>;
   wallRules?: Record<string, WallRule>;
@@ -257,6 +262,11 @@ export class World {
   /** Plodina na čtverci: pořadí v cropIds zvětšené o jedna, 0 = nic. */
   readonly fields: Uint8Array;
   readonly cropIds: string[];
+  /** Vyříznutá schodiště podle čtverce, dopočítávají se z vybavení. */
+  stairs: ReadonlyMap<number, Stair> = new Map();
+  /** Jak hluboko schodiště vede; určí se při stavbě podle hladiny a ukládá se. */
+  readonly stairFeet = new Map<number, number>();
+  private stairSeen = '';
   /** Cesta nebo dlažba čtverců: pořadí v rules.roads zvětšené o jedna, 0 = nic. */
   readonly roads: Uint8Array;
   readonly roadIds: string[];
@@ -372,7 +382,9 @@ export class World {
     this.water.initial = this.water.volume();
     this.water.drained = 0;
     this.tidyClutter();
+    this.refreshStairs(false);
     for (const f of map.furnish ?? []) this.perform({ type: 'furnish', ...f });
+    this.refreshStairs(false);
   }
 
   /** Domům z ručně psaných a starších map přidělí čísla v pořadí, v jakém leží na mapě. */
@@ -451,6 +463,16 @@ export class World {
 
   /** Výška terénu v libovolném bodě. Každý čtverec je bilineární plocha mezi svými rohy, pod zdí může být kolmo uříznutá. */
   ground(x: number, y: number): number {
+    if (this.stairs.size > 0) {
+      const [tx, ty] = [Math.floor(x), Math.floor(y)];
+      const s = this.stairs.get(ty * this.w + tx);
+      const h = s ? stairHeight(s, x - tx, y - ty) : null;
+      if (h !== null) return h;
+    }
+    return this.bareGround(x, y);
+  }
+  /** Výška terénu a dlažby bez vyříznutých schodišť. */
+  bareGround(x: number, y: number): number {
     const tx = Math.min(this.w - 1, Math.max(0, Math.floor(x)));
     const ty = Math.min(this.h - 1, Math.max(0, Math.floor(y)));
     const fx = x - tx;
@@ -1155,7 +1177,7 @@ export class World {
       for (let s = 0; s < SLOTS; s++) {
         const kind = this.clutter.get(t * SLOTS + s);
         const rule = kind === undefined ? undefined : itemRule(this, kind);
-        if (!rule || rule.rampart) continue;
+        if (!rule || rule.rampart || rule.cut) continue;
         const gone = rule.water ? bevel !== 0 && !rule.joins && s !== (bevel + 1) % 4
           : s < CENTER && (pierAt(this, x, y) ? pierAt(this, x + SIDES[s]![0], y + SIDES[s]![1]) !== null : !edgeOf(this, x, y, s) && (rule.edge !== undefined || (!isQuay(this, x, y) && this.depthAt(x + 0.5, y + 0.5) > 0.1)));
         if (gone) { this.clutter.delete(t * SLOTS + s); this.rev.clutter++; }
@@ -1202,7 +1224,9 @@ export class World {
     }
   }
 
-  private readClutter(f: { fields?: string[] | undefined; clutter?: ClutterKinds | undefined; fences?: ClutterKinds | undefined }): void {
+  private readClutter(f: { fields?: string[] | undefined; clutter?: ClutterKinds | undefined; fences?: ClutterKinds | undefined; stairs?: number[] | undefined }): void {
+    this.stairFeet.clear();
+    for (let i = 0; i + 2 < (f.stairs?.length ?? 0); i += 3) if (this.isLand(f.stairs![i]!, f.stairs![i + 1]!)) this.stairFeet.set(this.tile(f.stairs![i]!, f.stairs![i + 1]!), f.stairs![i + 2]!);
     const codes = this.cropIds.map((id) => this.rules.clutter.crops[id]!.code);
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.fields[this.tile(x, y)] = this.isLand(x, y) ? codes.indexOf(f.fields?.[y]?.[x] ?? '') + 1 : 0;
     this.clutter.clear();
@@ -1214,7 +1238,7 @@ export class World {
     each(f.fences, (kind, x, y, k) => { if (itemRule(this, kind)!.place === 'edge') this.fences.set(this.tile(x, y) * 2 + (k & 1), kind); });
   }
 
-  private writeClutter(): { fields: string[]; clutter: ClutterKinds; fences: ClutterKinds } {
+  private writeClutter(): { fields: string[]; clutter: ClutterKinds; fences: ClutterKinds; stairs: number[] } {
     const kinds = (map: Map<number, string>, n: number): ClutterKinds => {
       const out: ClutterKinds = {};
       for (const [k, kind] of [...map].sort((a, b) => a[0] - b[0])) { const t = Math.floor(k / n); (out[kind] ??= []).push(t % this.w, Math.floor(t / this.w), k % n); }
@@ -1223,6 +1247,7 @@ export class World {
     return {
       fields: Array.from({ length: this.h }, (_, y) => Array.from({ length: this.w }, (_, x) => { const k = this.fields[this.tile(x, y)]!; return k === 0 ? '.' : this.rules.clutter.crops[this.cropIds[k - 1]!]!.code; }).join('')),
       clutter: kinds(this.clutter, SLOTS), fences: kinds(this.fences, 2),
+      stairs: [...this.stairFeet].sort((a, b) => a[0] - b[0]).flatMap(([t, h]) => [t % this.w, Math.floor(t / this.w), h]),
     };
   }
 
@@ -1601,6 +1626,29 @@ export class World {
     const { structures } = this.rev;
     this.perform(c);
     if (this.rev.structures !== structures) this.tidyClutter();
+    this.refreshStairs();
+  }
+
+  /** Přepočítá vyříznutá schodiště, když se změnilo vybavení nebo terén. push = voda z místa, které se zvedlo, odteče do okolí. */
+  private refreshStairs(push = true): void {
+    const seen = (): string => `${this.rev.clutter},${this.rev.terrain},${this.rev.structures}`;
+    if (this.stairSeen === seen()) return;
+    const now = new Map<number, Stair>();
+    for (const [k, kind] of [...this.clutter]) {
+      if (!itemRule(this, kind)?.cut) continue;
+      const t = Math.floor(k / SLOTS);
+      const s = stairOf(this, kind, t % this.w, Math.floor(t / this.w), k % SLOTS);
+      if (s) { now.set(t, s); this.stairFeet.set(t, s.foot); continue; }
+      this.clutter.delete(k);
+      this.rev.clutter++;
+      this.events.push({ tile: t, text: 'Schodiště k vodě přišlo o své místo a zmizelo.' });
+    }
+    for (const t of [...this.stairFeet.keys()]) if (!now.has(t)) this.stairFeet.delete(t);
+    const changed = [...new Set([...this.stairs.keys(), ...now.keys()])].filter((t) => JSON.stringify(this.stairs.get(t)) !== JSON.stringify(now.get(t)));
+    this.stairs = now;
+    for (const t of changed) { const [x, y] = [t % this.w, Math.floor(t / this.w)]; this.refreshBed(x - 1, y - 1, x + 1, y + 1); }
+    if (changed.length > 0) { this.rev.terrain++; if (push) { this.pushWater(changed.filter((t) => !now.has(t))); this.water.wakeAll(); } }
+    this.stairSeen = seen();
   }
 
   private perform(c: Command): void {
@@ -1608,6 +1656,17 @@ export class World {
       case 'clutter': {
         const [x, y] = [c.tile % this.w, Math.floor(c.tile / this.w)];
         const key = c.tile * SLOTS + c.slot;
+        const fill = c.kind !== null ? fillGap(this, c.kind, x, y, c.slot) : null;
+        if (fill) {
+          for (const t of fill.tiles) this.clutter.set(t * SLOTS + fill.slot, fill.kind);
+          this.rev.clutter++;
+          break;
+        }
+        const old = this.clutter.get(key);
+        if (c.kind === null && old && itemRule(this, old)?.cut === 'gap') {
+          // Schodiště přes širší mezeru je jedna stavba.
+          for (const [i, j] of gapOf(this, x, y, true, c.slot)?.tiles ?? []) { const k = this.tile(i, j) * SLOTS + c.slot; if (k !== key && this.clutter.get(k) === old) this.clutter.delete(k); }
+        }
         if (c.kind !== null) {
           const why = clutterProblem(this, c.kind, x, y, c.slot);
           if (why) { this.events.push({ tile: c.tile, text: why }); break; }
@@ -1827,7 +1886,11 @@ export class World {
               if (c.craft === null) delete h.craft; else h.craft = c.craft;
               this.rev.structures++;
             }
-            for (const f of ['quoins', 'tall'] as const) {
+            if (c.eaves !== undefined && h.eaves !== (c.eaves ?? undefined)) {
+              if (c.eaves === null) delete h.eaves; else h.eaves = c.eaves;
+              this.rev.structures++;
+            }
+            for (const f of HOUSE_FLAGS) {
               const v = c[f];
               if (v === undefined || h[f] === (v ?? undefined)) continue;
               if (v === null) delete h[f]; else h[f] = v;
@@ -2143,6 +2206,7 @@ export class World {
       this.stepUnit(u, dt);
       this.tread(u, from);
     }
+    this.refreshStairs();
     if (this.tick % 30 === 10) this.updateShores();
     if (this.tick % 15 === 0) { this.flood(15 * dt); this.coverTracks(15 * dt); }
   }
@@ -2356,6 +2420,7 @@ export class World {
     for (const k of Object.keys(w.rev) as (keyof World['rev'])[]) w.rev[k]++;
     w.refreshBed(0, 0, w.w - 1, w.h - 1);
     w.dropLoose(0, 0, w.w - 1, w.h - 1);
+    w.refreshStairs(false);
     w.events.length = 0;
     w.water.depth.set(unpack(f.water.depth));
     w.water.px.set(unpack(f.water.px));

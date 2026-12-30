@@ -5,6 +5,7 @@ import { windmillAt } from '../sim/crafts';
 import type { World } from '../sim/world';
 import { atticWindow, block, CLOTH, dormerWindow, FRAME, plainDoor, STONE, TIMBER, segOf, type Seg, spot, tint } from './houseParts';
 import { type HousePlan, isFlat, type Part } from './housePlan';
+import { cityTower, turret } from './towers';
 import { cross, GOLD, steeple, windTower } from './church';
 import { inBody } from '../sim/houses';
 import { hash, type MeshBuilder, type V3 } from './meshBuilder';
@@ -71,6 +72,33 @@ function wallUnder(m: MeshBuilder, line: V3[], y0: number, c: THREE.Color): void
 
 const OVERHANG = 0.07;
 const THICK = 0.045;
+/** Přesah převislé střechy a sklon jeho zdviženého okraje. */
+const DEEP = 0.15;
+const FLARE = 0.15;
+/** Střecha s převisem nesmí přes hranici čtverce. */
+const hangOf = (p: Part, inset: number): number => (p.eaves ? Math.min(DEEP, inset - 0.01) : OVERHANG);
+/** Krakorce nebo trámy pod převisem: top = spodek střechy u líce zdi, rise = o kolik je na konci převisu níž. */
+function brackets(m: MeshBuilder, s: Seg, kind: 'krakorce' | 'tramy', top: number, out: number, rise: number, wall: THREE.Color): void {
+  m.mark('previs');
+  const n = Math.max(2, Math.round(s.len / 0.15));
+  const wood = kind === 'tramy';
+  const c = wood ? tint(TIMBER, 1.3) : tint(wall, 1.14);
+  const half = wood ? 0.016 : 0.024;
+  for (let i = 0; i < n; i++) {
+    const u = half + ((s.len - half * 2) * i) / (n - 1);
+    // Každý kus má dva stupně, spodní je kratší.
+    for (const [part, a, b] of [[0.94, 0, 0.042], [0.62, 0.042, 0.09]] as const) block(m, s, u - half, u + half, -0.01, out * part, top - rise * part - b, top - rise * part - a + (a === 0 ? 0 : 0.004), a === 0 ? c : tint(c, 0.9));
+  }
+  if (!wood) block(m, s, 0, s.len, -0.01, 0.016, top - 0.12, top - 0.09, tint(wall, 1.1));
+}
+/** Přečnívající kraj ploché střechy: deska na krakorcích a na ní posunutá zídka. */
+function ledge(m: MeshBuilder, s: Seg, left: boolean, right: boolean, kind: 'krakorce' | 'tramy', y0: number, out: number, wall: THREE.Color): Seg {
+  const [l, r] = [left ? out : 0, right ? out : 0];
+  brackets(m, s, kind, y0 - 0.034, out, 0, wall);
+  block(m, s, -l, s.len + r, -0.02, out, y0 - 0.035, y0 + 0.012, tint(wall, 1.08));
+  const a = spot(s, -l, 0, out);
+  return { ...s, a: [a[0], a[2]], len: s.len + l + r, mid: s.mid + l };
+}
 /** Šířka ochozu mezi cimbuřím a střechou. */
 const GUTTER = 0.16;
 const CHIMNEY = new THREE.Color('#8d6a58');
@@ -84,6 +112,7 @@ export function houseRoof(m: MeshBuilder, w: World, plan: HousePlan, insets: num
     // Nad věží větrného mlýna je jeho těleso, viz craftModels.ts.
     if (plan.craft === 'vetrny_mlyn' && p.tiles.length === 1 && p.tiles[0]!.every((v, i) => v === [mill!.x, mill!.y][i])) continue;
     if (plan.body && p.tiles[0]![0] === plan.body.x0 && p.tiles[0]![1] === plan.body.y0) continue;
+    if (p.free >= 0) { cityTower(m, plan, p, 0.5 - insets[p.n - 1]!, wall(...p.tiles[0]!).color, SIDES.map(([dx, dy]) => { let k = 0; while (k < p.n && housesMeet(w, ...p.tiles[0]!, dx, dy, k)) k++; return k; })); continue; }
     if (plan.rule.rank === 'church' && p.tower) {
       const [x, y] = p.tiles[0]!;
       steeple(m, plan, x + 0.5, y + 0.5, plan.base + p.n * plan.rule.floorHeight, 0.5 - insets[p.n - 1]!, wall(x, y).color);
@@ -104,12 +133,13 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
   if (plan.lean) { leanRoof(m, w, plan, p, inset, y0, color, wall); return; }
   const crown = shape === 'parapet' || isFlat(shape);
   if (rule.row && part.length === 1 && !crown && shape !== 'hip' && SIDES.every(([dx, dy]) => !own(sx + dx, sy + dy) || !housesMeet(w, sx, sy, dx, dy, k))) {
-    streetGable(m, w, sx, sy, k, y0, inset, rule.roof.pitch, color, under, wall(sx, sy), seed, shape === 'stepped', plan.north, plan.shed, plan.craft);
+    streetGable(m, w, sx, sy, k, y0, inset, rule.roof.pitch, color, under, wall(sx, sy), seed, shape === 'stepped', plan.north, plan.shed, plan.craft, p.eaves);
     return;
   }
 
   // Za cimbuřím střecha začíná až kousek za zdí, jinak ji přesahuje.
-  const eave = crown ? inset : inset - OVERHANG;
+  const reach = hangOf(p, inset);
+  const eave = crown ? inset : inset - reach;
   const second = crown ? inset + GUTTER : inset;
   const off = Math.max(1e-4, second - eave);
   const line = [0, eave, second, 0.5, 1 - second, 1 - eave];
@@ -241,7 +271,7 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
     const [first, last] = [r.cells[0]!, r.cells[r.cells.length - 1]!];
     const sign = r.d < 2 ? 1 : -1;
     const across = even ? X(first[0] + (sign > 0 ? 1 : 0)) : Y(first[1] + (sign > 0 ? 1 : 0));
-    const hang = crown ? 0 : OVERHANG;
+    const hang = crown ? 0 : reach;
     // Na hranici čtverce střecha nekončí okapem, a tak tam není o co uhýbat.
     const shift = (v: number, convex: boolean): number => (Math.abs(v - Math.round(v)) < EPS ? 0 : convex ? hang : -hang);
     const lo = even ? Y(first[1]) : X(first[0]);
@@ -258,9 +288,11 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
     return { r, lo, hi, plane: (x: number, z: number): number => y0 + 0.52 * rise + pitch * ((s.a[0] - x) * nx + (s.a[1] - z) * nz) };
   }) : [];
   const planesAt = (a: number, b: number): Plane[] => halves.filter(({ r, lo, hi }) => { const v = r.d % 2 === 0 ? b : a; return v >= lo && v <= hi; }).map(({ plane }) => plane);
+  /** Převis je zdvižený, aby nezakryl okna pod sebou. */
+  const climb = (v: number): number => (crown ? Math.max(0, v) * pitch : v < 0 && p.eaves ? v * Math.min(pitch, FLARE) : pitch * Math.max(-1, v));
   /** Výška střechy v libovolném bodě. */
   const height = (x: number, z: number): number => {
-    let h = y0 + pitch * Math.max(crown ? 0 : -1, dist(x, z) - off);
+    let h = y0 + climb(dist(x, z) - off);
     for (const { r, lo, hi, plane } of halves) {
       const [v, p, q] = r.d % 2 === 0 ? [z, Y(lo), Y(hi + 1)] : [x, X(lo), X(hi + 1)];
       if (v >= p && v <= q) h = Math.min(h, plane(x, z));
@@ -270,7 +302,7 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
   // Stupňovitý štít stojí místo přesahu střechy.
   const stepped = shape === 'stepped' && !leaning ? gables : [];
   const bare = new Set(stepped.flatMap((r) => r.cells.map(([a, b]) => b * gw + a)));
-  const at = (a: number, b: number, drop = 0): V3 => [X(a), y0 + pitch * Math.max(crown ? 0 : -1, far(a, b) - off) - drop, Y(b)];
+  const at = (a: number, b: number, drop = 0): V3 => [X(a), y0 + climb(far(a, b) - off) - drop, Y(b)];
   const lower = (p: V3): V3 => [p[0], p[1] - THICK, p[2]];
   const face = !crown || pitch > 0 ? color : rule.look === 'desert' ? tint(wall(sx, sy).color, 1.06) : new THREE.Color(rule.look === 'town' ? '#b09a80' : '#8f897d');
 
@@ -311,7 +343,8 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
   }
 
   for (const r of stepped) { const s = segFor(r); steps(m, s, y0, pitch, wall(s.x, s.y).color); }
-  if (crown) for (const r of runs) if (r.kind === 'eave') { const flip = r.d === 0 || r.d === 3; rail(m, segFor(r), flip ? r.convex[1] : r.convex[0], flip ? r.convex[0] : r.convex[1], y0, wall(sx, sy).color, rule.look, shape); }
+  if (!crown && p.eaves) for (const r of runs) if (r.kind === 'eave' && !skip.has(r)) brackets(m, segFor(r), p.eaves, y0 - THICK, reach, reach * Math.min(pitch, FLARE), wall(sx, sy).color);
+  if (crown) for (const r of runs) if (r.kind === 'eave') { const flip = r.d === 0 || r.d === 3; const [left, right] = flip ? [r.convex[1], r.convex[0]] : r.convex; const s = segFor(r); rail(m, p.eaves ? ledge(m, s, left, right, p.eaves, y0, Math.min(0.09, reach), wall(sx, sy).color) : s, left, right, y0, wall(sx, sy).color, rule.look, shape); }
   if (isFlat(shape)) flatTop(m, plan, p, inset, y0, color, wall(sx, sy).color);
   if (!leaning && shape !== 'stepped') for (const r of gables) {
     const s = segFor(r);
@@ -348,6 +381,13 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
     if (plan.sacred) cross(m, cx, cz, top + 0.1, true);
     else m.box(cx, cz, 0.06, 0.06, top + 0.05, top + 0.09, GOLD);
     return;
+  }
+  if (plan.turret === p) {
+    // Doprostřed střechy; u zalomené části na čtverec, který je středu nejblíž.
+    const [cx, cz] = [xs.reduce((a, b) => a + b, 0) / part.length + 0.5, ys.reduce((a, b) => a + b, 0) / part.length + 0.5];
+    const on = here.has(w.tile(Math.floor(cx - 0.01), Math.floor(cz - 0.01))) && here.has(w.tile(Math.floor(cx + 0.01), Math.floor(cz + 0.01)));
+    const [tx, tz] = on ? [cx, cz] : part.map(([x, y]): [number, number] => [x + 0.5, y + 0.5]).reduce((a, b) => (Math.hypot(b[0] - cx, b[1] - cz) < Math.hypot(a[0] - cx, a[1] - cz) ? b : a));
+    turret(m, tx, tz, Math.max(y0, height(tx, tz)), y0, seed, color, wall(sx, sy).color, rule.look === 'desert');
   }
   if (rule.look === 'castle' && part.length >= 6 && pitch > 0 && !attached) belfry(m, part, height, color);
   if (crown) return;
@@ -640,7 +680,7 @@ function chimney(m: MeshBuilder, x: number, z: number, y0: number, roof: number,
 }
 
 /** Městský dům na jeden čtverec: štít míří do ulice, okapy k sousedům. */
-function streetGable(m: MeshBuilder, w: World, x: number, y: number, k: number, y0: number, inset: number, pitch: number, color: THREE.Color, under: THREE.Color, top: Top, seed: number, stepped: boolean, north: boolean, shed: boolean, craft: string | null): void {
+function streetGable(m: MeshBuilder, w: World, x: number, y: number, k: number, y0: number, inset: number, pitch: number, color: THREE.Color, under: THREE.Color, top: Top, seed: number, stepped: boolean, north: boolean, shed: boolean, craft: string | null, eaves: Part['eaves'] = null): void {
   const wall = top.color;
   const joined = SIDES.map(([dx, dy]) => housesMeet(w, x, y, dx, dy, k));
   const free = (a: number, b: number): number => Number(!joined[a]!) + Number(!joined[b]!);
@@ -653,22 +693,33 @@ function streetGable(m: MeshBuilder, w: World, x: number, y: number, k: number, 
   const [v0, v1] = [back ? 0 : inset, front ? 1 : 1 - inset];
   const mid = (u0 + u1) / 2;
   const ridge = y0 + pitch * (mid - u0);
-  const [e0, e1] = [left ? 0 : OVERHANG, right ? 0 : OVERHANG];
+  const deep = eaves ? Math.min(DEEP, inset - 0.01) : OVERHANG;
+  const lift = eaves ? Math.min(pitch, FLARE) : pitch;
+  const [e0, e1] = [left ? 0 : deep, right ? 0 : deep];
   const [a, b] = [u0 - e0, u1 + e1];
-  const [ha, hb] = [y0 - pitch * e0, y0 - pitch * e1];
-  const hang = stepped ? 0 : OVERHANG;
+  const [ha, hb] = [y0 - lift * e0, y0 - lift * e1];
+  const hang = stepped ? 0 : deep;
   const [s, t] = [back ? 0 : v0 - hang, front ? 1 : v1 + hang];
   const down = (p: V3): V3 => [p[0], p[1] - THICK, p[2]];
   const slope = (p: V3, q: V3, r: V3, o: V3): void => { m.quad(p, q, r, o, color); m.quad(down(o), down(r), down(q), down(p), under); };
-  slope(P(b, hb, t), P(b, hb, s), P(mid, ridge, s), P(mid, ridge, t));
-  slope(P(a, ha, s), P(a, ha, t), P(mid, ridge, t), P(mid, ridge, s));
+  slope(P(u1, y0, t), P(u1, y0, s), P(mid, ridge, s), P(mid, ridge, t));
+  slope(P(u0, y0, s), P(u0, y0, t), P(mid, ridge, t), P(mid, ridge, s));
+  if (!right) slope(P(b, hb, t), P(b, hb, s), P(u1, y0, s), P(u1, y0, t));
+  if (!left) slope(P(a, ha, s), P(a, ha, t), P(u0, y0, t), P(u0, y0, s));
   const board = (p: V3, q: V3): void => m.quad(down(p), down(q), q, p, under);
   if (!right) board(P(b, hb, t), P(b, hb, s));
   if (!left) board(P(a, ha, s), P(a, ha, t));
-  board(P(a, ha, t), P(mid, ridge, t));
-  board(P(mid, ridge, t), P(b, hb, t));
-  board(P(b, hb, s), P(mid, ridge, s));
-  board(P(mid, ridge, s), P(a, ha, s));
+  board(P(u0, y0, t), P(mid, ridge, t));
+  board(P(mid, ridge, t), P(u1, y0, t));
+  board(P(u1, y0, s), P(mid, ridge, s));
+  board(P(mid, ridge, s), P(u0, y0, s));
+  if (!left) { board(P(a, ha, t), P(u0, y0, t)); board(P(u0, y0, s), P(a, ha, s)); }
+  if (!right) { board(P(u1, y0, t), P(b, hb, t)); board(P(b, hb, s), P(u1, y0, s)); }
+  if (eaves) {
+    const under = (d: number, line: number): void => brackets(m, along ? segOf(x, y, d, x + line, y + v0, y + v1) : segOf(x, y, d, y + 1 - line, x + v0, x + v1), eaves, y0 - THICK, deep, deep * lift, wall);
+    if (!right) under(along ? 0 : 3, u1);
+    if (!left) under(along ? 2 : 1, u0);
+  }
   m.tri(P(u0, y0, v1), P(u1, y0, v1), P(mid, ridge, v1), wall);
   m.tri(P(u1, y0, v0), P(u0, y0, v0), P(mid, ridge, v0), wall);
   for (const near of [true, false]) {

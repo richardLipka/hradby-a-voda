@@ -4,7 +4,7 @@ import { CLOTH, FRAME, TIMBER, tint } from './houseParts';
 import { hash, MeshBuilder, type V3 } from './meshBuilder';
 
 /** Společné kousky modelů drobné zástavby: sudy, kola, květiny, nádrže. */
-export interface Look { seed: number; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž, stan nebo molo spojené se sousedními čtverci. */ pool?: Pool; /** Věc na hraně nad vodou: o kolik níž končí schody, kolik místa má na délku a z čeho je kraj. */ foot?: number; room?: number; quay?: 'stone' | 'sand' | 'wood'; /** Oheň bez plamenů; ty se ve hře mihotají zvlášť. */ cold?: boolean }
+export interface Look { seed: number; /** Schodiště klesá na druhou stranu. */ flip?: boolean; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž, stan nebo molo spojené se sousedními čtverci. */ pool?: Pool; /** Věc na hraně nad vodou: o kolik níž končí schody, kolik místa má na délku a z čeho je kraj. */ foot?: number; room?: number; quay?: 'stone' | 'sand' | 'wood'; /** Oheň bez plamenů; ty se ve hře mihotají zvlášť. */ cold?: boolean }
 /** joins = pokračuje na stranu (pořadí SIDES), corners = i na čtverec za rohem po této straně, center = kde stojí ozdoba a jak je velká. */
 export interface Pool { joins: boolean[]; corners: boolean[]; center: { x: number; z: number; size: number } | null;
   /** Devět stanů do čtverce: pavilon s otevřenými stěnami, celý ho kreslí prostřední čtverec. */

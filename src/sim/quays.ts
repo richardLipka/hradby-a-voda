@@ -67,7 +67,7 @@ export function quayLevels(w: World, tiles: number[], wish: QuayWish, level: num
 export function bevelAt(w: World, x: number, y: number): number {
   if (x < 1 || y < 1 || x > w.w - 2 || y > w.h - 2) return 0;
   const t = w.tile(x, y);
-  if (w.quays[t] !== NO_QUAY || w.structures[t] || w.rocks[t]! > 0 || w.viaductAt(x, y)) return 0;
+  if (w.stairs.get(t)?.cut === 'gap' || w.quays[t] !== NO_QUAY || w.structures[t] || w.rocks[t]! > 0 || w.viaductAt(x, y)) return 0;
   const at = (dx: number, dy: number): number => { const n = w.tile(x + dx, y + dy); return w.structures[n] ? NO_QUAY : w.quays[n]!; };
   const near = SIDES.map(([dx, dy]) => at(dx, dy));
   const d = near.findIndex((v, i) => v !== NO_QUAY && near[(i + 1) % 4] === v && near[(i + 2) % 4] === NO_QUAY && near[(i + 3) % 4] === NO_QUAY);
@@ -107,7 +107,9 @@ export function quayDrop(w: World, x: number, y: number, d: number): number {
   if (!isQuay(w, x, y)) return 0;
   const [dx, dy] = SIDES[d]!;
   const own = w.corners(x, y)[0];
-  const next = Math.min(...[0.05, 0.5, 0.95].map((u) => w.ground(x + (dx === 0 ? u : dx > 0 ? 1.001 : -0.001), y + (dy === 0 ? u : dy > 0 ? 1.001 : -0.001))));
+  // Výřez se schody v sousední dlažbě si stěny kreslí sám.
+  const beside = w.isLand(x + dx, y + dy) && isQuay(w, x + dx, y + dy);
+  const next = beside ? w.corners(x + dx, y + dy)[0] : Math.min(...[0.05, 0.5, 0.95].map((u) => w.ground(x + (dx === 0 ? u : dx > 0 ? 1.001 : -0.001), y + (dy === 0 ? u : dy > 0 ? 1.001 : -0.001))));
   return Math.max(0, own - next);
 }
 

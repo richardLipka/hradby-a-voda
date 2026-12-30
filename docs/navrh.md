@@ -285,6 +285,9 @@ Drobná zástavba je v `clutter.json`, pravidla v `src/sim/clutter.ts`, náhodn�
   s `water`, patří na vodu a zády ke zdi. Z hrany visí schody k vodě (jedno rameno podél zdi, nebo dvě, která se sejdou na podestě a dolů vedou společně)
   a žebříky; `edge` je největší výška, na kterou stačí, a dole končí kousek pod hladinou, na dně nebo na molu pod zdí. Velká kamenná pacholata stojí za obrubou.
   Schody jsou zděné z lomového kamene, nebo tesané z prken na kůlech. Žebřík stojí šikmo ve vodě a opírá se o hranu, ve zdi může být výklenek s dubovými příčlemi.
+- **Vyříznutá schodiště** (`src/sim/stairs.ts`, pole `cut`): podél hrany (`along`), kolmo dovnitř (`in`), nebo přes celou mezeru v nábřeží (`gap`, nejvýš 3 čtverce).
+  Je to skutečný zářez: `ground` v něm vrací výšku stupně, takže se po něm dá sejít a voda do něj zateče. Pata se určí při stavbě podle hladiny a ukládá se (`stairs`).
+  Do mezery se místo jakýchkoli schodů postaví schodiště přes celou její šířku (`fills`), stejně ji přednostně vyplní i náhodné vybavení.
 - **Materiály**: kamenná věc (`stone`) stojí na kameni nebo na zemi, na prkna nábřeží ani mola nepatří; dřevěná smí na cokoli. Když se dlažba předělá na prkna,
   kamenné věci se vymění za dřevěnou náhradu (`wood`), nebo zmizí. Podklad určuje `baseOf` v `src/sim/edges.ts`.
 - **Hrana** (`src/sim/edges.ts`) je společný popis kraje nad vodou: strana nábřeží, jeho šikmý kraj, nebo volná strana mola. Věci s `pier` patří i na molo,
@@ -484,3 +487,13 @@ Do terénu pod hladinou moře, který s mořem sousedí, moře nateče; bilance 
 2. stavidlo,
 3. první nepřítel a jednoduchý boj,
 4. soupeř řízený počítačem.
+
+## Věže domů
+
+- **Věžička** (`turret`): vesnický dům 2 × 3 (největší, jaký se ve vesnici spojí) nese na hřebeni zvoničku nebo holubník, v poušti větrací věžičku s kupolí. Sám se tak rozhodne asi u 7 domů z 10.
+- **Městská věž** (`isCityTower`): sloupec celý z kamene nebo cihel, aspoň o dvou podlažích, který převyšuje všechny domy, jichž se dotýká. Stojí sama, roste z vlastního domu, nebo z řady.
+  Z řady cizích domů se věž udělá sama až při převýšení o dvě podlaží, o jedno jen na přání hráče. Cizí nižší dům se jí dotýká jen po svou střechu (`housesMeet`).
+- Ve městě je renesanční (altána, florentský ochoz, lucerna; bez střechy cimbuří s vlaštovčími ocasy nebo terasa s balustrádou), v poušti islámská (kiosk s kupolí, tambur s kupolí; bez střechy stupňovité cimbuří nebo balustráda, zdivo v pruzích).
+- Hráč volí ve výběru stavby věž (`tower`) i její střechu (`roofed`), jinak rozhodne číslo domu. Mešity, severské domy u vody a domy na mostě nechávají své vlastní tvary; u prvních dvou je volba „ano“ přebije.
+- **Převislá střecha** (`eaves` u domu, `Part.eaves` v plánu): zděný městský nebo hradní dům od tří podlaží ji má asi v 6 případech z 10, na přání hráče už od dvou. Nese ji řada kamenných krakorců nebo dřevěných trámů.
+  Okap je mírně zdvižený, aby nezakryl okna, a nikdy nepřesáhne čtverec. Na ploché střeše je na krakorcích předsunutá zídka. Hradní cimbuří a atika mají krakorce vlastní, kupole převis nemá.

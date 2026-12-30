@@ -25,6 +25,12 @@ export interface HouseTile {
   /** Nárožní kameny a vysoká okna přes dvě patra; když chybí, rozhodne dům sám. */
   quoins?: boolean;
   tall?: boolean;
+  /** Věžička na velkém vesnickém domě, u města věž ze sloupce, který převyšuje sousedy; když chybí, rozhodne dům sám. */
+  tower?: boolean;
+  /** Má věž střechu, nebo nahoře volnou plošinu? Když chybí, rozhodne dům sám. */
+  roofed?: boolean;
+  /** Převislá střecha vyššího zděného domu a co ji nese; když chybí, rozhodne dům sám. */
+  eaves?: Eaves;
   /** Řemeslo z houses.json, nebo NO_CRAFT; když chybí, pozná se podle stavby a okolí (crafts.ts). */
   craft?: string;
   /** Zdi u vody s mlýnským kolem, molem nebo lávkou; doplňuje je simulace. */
@@ -55,6 +61,11 @@ export const isMasonry = (m: HouseMaterialRule): boolean => m.style === 'stone' 
 
 const firstKey = (o: object): string => Object.keys(o)[0]!;
 
+export const EAVES = { krakorce: 'kamenné krakorce', tramy: 'dřevěné trámy', ne: 'bez převisu' } as const;
+export type Eaves = keyof typeof EAVES;
+/** Zdobení, které hráč zapíná a vypíná celému domu. */
+export const HOUSE_FLAGS = ['quoins', 'tall', 'tower', 'roofed'] as const;
+
 /** Doplní, co v mapě chybí; domy ze starších map jsou vesnické, hrázděné a přízemní. */
 export function houseTile(h: Partial<HouseTile> | undefined, rules: Rules): HouseTile {
   const { styles, materials } = rules.houses;
@@ -67,11 +78,12 @@ export function houseTile(h: Partial<HouseTile> | undefined, rules: Rules): Hous
   // Horní podlaží vyříznout nejde, nebylo by co podpírat.
   const cuts = (Array.isArray(h?.cuts) ? h.cuts : []).filter((e, i, all) => Number.isInteger(e?.k) && e.k >= 0 && e.k < floors.length - 1 && all.findIndex((o) => o?.k === e.k) === i)
     .map(({ k, look, extras }): HouseCut => ({ k, ...(look !== undefined && look in CUT_LOOKS ? { look } : {}), ...(Array.isArray(extras) ? { extras: extras.filter((e) => e in CUT_EXTRAS) } : {}) }));
-  const flags = Object.fromEntries((['quoins', 'tall'] as const).filter((f) => typeof h?.[f] === 'boolean').map((f) => [f, h![f]]));
+  const flags = Object.fromEntries(HOUSE_FLAGS.filter((f) => typeof h?.[f] === 'boolean').map((f) => [f, h![f]]));
   const shore = (Array.isArray(h?.shore) ? h.shore : []).filter((e) => SIDES[e?.d] && SHORE_KINDS.includes(e.kind) && (e.kind !== 'rybnik' || (Array.isArray(e.at) && e.at.length === 2 && e.at.every(Number.isInteger))))
     .map(({ d, kind, at, race }): Shore => ({ d, kind, ...(kind === 'rybnik' ? { at: [at![0], at![1]] } : {}), ...(kind === 'kolo' ? readRace(race) : {}) }));
   const craft = h?.craft !== undefined && (h.craft === 'zadne' || rules.houses.crafts[h.craft]?.rank === rule.rank) ? { craft: h.craft } : {};
-  return { style, floors, unit: h?.unit ?? 0, ...flags, ...craft, ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
+  const eaves = h?.eaves !== undefined && Object.hasOwn(EAVES, h.eaves) ? { eaves: h.eaves } : {};
+  return { style, floors, unit: h?.unit ?? 0, ...flags, ...eaves, ...craft, ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
 }
 
 export const houseStyle = (w: World, s: Structure): HouseStyleRule => w.rules.houses.styles[s.house!.style]!;
@@ -113,7 +125,50 @@ export function housesMeet(w: World, x: number, y: number, dx: number, dy: numbe
   const o = w.isLand(x + dx, y + dy) ? w.structureAt(x + dx, y + dy) : null;
   if (o?.type !== 'house' || !o.house) return false;
   if (sameUnit(s, o)) return o.house.floors.length > k;
-  return houseStyle(w, s).row && o.house.style === s.house!.style && !s.ruined && !o.ruined && isShed(w, x, y) === isShed(w, x + dx, y + dy);
+  if (!houseStyle(w, s).row || o.house.style !== s.house!.style || s.ruined || o.ruined || isShed(w, x, y) !== isShed(w, x + dx, y + dy)) return false;
+  // Věž nad střechou cizího nižšího domu stojí volně.
+  return k < o.house.floors.length || !rowTower(w, x, y) || unitBase(w, x, y) + k * houseStyle(w, s).floorHeight < unitBase(w, x + dx, y + dy) + houseHeight(w, o) - 0.02;
+}
+
+// ---------------------------------------------------------------- věže domů
+
+/** Sloupec města celý z kamene nebo cihel, aspoň o dvou podlažích: jen z něj může být věž. */
+function towerStuff(w: World, x: number, y: number): boolean {
+  const s = w.structureAt(x, y);
+  return s?.type === 'house' && !s.ruined && houseStyle(w, s).rank === 'town' && s.house!.floors.length >= 2 && !w.viaductAt(x, y)
+    && s.house!.floors.every((m) => ['stone', 'brick'].includes(w.rules.houses.materials[m]!.style)) && !leanOf(w, unitTiles(w, x, y));
+}
+/** O kolik podlaží sloupec převyšuje nejvyšší dům, kterého se dotýká: 0 nemůže být věží, Infinity stojí sám. */
+export function towerRise(w: World, x: number, y: number): number {
+  if (!towerStuff(w, x, y)) return 0;
+  const s = w.structureAt(x, y)!;
+  const h = houseStyle(w, s).floorHeight;
+  let rise = Infinity;
+  for (const [dx, dy] of SIDES) {
+    if (!housesMeet(w, x, y, dx, dy, 0)) continue;
+    const o = w.structureAt(x + dx, y + dy)!;
+    const top = sameUnit(s, o) ? o.house!.floors.length : Math.ceil((unitBase(w, x + dx, y + dy) + houseHeight(w, o) - unitBase(w, x, y)) / h - 0.03);
+    rise = Math.min(rise, s.house!.floors.length - top);
+  }
+  return Math.max(0, rise);
+}
+/** Může být ze čtverce věž, a přeje si ji dům? Z řady cizích domů sama vyroste, jen když je převyšuje o dvě podlaží. */
+export function isCityTower(w: World, x: number, y: number): boolean {
+  const s = w.structureAt(x, y)!;
+  if (s.house!.tower === false) return false;
+  const rise = towerRise(w, x, y);
+  if (rise === 0) return false;
+  return s.house!.tower === true || rise >= 2 || SIDES.every(([dx, dy]) => !housesMeet(w, x, y, dx, dy, 0) || sameUnit(s, w.structureAt(x + dx, y + dy)));
+}
+const rowTowers = new WeakMap<World, { s: number; t: number; map: Map<number, boolean> }>();
+/** Totéž s pamětí, ptá se na to každý kus zdi. */
+function rowTower(w: World, x: number, y: number): boolean {
+  let m = rowTowers.get(w);
+  if (m?.s !== w.rev.structures || m.t !== w.rev.terrain) rowTowers.set(w, m = { s: w.rev.structures, t: w.rev.terrain, map: new Map() });
+  const t = w.tile(x, y);
+  let v = m.map.get(t);
+  if (v === undefined) m.map.set(t, v = isCityTower(w, x, y));
+  return v;
 }
 
 /** Přízemní čtverec celý ze dřeva: podle okolí z něj bývá kůlna. */
@@ -630,6 +685,10 @@ export const floorsText = (n: number): string => `${n} podlaží`;
 
 export const floorCost = (rules: Rules, material: string, floors = 1): [string, number][] => Object.entries(rules.houses.materials[material]!.cost).map(([r, n]) => [r, n * floors]);
 
+/** Kolik čtverců má největší vesnický dům, 2 × 3. */
+export const HALL = 6;
+/** Smí na domě být věžička? Jen na vesnickém o půdorysu 2 × 3. */
+export const canTurret = (w: World, tiles: [number, number][]): boolean => tiles.length >= HALL && houseStyle(w, w.structureAt(...tiles[0]!)!).rank === 'village' && !w.viaductAt(...tiles[0]!);
 /** Jak dlouhý smí být městský dům v řadě: 1 až 3 čtverce podle jeho čísla, ať ulice není jednotvárná. */
 export function rowLength(rule: HouseStyleRule, unit: number): number {
   let h = Math.imul(unit ^ 0x9e3779b9, 0x85ebca6b);
@@ -659,7 +718,9 @@ export function joinHouse(w: World, x: number, y: number): void {
     const straight = Math.max(...xs) === Math.min(...xs) || Math.max(...ys) === Math.min(...ys);
     const big = s.house!.big === true;
     if (w.viaductAt(x, y) !== w.viaductAt(px, py) || big !== (o.house!.big === true) || o.house!.plaster !== s.house!.plaster || woodLow(w, o) !== woodLow(w, s)) { apart.add(o.house!.unit); continue; }
-    const fits = (big ? all.length <= rule.block : all.length <= (rule.row ? rowLength(rule, o.house!.unit) : rule.tiles) && (!rule.row || ((straight || rule.bends) && mine.length === 1)))
+    // Vesnický dům smí být i statek 2 × 3.
+    const farm = rule.rank === 'village' && all.length <= HALL && Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys) <= 3 && Math.max(...xs) > Math.min(...xs) && Math.max(...ys) > Math.min(...ys);
+    const fits = (big ? all.length <= rule.block : farm || all.length <= (rule.row ? rowLength(rule, o.house!.unit) : rule.tiles) && (!rule.row || ((straight || rule.bends) && mine.length === 1)))
       && Math.max(...bases) - Math.min(...bases) <= rule.spread * LEVEL_H + 1e-9;
     if (!fits) { apart.add(o.house!.unit); continue; }
     unit ||= o.house!.unit;
@@ -674,6 +735,7 @@ export function joinHouse(w: World, x: number, y: number): void {
   // Vzhled si nový čtverec převezme od domu, ke kterému patří.
   const kin = mine.map(([i, j]) => w.structureAt(i, j)!).find((o) => o !== s)?.house;
   if (kin) { if (kin.craft === undefined) delete s.house!.craft; else s.house!.craft = kin.craft; }
-  if (kin) for (const f of ['quoins', 'tall'] as const) if (kin[f] === undefined) delete s.house![f]; else s.house![f] = kin[f];
+  if (kin) { if (kin.eaves === undefined) delete s.house!.eaves; else s.house!.eaves = kin.eaves; }
+  if (kin) for (const f of HOUSE_FLAGS) if (kin[f] === undefined) delete s.house![f]; else s.house![f] = kin[f];
   for (const [i, j] of mine) w.structureAt(i, j)!.house!.unit = unit;
 }

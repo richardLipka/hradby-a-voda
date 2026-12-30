@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CUT_SIZE, stepCount } from '../sim/stairs';
 import { smallBoat } from './boats';
 import { alt, barrel, bench, crate, type Draw, IRON, type Look, log, PALE, sack, WICKER, WOOD } from './clutterParts';
 import { STONE, TIMBER, tint } from './houseParts';
@@ -55,6 +56,67 @@ function woodFlight(m: MeshBuilder, o: Look, a: number, b: number, z0: number, z
     m.box(a + (i + 0.5) * w, (lo + hi) / 2 + 0.012 * (hash(o.seed, i, 17) - 0.5), Math.abs(w) * 0.88 + 0.012, hi - lo + long, y - 0.032, y, tint(WOOD, 0.72 + 0.3 * hash(o.seed, i, 18)));
   });
   for (const z of [lo + 0.03, hi - 0.03]) m.branch([a, h0 - 0.085, z], [b, h1 - 0.055, z], 0.03, 0.03, tint(TIMBER, 1.05), 4);
+}
+/** Rozměry výřezů, stejné jako v pravidlech světa. */
+const [ALONG, NOTCH, DEEP] = [CUT_SIZE.along.deep, CUT_SIZE.in.half, CUT_SIZE.in.deep];
+/** Obezděná nebo obedněná stěna výřezu od bodu k bodu, nahoře s lemem v rovině dlažby. */
+function lining(m: MeshBuilder, o: Look, wood: boolean, [x0, z0]: [number, number], [x1, z1]: [number, number], top: (u: number) => number, foot: number): void {
+  const c = wood ? WOOD : stoneOf(o);
+  const along = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+  const len = along ? Math.abs(x1 - x0) : Math.abs(z1 - z0);
+  const [mx, mz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+  const put = (u0: number, u1: number, y0: number, y1: number, thick: number, k: THREE.Color): void => {
+    const u = (u0 + u1) / 2 - 0.5;
+    m.box(mx + (along ? u * len : 0), mz + (along ? 0 : u * len), along ? (u1 - u0) * len : thick, along ? thick : (u1 - u0) * len, y0, y1, k);
+  };
+  put(0, 1, foot - 0.05, top(0.5) - 0.002, 0.02, tint(c, 0.5));
+  const h = wood ? 0.115 : 0.12;
+  for (let row = 0, y = -0.004; y > foot; row++, y -= h) {
+    if (wood) { put(0, 1, Math.max(foot, y - h + 0.01), y, 0.034, tint(c, 0.62 + 0.22 * hash(o.seed, row, 31))); continue; }
+    const n = Math.max(2, Math.round(len / 0.22));
+    for (let i = -1; i < n; i++) {
+      const [a, b] = [Math.max(0, (i + (row % 2 ? 0.5 : 1)) / n), Math.min(1, (i + (row % 2 ? 1.5 : 2)) / n)];
+      if (b - a > 0.05) put(a + 0.01, b - 0.01, Math.max(foot, y - h + 0.01), y, 0.034, tint(c, 0.76 + 0.26 * hash(o.seed, row, i, 32)));
+    }
+  }
+  const k = wood ? 1 : 3;
+  for (let i = 0; i < k; i++) put(i / k + 0.004, (i + 1) / k - 0.004, -0.05, 0.03, 0.085, tint(c, (wood ? 0.8 : 1) + 0.12 * hash(o.seed, i, 33)));
+}
+/** Kamenné stupně kolmo k hraně: nahoře u z = deep, dole u vody. Široké rameno je v řadě z více desek. */
+function inwardStone(m: MeshBuilder, o: Look, half: number, deep: number, foot: number, slab = 0.6): void {
+  const c = stoneOf(o);
+  const n = stepCount(-foot);
+  // Čelo dlažby nad prvním stupněm.
+  m.box(0, deep + 0.008, half * 2, 0.02, foot - 0.05, -0.001, tint(c, 0.82));
+  for (let i = 0; i < n; i++) {
+    const y = (foot * (i + 1)) / n;
+    const z = deep * (1 - (i + 0.5) / n);
+    m.box(0, z, half * 2 - 0.002, deep / n, foot - 0.3, y - 0.04, tint(c, 0.6));
+    const k = Math.max(1, Math.round((half * 2) / slab));
+    const shift = k > 1 && i % 2 ? 0.5 / k : 0;
+    for (let j = 0; j <= k; j++) {
+      const [a, b] = [Math.max(0, j / k - shift), Math.min(1, (j + 1) / k - shift)];
+      if (b - a < 0.02) continue;
+      // Uprostřed jsou stupně prošlapané, proto jsou krajní desky o chlup výš.
+      const worn = 0.012 * hash(o.seed, i, j, 34);
+      m.box(((a + b) / 2 - 0.5) * half * 2, z - 0.006, (b - a) * half * 2 - 0.006, deep / n + 0.012, y - 0.048, y - worn, tint(c, 0.92 + 0.18 * hash(o.seed, i, j, 35)));
+    }
+  }
+}
+/** Dřevěné stupně ve výřezu: prkna na podstupnicích, na šířku podepřená kůly. */
+function boarded(m: MeshBuilder, o: Look, [a, b]: [number, number], [z0, z1]: [number, number], foot: number, run: 'x' | 'z', open = 0): void {
+  const n = stepCount(-foot);
+  const [cx, cz, w, d] = [(a + b) / 2, (z0 + z1) / 2, Math.abs(b - a), Math.abs(z1 - z0)];
+  if (run === 'x') m.box(a - Math.sign(b - a) * 0.008, cz, 0.02, d, foot - 0.05, -0.001, tint(WOOD, 0.6)); else m.box(cx, z0 + 0.008, w, 0.02, foot - 0.05, -0.001, tint(WOOD, 0.6));
+  for (let i = 0; i < n; i++) {
+    const y = (foot * (i + 1)) / n;
+    const u = (i + 0.5) / n;
+    const [x, z] = run === 'x' ? [a + (b - a) * u, cz] : [cx, z0 + (z1 - z0) * u];
+    const [sx, sz] = run === 'x' ? [w / n, d - 0.03] : [w - (open ? 0.006 : 0.03), d / n];
+    m.box(x, z, sx, sz, foot - 0.3, y - 0.034, tint(WOOD, 0.42 + 0.1 * hash(o.seed, i, 36)));
+    m.box(x, z, sx + (run === 'x' ? 0.014 : 0), sz + (run === 'z' ? 0.014 : 0), y - 0.034, y, tint(WOOD, 0.74 + 0.28 * hash(o.seed, i, 37)));
+  }
+  if (open) for (const s of [-1, 1]) stake(m, s * (open - 0.06), 0.03, foot - 0.3, foot + 0.42);
 }
 /** Kůl s osekanou hlavou. */
 const stake = (m: MeshBuilder, x: number, z: number, y0: number, y1: number, r = 0.028): void => {
@@ -187,6 +249,40 @@ export const QUAYSIDE: Record<string, Draw> = {
     m.box(0, 0.045, 0.27, 0.17, -0.02, 0.034, tint(c, 0.82));
     m.prism(0.19, 0.1, 6, 0.024, 0.02, -0.03, 0.19, (i) => alt(TIMBER, i));
   },
+  schody_podel(m, o) {
+    const [foot, s] = [o.foot ?? SHOWN, o.flip ? -1 : 1];
+    stoneFlight(m, o, -0.5 * s, 0.5 * s, 0, ALONG, 0, foot, foot - 0.02);
+    m.box(-0.508 * s, ALONG / 2, 0.02, ALONG, foot - 0.05, -0.001, tint(stoneOf(o), 0.82));
+    lining(m, o, false, [-0.5, ALONG], [0.5, ALONG], () => 0, foot);
+    // Čelo výřezu na dolním konci; na horním se přichází z dlažby.
+    lining(m, o, false, [0.5 * s, 0], [0.5 * s, ALONG], () => 0, foot);
+  },
+  schody_podel_drevo(m, o) {
+    const [foot, s] = [o.foot ?? SHOWN, o.flip ? -1 : 1];
+    boarded(m, o, [-0.5 * s, 0.5 * s], [0, ALONG], foot, 'x');
+    lining(m, o, true, [-0.5, ALONG], [0.5, ALONG], () => 0, foot);
+    lining(m, o, true, [0.5 * s, 0], [0.5 * s, ALONG], () => 0, foot);
+    stake(m, -0.44 * s, 0.03, foot, 0.3);
+    stake(m, 0.44 * s, 0.03, foot - 0.3, 0.3);
+    m.branch([-0.47 * s, 0.27, 0.03], [0.47 * s, 0.27, 0.03], 0.015, 0.014, tint(WOOD, 0.9), 5);
+    for (const x of [-0.44, 0.44]) lashing(m, x, 0.265, 0.03, 0.034);
+  },
+  schody_zarez(m, o) {
+    const foot = o.foot ?? SHOWN;
+    inwardStone(m, o, NOTCH, DEEP, foot);
+    for (const s of [-1, 1]) lining(m, o, false, [s * NOTCH, 0], [s * NOTCH, DEEP], () => 0, foot);
+  },
+  schody_zarez_drevo(m, o) {
+    const foot = o.foot ?? SHOWN;
+    boarded(m, o, [-NOTCH, NOTCH], [DEEP, 0], foot, 'z');
+    for (const s of [-1, 1]) lining(m, o, true, [s * NOTCH, 0], [s * NOTCH, DEEP], () => 0, foot);
+    const s = hash(o.seed, 7) < 0.5 ? 1 : -1;
+    stake(m, s * (NOTCH - 0.03), 0.03, foot - 0.2, 0.32);
+    stake(m, s * (NOTCH - 0.03), DEEP - 0.03, -0.1, 0.32);
+    m.branch([s * (NOTCH - 0.03), 0.285, -0.01], [s * (NOTCH - 0.03), 0.285, DEEP], 0.015, 0.014, tint(WOOD, 0.9), 5);
+  },
+  schody_mezera(m, o) { inwardStone(m, o, 0.5, 1, o.foot ?? SHOWN, 0.5); },
+  schody_mezera_drevo(m, o) { boarded(m, o, [-0.5, 0.5], [1, 0], o.foot ?? SHOWN, 'z', 0.5); },
   pachole_velke(m, o) {
     bollard(m, 0, 0.17, 0.115, 0.34, stoneOf(o));
     coil(m, 0, 0.17, 0.09, 0.118, 3);

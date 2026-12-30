@@ -3,7 +3,8 @@ import type { Thing } from '../render/things';
 import { CENTER, clutterProblem, isWicket, SLOTS } from '../sim/clutter';
 import { LEVEL_H, MAX_LEVEL } from '../sim/constants';
 import { NO_CRAFT } from '../sim/crafts';
-import { NO_PLASTER, SIDES } from '../sim/houses';
+import { canEaves, housePlan } from '../render/housePlan';
+import { canTurret, type Eaves, EAVES, isCityTower, towerRise, NO_PLASTER, SIDES, unitTiles } from '../sim/houses';
 import { canQuay, isQuay, NO_QUAY } from '../sim/quays';
 import { hasForestShape } from '../sim/rules';
 import { HEIGHTS, THICKNESS } from '../sim/walls';
@@ -198,8 +199,13 @@ function housePanel(o: SelectionOptions, tile: number): HTMLElement[] {
   const out: HTMLElement[] = [];
   if (style.plaster) out.push(select<string | null>('Omítka', h.plaster ?? null, [[null, 'podle domu'], [NO_PLASTER, 'žádná'], ...Object.entries(plasters).map(([id, p]) => [id, p.name] as const)], (plaster) => run({ type: 'plaster', tiles: [tile], plaster })));
   if (style.rank === 'town' || style.rank === 'village') out.push(select<string | null>('Řemeslo', h.craft ?? null, [[null, 'podle domu a okolí'], ...Object.entries(crafts).filter(([, r]) => r.rank === style.rank).map(([id, r]) => [id, r.name] as const), [NO_CRAFT, 'žádné']], (craft) => run({ type: 'dress', tiles: [tile], craft })));
+  const yes: Items<boolean | null> = [[null, 'podle domu'], [true, 'ano'], [false, 'ne']];
+  const unit = unitTiles(w, tile % w.w, Math.floor(tile / w.w));
+  const crown = canTurret(w, unit) ? 'Věžička na střeše' : unit.some(([x, y]) => towerRise(w, x, y) > 0) ? (style.look === 'desert' ? 'Islámská věž' : 'Renesanční věž') : null;
+  if (crown) out.push(segments(crown, h.tower ?? null, yes, (tower) => run({ type: 'dress', tiles: [tile], tower })));
+  if (unit.some(([x, y]) => isCityTower(w, x, y))) out.push(segments('Střecha věže', h.roofed ?? null, yes, (roofed) => run({ type: 'dress', tiles: [tile], roofed })));
+  if (housePlan(w, unit).parts.some((p) => canEaves(style, p))) out.push(select<Eaves | null>('Převislá střecha', h.eaves ?? null, [[null, 'podle domu'], ...(Object.entries(EAVES) as [Eaves, string][])], (eaves) => run({ type: 'dress', tiles: [tile], eaves })));
   if (style.rank === 'town' || style.rank === 'castle') {
-    const yes: Items<boolean | null> = [[null, 'podle domu'], [true, 'ano'], [false, 'ne']];
     out.push(segments('Nárožní kameny', h.quoins ?? null, yes, (quoins) => run({ type: 'dress', tiles: [tile], quoins })), segments('Okna přes dvě patra', h.tall ?? null, yes, (tall) => run({ type: 'dress', tiles: [tile], tall })));
   }
   return out;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { courtyards, cutAt, type Exit, exitsOf, houseCovers, houseStyle, inBody, isHouseTower, isMasonry, isShed, unitBase, unitTiles, NO_PLASTER, type Lean, SIDES, soleOf } from '../sim/houses';
+import { courtyards, cutAt, type Exit, exitsOf, houseCovers, housesMeet, houseStyle, inBody, isHouseTower, isMasonry, isShed, unitBase, unitTiles, NO_PLASTER, type Lean, SIDES, soleOf } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import { roadAt, roadTouch } from '../sim/roads';
 import { isMiddle } from '../sim/viaducts';
@@ -271,7 +271,7 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
         else windows(m, s, { rule, kind: windowKind(rule, mat, Math.max(1, k), Math.max(2, part.n), seed), variant: variantOf(seed, k), shutter }, y0, false, true);
         continue;
       }
-      if (corners && masonry) for (const left of [true, false]) if (outerCorner(segs[k]!, s, left)) quoins(m, s, left, y0 + (k === 0 ? 0.05 : 0), h - (k === part.n - 1 ? 0.08 : k === 0 ? 0.05 : 0), desert ? tint(c, 1.15) : mat.style === 'stone' && !flat ? tint(STONE, 1.1) : STONE);
+      if ((corners || (part.free >= 0 && !desert && first.house!.quoins !== false)) && masonry) for (const left of [true, false]) if (outerCorner(segs[k]!, s, left)) quoins(m, s, left, y0 + (k === 0 ? 0.05 : 0), h - (k === part.n - 1 ? 0.08 : k === 0 ? 0.05 : 0), desert ? tint(c, 1.15) : mat.style === 'stone' && !flat ? tint(STONE, 1.1) : STONE);
       if (way) continue;
       if (desert && rule.rank === 'castle' && k === part.n - 1 && masonry) kasbahBand(m, s, y0 + h, c);
       const exit = exitAt(s);
@@ -286,7 +286,9 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       const next = plan.partAt(s.x + dx, s.y + dy);
       // Okno by se dívalo do střechy nižší části domu; na terasu z něj vedou dveře.
       if (next && next.n === k && (!isFlat(next.shape) || next.shape === 'dome' || next.shape === 'cupolas')) continue;
-      const kind = north && k > 0 ? 'sash' : windowKind(rule, mat, k, part.n, seed);
+      // Ani do střechy sousedního domu v řadě, pod kterým věž pokračuje.
+      if (part.free > 0 && k === part.free && w.isLand(s.x + dx, s.y + dy) && !next && housesMeet(w, s.x, s.y, dx, dy, k - 1)) continue;
+      const kind = part.free >= 0 && k > 0 && k >= part.free ? (k === part.n - 1 || part.n > 3 ? (desert ? 'ajimez' : 'bifora') : desert ? 'horseshoe' : 'arch') : north && k > 0 ? 'sash' : windowKind(rule, mat, k, part.n, seed);
       if (north && k > 0) block(m, s, 0, s.len, 0, 0.016, y0 - 0.014, y0 + 0.014, STONE);
       const look: WindowStyle = { rule, kind, variant: variantOf(seed, k), shutter };
       const bridge = against ? -1 : plan.bridge(s.x, s.y, s.d);

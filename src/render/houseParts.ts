@@ -153,7 +153,7 @@ function disc(m: MeshBuilder, s: Seg, u: number, y: number, r: number, off: numb
 
 export const WINDOWS = ['shutters', 'double', 'arch', 'cross', 'paired', 'gothic', 'small', 'horseshoe', 'lattice', 'vent'] as const;
 /** sash je vysoké bílé okno severských domů u vody; windowKind ho nevybírá. */
-export type WindowKind = (typeof WINDOWS)[number] | 'sash';
+export type WindowKind = (typeof WINDOWS)[number] | 'sash' | 'bifora' | 'ajimez';
 export const LOOPS = ['slit', 'crosslet', 'keyhole', 'level'] as const;
 export type LoopKind = (typeof LOOPS)[number];
 /** Každý druh okna i střílny má tolik podob. */
@@ -182,7 +182,7 @@ export function windowKind(rule: HouseStyleRule, mat: HouseMaterialRule, k: numb
   return 'shutters';
 }
 
-const WIDTH: Record<WindowKind | LoopKind, number> = { shutters: 0.12, double: 0.17, sash: 0.2, arch: 0.13, cross: 0.16, paired: 0.18, gothic: 0.16, small: 0.09, horseshoe: 0.14, lattice: 0.15, vent: 0.1, slit: 0.05, crosslet: 0.14, keyhole: 0.08, level: 0.17 };
+const WIDTH: Record<WindowKind | LoopKind, number> = { shutters: 0.12, double: 0.17, sash: 0.2, bifora: 0.2, ajimez: 0.2, arch: 0.13, cross: 0.16, paired: 0.18, gothic: 0.16, small: 0.09, horseshoe: 0.14, lattice: 0.15, vent: 0.1, slit: 0.05, crosslet: 0.14, keyhole: 0.08, level: 0.17 };
 
 export interface WindowStyle { rule: HouseStyleRule; kind: WindowKind | LoopKind; variant: number; shutter: THREE.Color }
 /** Okna jednoho kusu zdi. Sedí na pevných místech čtverce, takže jsou nad sebou a ve stejných rozestupech; věž má jediné uprostřed. */
@@ -308,6 +308,26 @@ export function windowAt(m: MeshBuilder, s: Seg, kind: WindowKind | LoopKind, v:
       block(m, s, a - 0.03, b + 0.03, 0, 0.032, hi + 0.045, hi + 0.062, STONE);
       if (v === 1) m.tri(spot(s, a - 0.03, hi + 0.062, 0.02), spot(s, b + 0.03, hi + 0.062, 0.02), spot(s, u, hi + 0.125, 0.02), STONE);
       return;
+    case 'ajimez': {
+      // Islámské sdružené okno: dva podkovovité oblouky na sloupku v pravoúhlém rámu s modrým pásem.
+      const spring = lo + 0.17;
+      block(m, s, u - 0.125, u + 0.125, 0, 0.016, lo - 0.03, spring + 0.13, tint(STONE, 1.12));
+      block(m, s, u - 0.105, u + 0.105, 0.016, 0.02, spring + 0.075, spring + 0.115, TILE);
+      for (const side of [-1, 1]) arched(m, s, u + side * 0.05, 0.074, lo, spring, 0.021, GLASS, 'horseshoe');
+      block(m, s, u - 0.011, u + 0.011, 0.016, 0.034, lo, spring, tint(STONE, 1.2));
+      block(m, s, u - 0.14, u + 0.14, 0, 0.035, lo - 0.045, lo - 0.022, tint(STONE, 1.12));
+      return;
+    }
+    case 'bifora': {
+      // Renesanční sdružené okno: dva půlkruhové oblouky na sloupku pod společným obloukem, nad nimi okulus.
+      const spring = lo + 0.21;
+      arched(m, s, u, 0.23, lo - 0.02, spring, 0.016, STONE, 'round');
+      block(m, s, u - 0.135, u + 0.135, 0, 0.035, lo - 0.045, lo - 0.018, STONE);
+      for (const side of [-1, 1]) arched(m, s, u + side * 0.048, 0.076, lo, spring - 0.03, 0.02, GLASS, 'round');
+      block(m, s, u - 0.01, u + 0.01, 0.016, 0.034, lo, spring - 0.03, tint(STONE, 1.12));
+      disc(m, s, u, spring + 0.05, 0.022, 0.022, GLASS);
+      return;
+    }
     case 'paired': {
       const spring = lo + 0.2;
       if (v === 2) {

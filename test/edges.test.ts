@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ghostGeometry } from '../src/render/clutterView';
 import { quayModel } from '../src/render/quayModel';
 import { WaterSurface } from '../src/render/waterSurface';
-import { SLOTS } from '../src/sim/clutter';
+import { clutterProblem, SLOTS } from '../src/sim/clutter';
 import { baseOf, edgeOf, footOf, overWater, pierAt } from '../src/sim/edges';
 import { bevelDrop, isQuay } from '../src/sim/quays';
 import { type SaveFile, World } from '../src/sim/world';
@@ -193,7 +193,7 @@ describe('dřevěné nábřeží a materiály', () => {
   it('kamenné věci jen na kámen nebo zem, dřevěné na cokoli', () => {
     const [wood, stone] = [shore('prkna'), shore('rovny')];
     for (const [kind, r] of Object.entries(rules.clutter.items)) {
-      if (r.place === 'edge' || r.water || r.rampart || (r.place === 'center' && r.joins)) continue;
+      if (r.cut || r.place === 'edge' || r.water || r.rampart || (r.place === 'center' && r.joins)) continue;
       const at: [number, number, number] = r.edge !== undefined || r.pier ? [10, 12, 0] : [10, 11, r.place === 'center' ? 4 : 0];
       expect(put(stone, ...at, kind), kind).toBeNull();
       if (r.stone) expect(put(wood, ...at, kind), kind).toMatch(/prkna/); else expect(put(wood, ...at, kind), kind).toBeNull();
@@ -217,5 +217,85 @@ describe('dřevěné nábřeží a materiály', () => {
     w.clutter.set(w.tile(14, 14) * SLOTS, 'pachole_velke');
     const back = World.load(JSON.parse(JSON.stringify(w.save())) as SaveFile, rules);
     expect(back.clutter.get(back.tile(14, 14) * SLOTS)).toBe('uvaziste_kuly');
+  });
+});
+
+describe('schodiště vyříznutá do nábřeží', () => {
+  /** Rovný břeh: do řádku 11 nábřeží, od řádku 12 voda; v řádku 11 zůstávají mezery. */
+  const bank = (road: string, holes: number[]): World => {
+    const w = custom(24, (x, y) => (y <= 11 || y > 21 || x < 3 || x > 21 ? 3 : 0));
+    for (let c = 0; c < w.water.n; c++) if (!w.water.sea[c]) w.water.depth[c] = Math.max(0, 1 - w.water.bed[c]!);
+    w.water.wakeAll();
+    w.apply({ type: 'road', tiles: Array.from({ length: 16 }, (_, i) => 4 + i).filter((x) => !holes.includes(x)).map((x) => w.tile(x, 11)), road, quay: 'on' });
+    run(w, 1);
+    w.events.length = 0;
+    return w;
+  };
+  it('podél hrany i kolmo dovnitř: schody klesají, voda do nich zateče a nic se neztratí', () => {
+    for (const [road, kinds] of [['rovny', ['schody_podel', 'schody_zarez']], ['prkna', ['schody_podel_drevo', 'schody_zarez_drevo']]] as const) for (const kind of kinds) {
+      const w = bank(road, []);
+      const before = total(w);
+      expect(put(w, 10, 11, 1, kind), kind).toBeNull();
+      const s = w.stairs.get(w.tile(10, 11))!;
+      expect(s.top).toBe(1.5);
+      expect(s.foot).toBeLessThan(1);
+      run(w, 5);
+      expect(w.ground(10.5, 11.95)).toBeLessThan(1.5);
+      const [lx, lz] = s.cut === 'along' ? [s.flip ? 10.9 : 10.1, 11.9] : [10.5, 11.9];
+      expect(w.depthAt(lx, lz), kind).toBeGreaterThan(0.05);
+      expect(total(w)).toBeCloseTo(before, 1);
+      expect(clutterProblem(w, 'sudy_rada', 10, 11, 0)).toMatch(/schodiště/);
+      // Po smazání je dlažba zase celá a suchá.
+      w.apply({ type: 'clutter', tile: w.tile(10, 11), slot: 1, kind: null });
+      expect(w.stairs.size).toBe(0);
+      expect(w.ground(10.5, 11.95)).toBe(1.5);
+      expect(w.depthAt(lx, lz)).toBe(0);
+      expect(total(w)).toBeCloseTo(before, 1);
+    }
+  });
+  it('v mezeře se kterékoli schody změní na schodiště přes celou mezeru', () => {
+    for (const holes of [[10], [10, 11], [10, 11, 12]]) {
+      const w = bank('rovny', holes);
+      w.apply({ type: 'clutter', tile: w.tile(10, 11), slot: 1, kind: 'schody_voda' });
+      expect(w.events).toEqual([]);
+      expect([...w.clutter.values()]).toEqual(holes.map(() => 'schody_mezera'));
+      expect([...w.stairs.values()].every((s) => s.cut === 'gap' && s.top > 1.4 && s.foot < 1)).toBe(true);
+      w.apply({ type: 'clutter', tile: w.tile(holes[0]!, 11), slot: 1, kind: null });
+      expect(w.clutter.size).toBe(0);
+    }
+    const side = bank('prkna', [10]);
+    side.apply({ type: 'clutter', tile: side.tile(9, 11), slot: 0, kind: 'schody_drevo' });
+    expect([...side.clutter.values()]).toEqual(['schody_mezera_drevo']);
+    const ahead = bank('rovny', [10, 11]);
+    ahead.apply({ type: 'clutter', tile: ahead.tile(11, 12), slot: 3, kind: 'schody_dvoje' });
+    expect([...ahead.clutter.values()]).toEqual(['schody_mezera', 'schody_mezera']);
+    const wide = bank('rovny', [10, 11, 12, 13]);
+    expect(put(wide, 11, 11, 1, 'schody_mezera')).toMatch(/mezery/);
+  });
+  it('náhodné vybavení dá do mezery schodiště a na dřevo nic kamenného', () => {
+    for (const road of ['rovny', 'prkna']) {
+      const w = bank(road, [10]);
+      w.apply({ type: 'furnish', x0: 3, y0: 10, x1: 20, y1: 13, groups: ['nabrezi'], density: 1, land: null });
+      expect(w.clutter.get(w.tile(10, 11) * SLOTS + 1)).toBe(road === 'prkna' ? 'schody_mezera_drevo' : 'schody_mezera');
+      if (road === 'prkna') for (const k of w.clutter.values()) expect(rules.clutter.items[k]!.stone, k).toBeUndefined();
+    }
+  });
+  it('uložená hra i mapa vrátí schodiště přesně, i když hladina klesla', () => {
+    const w = bank('rovny', [10]);
+    put(w, 6, 11, 1, 'schody_podel');
+    put(w, 10, 11, 1, 'schody_mezera');
+    for (let c = 0; c < w.water.depth.length; c++) w.water.depth[c]! *= 0.6;
+    run(w, 1);
+    const back = World.load(JSON.parse(JSON.stringify(w.save())) as SaveFile, rules);
+    expect([...back.stairs]).toEqual([...w.stairs]);
+    expect([...back.water.depth]).toEqual([...w.water.depth]);
+    expect([...new World(w.toMap('a', 'A', ''), rules).stairs.values()]).toEqual([...w.stairs.values()]);
+  });
+  it('bez nábřeží schodiště zmizí a hra to řekne', () => {
+    const w = bank('rovny', []);
+    put(w, 10, 11, 1, 'schody_zarez');
+    w.events.length = 0;
+    w.apply({ type: 'road', tiles: [w.tile(10, 11)], road: null });
+    expect([w.stairs.size, w.clutter.size]).toEqual([0, 0]);
   });
 });

@@ -3,6 +3,7 @@ import { SIDES } from './houses';
 import { bevelDrop, bevelHeight, bevelOut, isQuay, quayDrop } from './quays';
 import { isWooden, roadAt } from './roads';
 import type { RoadRule } from './rules';
+import { stairSlot } from './stairs';
 import type { World } from './world';
 
 /** Hrana nad vodou, ke které se staví vybavení nábřeží: strana dlážděného čtverce, jeho šikmý kraj, nebo volná strana mola. */
@@ -71,6 +72,8 @@ export function edgeOf(w: World, x: number, y: number, slot: number, level?: num
   const [dx, dy] = SIDES[slot]!;
   const [i, j] = [x + dx, y + dy];
   if (taken(w, i, j)) return null;
+  // Do schodiště v mezeře se z nábřeží nic nevěší.
+  if (w.stairs.get(w.tile(i, j))?.cut === 'gap') return null;
   const berth = { x: i, y: j, slot: (slot + 2) % 4 };
   if (isQuay(w, x, y)) return quayDrop(w, x, y, slot) < LEAST ? null : { x, y, slot, px: x + 0.5 + dx / 2, pz: y + 0.5 + dy / 2, out: [dx, dy], deck: w.corners(x, y)[0], pier: null, berth };
   const pier = pierAt(w, x, y);
@@ -109,6 +112,7 @@ export function edgeProblem(w: World, kind: string, x: number, y: number, slot: 
 /** Věc uvázaná nebo plovoucí pod hranou, která by se s věcí visící dolů srazila. */
 export function berthTaken(w: World, e: Edge): boolean {
   const t = w.tile(e.berth.x, e.berth.y);
+  if (stairSlot(w, t) >= 0) return true;
   if (w.clutter.has(t * 8 + e.berth.slot)) return true;
   for (let s = 4; s < 8; s++) { const k = w.clutter.get(t * 8 + s); if (k && !itemRule(w, k)?.joins) return true; }
   return false;

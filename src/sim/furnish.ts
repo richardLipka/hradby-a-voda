@@ -1,4 +1,4 @@
-import { clutterProblem, CENTER, edgeKey, fenceProblem, fieldProblem, hasClutter, isWicket, landAt, openGround, slotKey } from './clutter';
+import { clutterProblem, CENTER, edgeKey, fenceProblem, fieldProblem, hasClutter, isWicket, landAt, openGround, slotKey, SLOTS } from './clutter';
 import { courtyards, doorOf, houseStyle, SIDES, unitTiles } from './houses';
 import { type Edge, edgeOf, overWater, pierAt } from './edges';
 import { isQuay } from './quays';
@@ -6,6 +6,7 @@ import { lightRamparts, RAMPARTS } from './ramparts';
 import { porchOf, roadAt, SQUARE, STREET, townGround } from './roads';
 import type { ClutterRule, Land } from './rules';
 import { DIRS } from './constants';
+import { fillGap, gapOf, stairSlot } from './stairs';
 import type { World } from './world';
 
 /** Skupina, kterou si k drobnostem přidává náhodné vybavení. */
@@ -154,6 +155,14 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
   const dockside = (): void => {
     const family = (kind: string): string => kind.split('_')[0]!;
     const spread = 1.6 - 0.6 * density;
+    // Mezera v nábřeží je pro schodiště nejlepší místo, proto přijde na řadu první.
+    for (const [x, y] of [...edges.filter((e) => !e.pier).map((e): [number, number] => [e.berth.x, e.berth.y])]) {
+      const gap = gapOf(w, x, y);
+      if (!gap || stairSlot(w, w.tile(x, y)) >= 0 || !chance(0.4 + 0.6 * density)) continue;
+      const kind = Object.keys(items).find((k) => items[k]!.cut === 'gap' && items[k]!.lands.includes(land(x, y)) && !items[k]!.stone === gap.wood);
+      const fill = kind && fillGap(w, kind, x, y, gap.d);
+      if (fill) for (const t of fill.tiles) w.clutter.set(t * SLOTS + fill.slot, fill.kind);
+    }
     const inUse = (at: { x: number; y: number; slot: number }): string | undefined => w.clutter.get(slotKey(w, at.x, at.y, at.slot));
     for (const pass of ['edge', 'deck', 'berth'] as const) {
       const spot = (e: Edge): { x: number; y: number; slot: number } => (pass === 'berth' ? e.berth : e);

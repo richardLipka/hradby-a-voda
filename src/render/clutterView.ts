@@ -4,6 +4,7 @@ import { type Edge, edgeAbove, edgeOf, footOf, PIER_HALF, pierAt } from '../sim/
 import { rampartProblem, rampartSpot } from '../sim/ramparts';
 import { roadAt } from '../sim/roads';
 import { courtyards, houseStyle, SIDES } from '../sim/houses';
+import { type Stair, stairOf } from '../sim/stairs';
 import type { World } from '../sim/world';
 import { CLUTTER, cropModel, type Look } from './clutterModels';
 import { FIRES, flames } from './camp';
@@ -50,6 +51,7 @@ export class ClutterView {
     this.levelTick = w.tick;
     for (const [k, kind] of w.clutter) {
       const t = Math.floor(k / SLOTS);
+      if (w.rules.clutter.items[kind]?.cut) continue;
       if (w.rules.clutter.items[kind]?.edge !== undefined) {
         const e = edgeOf(w, t % w.w, Math.floor(t / w.w), k % SLOTS, this.levels.get(t));
         const [foot, was] = [e && footOf(w, e), this.feet.get(k)];
@@ -113,7 +115,7 @@ export class ClutterView {
         const s = w.structureAt(x, y);
         near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof].join()) : '');
       }
-      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${along[t]}`).join()}`;
+      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (w.rules.clutter.items[kind]?.cut ? JSON.stringify(w.stairs.get(Math.floor(i / SLOTS))) : pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${along[t]}`).join()}`;
       const old = this.chunks.get(k);
       if (old?.key === sign) continue;
       const solid = new MeshBuilder();
@@ -255,6 +257,16 @@ function standOf(w: World, key: number, kind: string, level?: number): { at: [nu
 }
 /** level = hladina pro věci na vodě; cold = plameny se kreslí zvlášť. */
 function placeItem(m: MeshBuilder, w: World, key: number, kind: string, pool: Pool | undefined, level: number, cold = false, foot?: number): void {
+  if (w.rules.clutter.items[kind]?.cut) {
+    const t = Math.floor(key / SLOTS);
+    const [x, y, d] = [t % w.w, Math.floor(t / w.w), key % SLOTS];
+    // Náhled před položením si tvar teprve spočítá.
+    const s: Stair | null = w.stairs.get(t) ?? stairOf(w, kind, x, y, d);
+    if (!s) return;
+    const [ox, oy] = SIDES[d]!;
+    m.stamp(modelOf(kind, { seed: key % 9973, season: w.climate.season, quay: landAt(w, x, y) === 'poust' ? 'sand' : 'stone', foot: s.foot - s.top, flip: s.flip }), x + 0.5 + ox / 2, s.top, y + 0.5 + oy / 2, Math.atan2(ox, -oy));
+    return;
+  }
   const { at, turn, edge } = standOf(w, key, kind, level);
   const quay = !edge ? undefined : edge.pier === 'molo_prkna' ? 'wood' as const : edge.pier || landAt(w, edge.x, edge.y) === 'poust' ? 'sand' as const : 'stone' as const;
   const one = modelOf(kind, { seed: key % 9973, season: w.climate.season, pool, cold, ...(edge ? { quay, foot: (foot ?? footOf(w, edge)) - edge.deck, room: edge.pier ? 2 * PIER_HALF : 0.92 } : {}) });

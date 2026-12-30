@@ -6,6 +6,7 @@ import { SIDES } from '../sim/houses';
 import { bevelHeight, isQuay } from '../sim/quays';
 import { isTower } from '../sim/walls';
 import { ROAD_LOOKS, type RoadRule } from '../sim/rules';
+import { cutRect } from '../sim/stairs';
 import type { World } from '../sim/world';
 import type { V3 } from './meshBuilder';
 
@@ -18,6 +19,15 @@ const LIFT = 0.012;
 
 /** Dílky terénu jednoho čtverce: rovinný je jeden, zkroucený se dělí jako voda, uříznutý zdí po půlkách buněk. */
 export function tileCells(world: World, x: number, y: number, emit: (a: V3, b: V3, d: V3, e: V3, i: number, j: number) => void, least = 1): boolean {
+  const stair = world.stairs.get(world.tile(x, y));
+  if (stair) {
+    // Kolem výřezu se schody zbývá z dlažby nejvýš po jednom pruhu z každé strany.
+    if (stair.cut === 'gap') return false;
+    const h = world.bareGround(x + 0.5, y + 0.5);
+    const [x0, y0, x1, y1] = cutRect(stair);
+    for (const [a, b, c, d] of [[0, 0, 1, y0], [0, y1, 1, 1], [0, y0, x0, y1], [x1, y0, 1, y1]] as const) if (c - a > 1e-6 && d - b > 1e-6) emit([x + a, h, y + b], [x + c, h, y + b], [x + c, h, y + d], [x + a, h, y + d], 0, 0);
+    return false;
+  }
   const k = world.corners(x, y);
   const cut = world.isCut(x, y) && Math.max(...k) > Math.min(...k);
   const n = cut ? SUB * 2 : Math.abs(k[0] + k[2] - k[1] - k[3]) < 1e-9 ? least : SUB;

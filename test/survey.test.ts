@@ -10,6 +10,8 @@ const cube = METERS ** 3;
 describe('popis stavby', () => {
   it('objem domu odpovídá půdorysu, výšce a střeše', () => {
     const w = shaped(flat([at(6, 6, 'mestska', ['cihla', 'cihla'])]), 'hip');
+    // Samostatný zděný sloupec by jinak byl renesanční věž s vlastním vrškem.
+    w.structureAt(6, 6)!.house!.tower = false;
     const s = survey(w, 6, 6)!;
     const { inset, floorHeight, roof } = styles.mestska!;
     const side = 1 - 2 * inset;
@@ -23,6 +25,7 @@ describe('popis stavby', () => {
 
   it('plochá střecha objem nepřidá a lodžie se vykáže zvlášť', () => {
     const w = shaped(flat([at(6, 6, 'mestska', ['kamen', 'cihla', 'cihla'])]), 'terrace');
+    w.structureAt(6, 6)!.house!.tower = false;
     expect(survey(w, 6, 6)!.volume!.roof).toBeLessThan(0.05 * survey(w, 6, 6)!.volume!.floors);
     expect(survey(w, 6, 6)!.volume!.open).toBe(0);
     w.apply({ type: 'cut', tile: w.tile(6, 6), floor: 1, on: true, look: 'sloupky', extras: ['lucerna'] });
