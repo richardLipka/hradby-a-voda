@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import { hash, type V3 } from './meshBuilder';
+import { hash, paint, type V3, wood } from './meshBuilder';
+import { surfaceFor } from './surfaces';
 import { FLAME } from './snow';
 import { type Frame, bar, block, post, tone } from './viaductModel';
 import { spanTile, tierHalf } from '../sim/viaducts';
 
 /** Konec mostu, který nedosáhl na druhý břeh: molo, nebo rozestavěný most s lešením. */
 
-const WOOD = new THREE.Color('#8a6643');
-const BEAM = new THREE.Color('#5a3f2b');
-const FRESH = new THREE.Color('#b98d5c');
+const WOOD = wood('#8a6643');
+const BEAM = wood('#5a3f2b');
+const FRESH = wood('#b98d5c');
 const ROPE = new THREE.Color('#c9b58a');
 const IRON = new THREE.Color('#3f4348');
 
@@ -48,7 +49,7 @@ function pier(f: Frame, at: 0 | 1, { clear, sides }: EndPlace): void {
   const road = tierHalf(rule, v, 0);
   const h = f.deck(s(0));
   const wood = rule.material === 'wood';
-  const c = wood ? WOOD : new THREE.Color(rule.color);
+  const c = wood ? WOOD : paint(new THREE.Color(rule.color), surfaceFor(rule.material));
   // Okrajový trám nebo kamenná obruba.
   beam(f, s(0.03), s(-0.05), -road, road, h - 0.09, h + 0.03, tone(c, 0.1, 1).multiplyScalar(wood ? 0.8 : 1.08));
   const thick = road > 0.3 ? 0.075 : 0.05;
@@ -100,7 +101,7 @@ function unfinished(f: Frame, at: 0 | 1, { clear, sides, beyond }: EndPlace): vo
     }
     for (const [out, turn] of [[0.09, 0.05], [0.24, -0.12]] as const) block(f, s(out), 0, 0.1, road * 2, h - 0.034, h - 0.002, tone(FRESH, 0.25, out), turn);
   } else {
-    const base = new THREE.Color(rule.color);
+    const base = paint(new THREE.Color(rule.color), surfaceFor(rule.material));
     const half = tierHalf(rule, v, 0);
     const foot = Math.min(bottom(f, s(0.3), -half), bottom(f, s(0.3), half));
     // Zazubené zdivo, na které se naváže příští oblouk; dole vystupuje méně.

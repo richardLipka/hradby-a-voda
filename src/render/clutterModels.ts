@@ -1,3 +1,5 @@
+import type { Climb } from '../sim/climbs';
+import { climbModel } from './climbModel';
 import type { CropRule, Season } from '../sim/rules';
 import { BOATS } from './boats';
 import { CAMP } from './camp';
@@ -15,8 +17,12 @@ import { QUAYSIDE } from './quayside';
  */
 export type { Look };
 
+const SAMPLE_CLIMB: Climb = { d: 1, up: 1, along: [1, 0], face: 0, top: 1, foot: 0 };
 export const CLUTTER: Record<string, Draw> = {
   ...MONUMENTS,
+  // Obrázky do katalogu; ve hře se schodiště přizpůsobí výšce ochozu (climbModel.ts).
+  schody_hradba_drevo(m, o) { climbModel(m, 0, 0, [0, 1], SAMPLE_CLIMB, false, o.seed); },
+  schody_hradba_kamen(m, o) { climbModel(m, 0, 0, [0, 1], SAMPLE_CLIMB, true, o.seed); },
   ...POOLS, ...BOATS, ...CAMP, ...QUAYSIDE,
   // ------------------------------------------------ voda
   kasna(m) {

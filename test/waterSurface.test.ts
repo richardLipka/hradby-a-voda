@@ -42,7 +42,7 @@ describe('plocha hladiny', () => {
   it('voda u hradby (i šikmé) je jen na své straně a sahá až ke zdi', () => {
     for (const diagonal of [false, true]) {
       const line = (y: number): number => (diagonal ? y : 9);
-      const w = custom(20, () => 0, { structures: Array.from({ length: 18 }, (_, k) => ({ type: 'wall' as const, x: line(k + 1), y: k + 1 })) });
+      const w = custom(20, () => 0, { structures: Array.from({ length: 18 }, (_, k) => ({ type: 'wall' as const, x: line(k + 1), y: k + 1, kind: 'kamen', thick: 0, high: 1 })) });
       // Voda jen vlevo od osy hradby, v libovolné hloubce.
       for (let i = 0; i < w.water.n; i++) {
         const x = ((i % 100) + 0.5) / 5; const y = (Math.floor(i / 100) + 0.5) / 5;
@@ -52,8 +52,9 @@ describe('plocha hladiny', () => {
       const v = verts(build(w)).filter(([x, , y]) => x! > 2 && y! > 2 && x! < 18 && y! < 18);
       const past = v.map(([x, , y]) => (diagonal ? (x! - y!) / Math.SQRT2 : x! - 9.5));
       const closest = Math.max(...past);
-      expect(closest).toBeLessThan(0.15);        // nepřesáhne stěnu na suché straně
-      expect(closest).toBeGreaterThan(-0.15);    // a nenechá mezeru na mokré
+      const half = w.rules.walls.kamen!.widths[0] / 2;
+      expect(closest).toBeLessThan(half);        // nepřesáhne stěnu na suché straně
+      expect(closest).toBeGreaterThan(-half);    // a nenechá mezeru na mokré
       for (const [, h] of v) expect(h!).toBeCloseTo(0.6, 5);
     }
   });

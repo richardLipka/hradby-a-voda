@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { spotOf } from '../sim/homes';
 import { edgeAt, SLOTS } from '../sim/clutter';
 import type { World } from '../sim/world';
 import { ghostGeometry } from './clutterView';
@@ -58,7 +59,7 @@ function modelAt(w: World, name: string, items: [number, string][], fences: [num
 }
 
 /** Vzdálenost po paprsku k místu, kde nejblíž míjí svislou tyč; Infinity, když ji mine o víc než r. */
-function pole(ray: THREE.Ray, x: number, z: number, y0: number, y1: number, r: number): number {
+export function pole(ray: THREE.Ray, x: number, z: number, y0: number, y1: number, r: number): number {
   const [on, near] = [new THREE.Vector3(), new THREE.Vector3()];
   const d = ray.distanceSqToSegment(new THREE.Vector3(x, y0, z), new THREE.Vector3(x, y1, z), on, near);
   return d <= r * r ? on.distanceTo(ray.origin) : Infinity;
@@ -104,13 +105,26 @@ function clutterHit(w: World, ray: THREE.Ray, hit: THREE.Vector3): { thing: Thin
   return best;
 }
 
+/** Postava pod myší, kterou nezakrývá nic, na co paprsek narazil v bodě hit. */
+export function unitUnder(w: World, ray: THREE.Ray, hit: THREE.Vector3 | null): number | null {
+  const wall = hit ? hit.distanceTo(ray.origin) : Infinity;
+  let best: { id: number; at: number } | null = null;
+  for (const u of w.units) {
+    if (u.home && !spotOf(w, u.home)) continue;
+    const h = w.unitHeight(u);
+    const at = pole(ray, u.x, u.y, h, h + 0.4, 0.2);
+    if (at <= wall + 0.6 && at < (best?.at ?? Infinity)) best = { id: u.id, at };
+  }
+  return best?.id ?? null;
+}
+
 /** Co je pod myší nejblíž kameře. building je stavba nebo most, na které paprsek narazil. */
 export function thingUnder(w: World, ray: THREE.Ray, hit: THREE.Vector3, building: Thing | null): Thing | null {
   const wall = hit.distanceTo(ray.origin);
   const [x, y] = [Math.floor(hit.x), Math.floor(hit.z)];
   let best: { thing: Thing; at: number } | null = clutterUnder(w, ray, hit);
   const offer = (at: number, thing: Thing): void => { if (at <= wall + 0.6 && at < (best?.at ?? Infinity)) best = { thing, at }; };
-  for (const u of w.units) { const h = w.unitHeight(u); offer(pole(ray, u.x, u.y, h, h + 0.4, 0.2) - 0.3, { type: 'unit', id: u.id }); }
+  for (const u of w.units) { if (u.home && !spotOf(w, u.home)) continue; const h = w.unitHeight(u); offer(pole(ray, u.x, u.y, h, h + 0.4, 0.2) - 0.3, { type: 'unit', id: u.id }); }
   for (const s of w.sources) {
     const top = w.water.surface(w.cellAt(s.x + 0.5, s.y + 0.5));
     offer(pole(ray, s.x + 0.5, s.y + 0.5, w.ground(s.x + 0.5, s.y + 0.5), top + 0.7, 0.28), { type: 'source', x: s.x, y: s.y });
@@ -144,7 +158,7 @@ export function thingMark(w: World, t: Thing | null): THREE.BufferGeometry {
     for (let i = 0; i < 24; i++) m.quad(at(i, r), at(i + 1, r), at(i + 1, r + 0.05), at(i, r + 0.05), new THREE.Color('#ffd34d'));
   };
   if (t?.type === 'tree') { const tree = w.trees[t.tile]![t.index]; if (tree) ring((t.tile % w.w) + 0.5 + tree.ox, Math.floor(t.tile / w.w) + 0.5 + tree.oy, 0.14); }
-  if (t?.type === 'unit') { const u = w.units.find((q) => q.id === t.id); if (u) ring(u.x, u.y, 0.2, w.unitHeight(u)); }
+  if (t?.type === 'unit') { const u = w.units.find((q) => q.id === t.id); if (u && !(u.home && !spotOf(w, u.home))) ring(u.x, u.y, 0.2, w.unitHeight(u)); }
   if (t?.type === 'source') ring(t.x + 0.5, t.y + 0.5, 0.36, Math.max(w.ground(t.x + 0.5, t.y + 0.5), w.water.surface(w.cellAt(t.x + 0.5, t.y + 0.5))));
   if (t?.type === 'rock') ring(t.x + 0.5, t.y + 0.5, 0.36);
   return m.build();

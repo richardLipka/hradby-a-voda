@@ -4,11 +4,11 @@ import type { RoofShape } from '../sim/rules';
 import { windmillAt } from '../sim/crafts';
 import type { World } from '../sim/world';
 import { atticWindow, block, CLOTH, dormerWindow, FRAME, plainDoor, STONE, TIMBER, segOf, type Seg, spot, tint } from './houseParts';
-import { type HousePlan, isFlat, type Part } from './housePlan';
+import { GUTTER, isMinaret, type HousePlan, isFlat, type Part } from '../sim/housePlan';
 import { cityTower, turret } from './towers';
 import { cross, GOLD, steeple, windTower } from './church';
 import { inBody } from '../sim/houses';
-import { hash, type MeshBuilder, type V3 } from './meshBuilder';
+import { hash, type MeshBuilder, paint, Surface, type V3 } from './meshBuilder';
 
 /**
  * Střecha nad libovolným půdorysem. Výška v každém bodě je sklon krát vzdálenost k nejbližšímu okapu (měřená jako větší
@@ -99,8 +99,6 @@ function ledge(m: MeshBuilder, s: Seg, left: boolean, right: boolean, kind: 'kra
   const a = spot(s, -l, 0, out);
   return { ...s, a: [a[0], a[2]], len: s.len + l + r, mid: s.mid + l };
 }
-/** Šířka ochozu mezi cimbuřím a střechou. */
-const GUTTER = 0.16;
 const CHIMNEY = new THREE.Color('#8d6a58');
 const N = 6;
 
@@ -115,7 +113,7 @@ export function houseRoof(m: MeshBuilder, w: World, plan: HousePlan, insets: num
     if (p.free >= 0) { cityTower(m, plan, p, 0.5 - insets[p.n - 1]!, wall(...p.tiles[0]!).color, SIDES.map(([dx, dy]) => { let k = 0; while (k < p.n && housesMeet(w, ...p.tiles[0]!, dx, dy, k)) k++; return k; })); continue; }
     if (plan.rule.rank === 'church' && p.tower) {
       const [x, y] = p.tiles[0]!;
-      steeple(m, plan, x + 0.5, y + 0.5, plan.base + p.n * plan.rule.floorHeight, 0.5 - insets[p.n - 1]!, wall(x, y).color);
+      steeple(m, w, plan, x + 0.5, y + 0.5, plan.base + p.n * plan.rule.floorHeight, 0.5 - insets[p.n - 1]!, wall(x, y).color);
     } else roofPart(m, w, plan, p, insets, wall);
   }
 }
@@ -130,6 +128,7 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
   const y0 = base + n * rule.floorHeight;
   const color = new THREE.Color(rule.roof.colors[Math.floor(hash(seed, 8) * rule.roof.colors.length)]!).multiplyScalar(0.92 + 0.16 * hash(seed, 9));
   const under = color.clone().multiplyScalar(0.55);
+  paint(color, Surface.Roof);
   if (plan.lean) { leanRoof(m, w, plan, p, inset, y0, color, wall); return; }
   const crown = shape === 'parapet' || isFlat(shape);
   if (rule.row && part.length === 1 && !crown && shape !== 'hip' && SIDES.every(([dx, dy]) => !own(sx + dx, sy + dy) || !housesMeet(w, sx, sy, dx, dy, k))) {
@@ -486,7 +485,7 @@ export function dome(m: MeshBuilder, x: number, z: number, r: number, y: number,
   const n = 12;
   if (drum > 0) m.prism(x, z, n, r * 1.04, r * 1.04, y, y + drum, (i) => tint(wall, i % 2 ? 1.1 : 1));
   const line: [number, number][] = [[1, 0], [1.06, 0.2], [1.02, 0.42], [0.86, 0.66], [0.6, 0.88], [0.28, 1.06], [0, 1.22]];
-  for (let k = 0; k + 1 < line.length; k++) m.prism(x, z, n, line[k]![0] * r, line[k + 1]![0] * r, y + drum + line[k]![1] * r, y + drum + line[k + 1]![1] * r, (i) => tint(color, i % 2 ? 1.05 : 0.95), 0, false);
+  for (let k = 0; k + 1 < line.length; k++) m.prism(x, z, n, line[k]![0] * r, line[k + 1]![0] * r, y + drum + line[k]![1] * r, y + drum + line[k + 1]![1] * r, (i) => color.clone().multiplyScalar(i % 2 ? 1.05 : 0.95), 0, false);
   if (!tip) return;
   const top = y + drum + 1.18 * r;
   m.box(x, z, 0.014, 0.014, top, top + 0.1, GOLD);
@@ -500,7 +499,7 @@ function flatTop(m: MeshBuilder, plan: HousePlan, p: Part, inset: number, y0: nu
   const inner = 0.5 - inset - 0.07;
   const windy = (x: number, y: number): boolean => plan.winds.some(([i, j]) => i === x && j === y);
   for (const [x, y] of p.tiles) if (windy(x, y)) windTower(m, x + 0.5, y + 0.5, y0, wall, unit + x);
-  if (rule.look === 'desert' && rule.rank !== 'castle' && p.tower && p.masonry && (p.n >= 4 || plan.sacred)) {
+  if (isMinaret(plan, p)) {
     // Minaret: ochoz a nad ním užší válec s kupolí.
     const [x, z] = [p.tiles[0]![0] + 0.5, p.tiles[0]![1] + 0.5];
     m.prism(x, z, 10, 0.17, 0.16, y0, y0 + 0.62, (i) => tint(wall, i % 2 ? 1.12 : 1));

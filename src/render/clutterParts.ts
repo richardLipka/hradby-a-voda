@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Season } from '../sim/rules';
 import { CLOTH, FRAME, TIMBER, tint } from './houseParts';
-import { hash, MeshBuilder, type V3 } from './meshBuilder';
+import { hash, MeshBuilder, type V3, wood } from './meshBuilder';
 
 /** Společné kousky modelů drobné zástavby: sudy, kola, květiny, nádrže. */
 export interface Look { seed: number; /** Schodiště klesá na druhou stranu. */ flip?: boolean; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž, stan nebo molo spojené se sousedními čtverci. */ pool?: Pool; /** Věc na hraně nad vodou: o kolik níž končí schody, kolik místa má na délku a z čeho je kraj. */ foot?: number; room?: number; quay?: 'stone' | 'sand' | 'wood'; /** Oheň bez plamenů; ty se ve hře mihotají zvlášť. */ cold?: boolean }
@@ -24,8 +24,8 @@ export type Draw = (m: MeshBuilder, o: Look) => void;
 
 export const c = (hex: string): THREE.Color => new THREE.Color(hex);
 export const WATER = c('#4f93b8');
-export const WOOD = c('#9a7347');
-export const PALE = c('#b99467');
+export const WOOD = wood('#9a7347');
+export const PALE = wood('#b99467');
 export const IRON = c('#4b4a4c');
 export const STRAW = c('#d9bb63');
 export const CLAY = c('#b5764a');

@@ -52,7 +52,7 @@ export function clutterProblem(w: World, kind: string, x: number, y: number, slo
   const cut = w.isLand(x, y) ? stairSlot(w, w.tile(x, y)) : -1;
   if (cut >= 0 && cut !== slot) return 'Je tu vyříznuté schodiště, nic dalšího se nevejde.';
   if (rule.cut) return slot > 3 || !w.isLand(x, y) ? 'Sem se tahle věc nevejde.' : stairProblem(w, kind, x, y, slot);
-  if (rule.rampart) return slot >= CENTER ? 'Sem se tahle věc nevejde.' : rampartProblem(w, x, y, slot);
+  if (rule.rampart) return slot >= CENTER ? 'Sem se tahle věc nevejde.' : rampartProblem(w, x, y, slot, kind);
   const bevel = w.isLand(x, y) ? w.bevels[w.tile(x, y)]! : 0;
   // Na šikmém kraji je jediné místo na dlažbě a jediné na vodě pod ní.
   const edge = edgeOf(w, x, y, slot);

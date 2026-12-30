@@ -1,6 +1,7 @@
 import type { Rules } from './sim/rules';
 import { validateRules } from './sim/rules';
 import type { MapFile, SaveFile } from './sim/world';
+import type { Volby } from './sit/generator';
 
 async function json<T>(path: string): Promise<T> {
   const res = await fetch(`${import.meta.env.BASE_URL}data/${path}.json`, { cache: 'no-cache' });
@@ -26,7 +27,7 @@ export async function loadBuiltInMaps(): Promise<MapFile[]> {
 
 // ------------------------------------------------ úložiště v prohlížeči
 
-export interface SavedGame { name: string; date: number; data: SaveFile }
+export interface SavedGame { name: string; date: number; data: SaveFile; /** Tvar mapy, když se hrálo na křivé. */ krivost?: Partial<Volby> }
 type Store = 'games' | 'maps';
 
 function open(): Promise<IDBDatabase> {

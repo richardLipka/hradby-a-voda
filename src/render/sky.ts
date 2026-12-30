@@ -21,7 +21,8 @@ export class SkyView {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: '#ffffff', size: 1.8, sizeAttenuation: false, transparent: true, depthWrite: false }));
-    for (const o of [this.sun, this.moon, this.stars]) { o.frustumCulled = false; this.group.add(o); }
+    // Obloha na mapě neleží, takže se s ní neohýbá.
+    for (const o of [this.sun, this.moon, this.stars]) { o.frustumCulled = false; (o.material as THREE.Material).defines = { ROVNE: '' }; this.group.add(o); }
   }
 
   update(sky: Sky, clouds: number): void {

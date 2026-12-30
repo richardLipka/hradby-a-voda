@@ -15,7 +15,8 @@ import type { V3 } from './meshBuilder';
  * z ramen čtverce spočítá vzdálenost od osy cesty, takže jsou okraje i zatáčky hladké a trojúhelníků je málo.
  */
 
-const LIFT = 0.012;
+/** O kolik leží povrch cesty nad zemí. */
+export const ROAD_LIFT = 0.012;
 
 /** Dílky terénu jednoho čtverce: rovinný je jeden, zkroucený se dělí jako voda, uříznutý zdí po půlkách buněk. */
 export function tileCells(world: World, x: number, y: number, emit: (a: V3, b: V3, d: V3, e: V3, i: number, j: number) => void, least = 1): boolean {
@@ -75,7 +76,8 @@ function hem(world: World, x: number, y: number): number {
   return sides;
 }
 
-export function roadGeometry(world: World): THREE.BufferGeometry {
+/** only = které čtverce se kreslí; bez něj všechny. */
+export function roadGeometry(world: World, only?: (x: number, y: number) => boolean): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
   const way: number[] = [];
@@ -89,7 +91,7 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
     const laid = r.look === 'mosaic' ? world.inlay[from]! : 0;
     const [pw, ph] = periods[laid]!;
     for (const p of [a!, e!, d!, a!, d!, b!]) {
-      pos.push(p[0], p[1] + LIFT, p[2]);
+      pos.push(p[0], p[1] + ROAD_LIFT, p[2]);
       col.push(c.r, c.g, c.b);
       way.push(ROAD_LOOKS.indexOf(r.look), arms, corners, r.half ?? -1);
       tile.push(x, y);
@@ -104,6 +106,7 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
   const under = (r: RoadRule): RoadRule | undefined => (isWooden(r) ? deck : stone);
   for (let y = 1; y < world.h - 1; y++) {
     for (let x = 1; x < world.w - 1; x++) {
+      if (only && !only(x, y)) continue;
       const s = world.viaductAt(x, y) ? null : world.structureAt(x, y);
       const t = world.tile(x, y);
       // Ke dveřím a k průčelí řadového domu cesta pokračuje i na čtverci stavby, až pod její zeď.

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { type Drawn, drawSurfaces } from './surfaces';
 
 /** Barvy skel: za prvními se svítí celou noc, za druhými jen večer, za třetími nikdy. Ve dne se skoro neliší. */
 export const PANES = ['#2f3c46', '#343d44', '#2a3842'].map((c) => new THREE.Color(c));
@@ -7,7 +8,7 @@ export const FLAME = new THREE.Color('#ffd98a');
 export interface Lamps { value: THREE.Vector2 }
 
 /** Přidá materiálu sníh na všech plochách, které míří vzhůru: střechy, ochozy, skály, větve. steep: jak strmá plocha ho ještě udrží (0 = svislá). */
-export function snowOnTop<T extends THREE.Material>(mat: T, snow: { value: number }, steep = 0.28, lamps?: Lamps): T {
+export function snowOnTop<T extends THREE.Material>(mat: T, snow: { value: number }, steep = 0.28, lamps?: Lamps, drawn?: Drawn): T {
   mat.onBeforeCompile = (s) => {
     s.uniforms.uSnow = snow;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vUp;')
@@ -19,6 +20,7 @@ export function snowOnTop<T extends THREE.Material>(mat: T, snow: { value: numbe
         vUp = normalize(mat3(modelMatrix) * upward).y;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying float vUp;')
       .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.90, 0.94), uSnow * smoothstep(${steep.toFixed(2)}, ${(steep + 0.32).toFixed(2)}, vUp));`);
+    if (drawn) drawSurfaces(s, drawn);
     if (!lamps) return;
     s.uniforms.uLamps = lamps;
     s.uniforms.uPanes = { value: [PANES[0], PANES[1], FLAME] };
@@ -30,6 +32,6 @@ export function snowOnTop<T extends THREE.Material>(mat: T, snow: { value: numbe
         else if (distance(vColor.rgb, uPanes[2]) < 0.0025) totalEmissiveRadiance += vec3(1.0, 0.62, 0.22) * uLamps.x;`);
   };
   // Bez vlastního klíče by si three.js spletl dva materiály s různou mezí.
-  mat.customProgramCacheKey = () => `snih${steep}${lamps ? 'svetla' : ''}`;
+  mat.customProgramCacheKey = () => `snih${steep}${lamps ? 'svetla' : ''}${drawn ? 'kresba' : ''}`;
   return mat;
 }

@@ -6,14 +6,14 @@ import { boatOf, BOATS, mooring, punt } from './boats';
 import { HUB, SAIL_OFF } from './craftModels';
 import { ARCADE_DEPTH, block, type Seg, segOf, shifted, spot, STONE, TILE, TIMBER, tint } from './houseParts';
 import { insetsOf } from './houseModel';
-import { hash, MeshBuilder, type V3 } from './meshBuilder';
+import { hash, MeshBuilder, type V3, wood } from './meshBuilder';
 import { FLAME } from './snow';
-import { frontKey, waterfront } from './waterfront';
+import { frontKey, waterfront } from '../sim/waterfront';
 
 /** Co se u domů hýbe nebo závisí na hladině: mlýnská kola, větrníky, mola a lodě. Simulace o tom neví, jen sem dodává vodu. */
 
-const PLANK = new THREE.Color('#8a6643');
-const WET = new THREE.Color('#54402c');
+const PLANK = wood('#8a6643');
+const WET = wood('#54402c');
 const CLOTH = new THREE.Color('#e9e0cb');
 const REED = new THREE.Color('#d2b878');
 const CLAY = new THREE.Color('#b8694a');
@@ -309,19 +309,71 @@ export function pondPier(m: MeshBuilder, o: Site, level: number): { x: number; y
 
 /** O kolik se musí hladina pohnout, aby se molo a uložení kola postavily znovu. */
 const MOVED = 0.05;
-interface Turning { site: Site; mesh: THREE.Mesh; root: THREE.Group; level: number; rate: number; want: number }
+interface Turning { site: Site; mesh: THREE.Mesh; root: THREE.Group; rate: number; want: number }
 
 /** Co se ví o vodě u jednoho místa. */
-interface Water { gap: number; level: number; flow: [number, number]; race: Race | null; /** Teče náhonem voda? */ wet: boolean }
+export interface WaterBy { gap: number; level: number; flow: [number, number]; race: Race | null; /** Teče náhonem voda? */ wet: boolean }
+/** Voda u zdi; když vyschla, platí poslední známá hladina. */
+export function waterBy(w: World, o: Site, old?: WaterBy): WaterBy {
+  if (o.kind === 'vitr') return { gap: 0, level: 0, flow: [0, 0], race: null, wet: false };
+  const [dx, dy] = SIDES[o.d]!;
+  if (o.kind === 'rybnik') {
+    const [x, y] = [o.x + dx, o.y + dy];
+    const depth = w.depthAt(x + 0.5, y + 0.5);
+    return { gap: 0, level: depth > 0.06 ? w.ground(x + 0.5, y + 0.5) + depth : old?.level ?? w.ground(o.x + 0.5, o.y + 0.5) - 0.15, flow: [0, 0], race: null, wet: false };
+  }
+  const bank = bankAt(w, o.x, o.y, o.d);
+  const race = w.structureAt(o.x, o.y)?.house?.shore?.find((e) => e.kind === 'kolo' && e.d === o.d)?.race;
+  // Kolo s náhonem stojí tam, kde ho postavili, ať voda dělá cokoli.
+  if (o.kind === 'kolo' && isBuilt(race)) return { gap: race.gap, level: race.level, flow: bank?.flow ?? [0, 0], race, wet: raceWet(w, race) };
+  const now = bank ?? { gap: old?.gap ?? 0.1, level: old?.level ?? Math.max(o.base - 0.9, w.ground(o.x + 0.5 + dx, o.y + 0.5 + dy) + 0.1), flow: [0, 0] as [number, number] };
+  return { ...now, race: null, wet: false };
+}
+
+/** Co se točí: střed, natočení kolem svislé osy a tvar. */
+export interface Spin { site: Site; shape: 'wheel' | 'noria' | 'sails' | 'rotor'; at: [number, number, number]; angle: number }
+/** Všechno pevné, lodě, náhony a místa toho, co se točí. */
+export function buildWorks(w: World, sites: Site[], banks: WaterBy[]): { fixed: MeshBuilder; boats: MeshBuilder; spins: Spin[]; races: Parameters<typeof flumes>[2] } {
+  const [fixed, boats] = [new MeshBuilder(), new MeshBuilder()];
+  const spins: Spin[] = [];
+  const races: Parameters<typeof flumes>[2] = [];
+  sites.forEach((o, i) => {
+    const { gap, level, flow, race, wet } = banks[i]!;
+    if (o.kind === 'rybnik') { const at = pondPier(fixed, o, level); const boat = new MeshBuilder(); punt(boat); boats.stamp(boat, at.x, w.depthAt(at.x, at.z) > 0.06 ? at.y : w.ground(at.x, at.z) + 0.04, at.z, at.angle); return; }
+    if (o.kind === 'molo' || o.kind === 'lavka') {
+      const at = quayModel(fixed, w, o, gap, level);
+      if (at) boats.stamp(boatOf(o.style, o.seed), at.x, at.y, at.z, at.angle);
+      return;
+    }
+    const [nx, nz] = SIDES[o.d]!;
+    const angle = o.kind === 'kolo' || !o.desert ? Math.atan2(nx, nz) : 0;
+    if (o.kind === 'kolo') {
+      // Vlevo při pohledu na zeď je směr (−nz, nx).
+      wheelFrame(fixed, w, o, gap, level, flow[0] * nz - flow[1] * nx > 0 ? -1 : 1, race !== null);
+      if (race) races.push({ race, wet, spill: level + axleOver(WHEEL_R) + WHEEL_R * 0.6 });
+      const { off, y } = wheelSpot(o, gap, level);
+      spins.push({ site: o, shape: o.desert ? 'noria' : 'wheel', at: [...spot(wallOf(o), 0.5, y, off)] as Spin['at'], angle });
+    } else spins.push({ site: o, shape: o.desert ? 'rotor' : 'sails', at: [o.x + 0.5 + (o.desert ? 0 : nx * SAIL_OFF), o.desert ? o.top + 0.05 : o.top + HUB, o.y + 0.5 + (o.desert ? 0 : nz * SAIL_OFF)], angle });
+  });
+  return { fixed, boats, spins, races };
+}
+/** Jak rychle se má co točit: kolo podle proudu, větrník podle počasí. along = rychlost vody podél zdi doprava. */
+export function spinRate(o: Site, along: number, speed: number, { race, wet }: Pick<WaterBy, 'race' | 'wet'>, rain: number): number {
+  if (o.kind === 'vitr') return (rain > 0 ? 1.7 : 0.9) * (o.desert ? 1.4 : -1);
+  // Vrchní voda strká do horních lopatek, kolo se tedy točí opačně než na spodní; bez vody v náhonu stojí.
+  if (race) return wet ? (raceSide(o, race) || -(Math.sign(along) || 1)) * 1.3 : 0;
+  return speed < 0.03 ? 0 : (Math.sign(along) || 1) * Math.min(2.2, speed * 2.5) * (o.desert ? 0.5 : 1);
+}
+export const spinShapes = (): Record<Spin['shape'], THREE.BufferGeometry> => ({ wheel: wheelModel(false).build(), noria: wheelModel(true).build(), sails: sailsModel().build(), rotor: rotorModel().build() });
 
 export class Works {
   readonly group = new THREE.Group();
   private readonly fixed: THREE.Mesh;
   private readonly boats: THREE.Mesh;
-  private readonly shapes = { wheel: wheelModel(false).build(), noria: wheelModel(true).build(), sails: sailsModel().build(), rotor: rotorModel().build() };
+  private readonly shapes = spinShapes();
   private turning: Turning[] = [];
   private sites: Site[] = [];
-  private banks: Water[] = [];
+  private banks: WaterBy[] = [];
   private key = '';
   private timer = 0;
   private tick = -1;
@@ -341,9 +393,9 @@ export class Works {
     const key = `${rev.structures},${rev.terrain}`;
     let changed = false;
     this.timer -= dt;
-    if (key !== this.key) { this.key = key; this.sites = sitesOf(this.world); this.banks = this.sites.map((o) => this.look(o)); this.rebuild(); changed = true; } else if (this.timer <= 0) {
+    if (key !== this.key) { this.key = key; this.sites = sitesOf(this.world); this.banks = this.sites.map((o) => waterBy(this.world, o)); this.rebuild(); changed = true; } else if (this.timer <= 0) {
       this.timer = 0.5;
-      const now = this.sites.map((o, i) => this.look(o, this.banks[i]));
+      const now = this.sites.map((o, i) => waterBy(this.world, o, this.banks[i]));
       if (now.some((b, i) => Math.abs(b.level - this.banks[i]!.level) > MOVED || Math.abs(b.gap - this.banks[i]!.gap) > 0.15 || b.wet !== this.banks[i]!.wet)) { this.banks = now; this.rebuild(); changed = true; } else now.forEach((b, i) => { this.banks[i]!.flow = b.flow; });
       this.aim();
     }
@@ -360,84 +412,38 @@ export class Works {
     return changed;
   }
 
-  /** Voda u zdi; když vyschla, platí poslední známá hladina. */
-  private look(o: Site, old?: Water): Water {
-    if (o.kind === 'vitr') return { gap: 0, level: 0, flow: [0, 0], race: null, wet: false };
-    const [dx, dy] = SIDES[o.d]!;
-    if (o.kind === 'rybnik') {
-      const [x, y] = [o.x + dx, o.y + dy];
-      const depth = this.world.depthAt(x + 0.5, y + 0.5);
-      return { gap: 0, level: depth > 0.06 ? this.world.ground(x + 0.5, y + 0.5) + depth : old?.level ?? this.world.ground(o.x + 0.5, o.y + 0.5) - 0.15, flow: [0, 0], race: null, wet: false };
-    }
-    const bank = bankAt(this.world, o.x, o.y, o.d);
-    const race = this.world.structureAt(o.x, o.y)?.house?.shore?.find((e) => e.kind === 'kolo' && e.d === o.d)?.race;
-    // Kolo s náhonem stojí tam, kde ho postavili, ať voda dělá cokoli.
-    if (o.kind === 'kolo' && isBuilt(race)) return { gap: race.gap, level: race.level, flow: bank?.flow ?? [0, 0], race, wet: raceWet(this.world, race) };
-    const now = bank ?? { gap: old?.gap ?? 0.1, level: old?.level ?? Math.max(o.base - 0.9, this.world.ground(o.x + 0.5 + dx, o.y + 0.5 + dy) + 0.1), flow: [0, 0] as [number, number] };
-    return { ...now, race: null, wet: false };
-  }
-
   private rebuild(): void {
-    const m = new MeshBuilder();
-    const boats = new MeshBuilder();
     const spin = new Map(this.turning.map((t) => [`${t.site.x},${t.site.y},${t.site.d}`, t]));
     for (const t of this.turning) this.group.remove(t.root);
-    this.turning = [];
-    const races: Parameters<typeof flumes>[2] = [];
-    this.sites.forEach((o, i) => {
-      const { gap, level, flow, race } = this.banks[i]!;
-      if (o.kind === 'rybnik') { const at = pondPier(m, o, level); const boat = new MeshBuilder(); punt(boat); boats.stamp(boat, at.x, this.world.depthAt(at.x, at.z) > 0.06 ? at.y : this.world.ground(at.x, at.z) + 0.04, at.z, at.angle); return; }
-      if (o.kind === 'molo' || o.kind === 'lavka') {
-        const at = quayModel(m, this.world, o, gap, level);
-        if (at) boats.stamp(boatOf(o.style, o.seed), at.x, at.y, at.z, at.angle);
-        return;
-      }
-      const [nx, nz] = SIDES[o.d]!;
-      const root = new THREE.Group();
-      const { wheel, noria, sails, rotor } = this.shapes;
-      const mesh = new THREE.Mesh(o.kind === 'kolo' ? (o.desert ? noria : wheel) : o.desert ? rotor : sails, this.mat);
+    const { fixed, boats, spins, races } = buildWorks(this.world, this.sites, this.banks);
+    this.turning = spins.map(({ site, shape, at, angle }) => {
+      const mesh = new THREE.Mesh(this.shapes[shape], this.mat);
       mesh.receiveShadow = true;
-      if (o.kind === 'kolo') {
-        // Vlevo při pohledu na zeď je směr (−nz, nx).
-        wheelFrame(m, this.world, o, gap, level, flow[0] * nz - flow[1] * nx > 0 ? -1 : 1, race !== null);
-        if (race) races.push({ race, wet: this.banks[i]!.wet, spill: level + axleOver(WHEEL_R) + WHEEL_R * 0.6 });
-        const { off, y } = wheelSpot(o, gap, level);
-        const p = spot(wallOf(o), 0.5, y, off);
-        root.position.set(...p);
-      } else root.position.set(o.x + 0.5 + (o.desert ? 0 : nx * SAIL_OFF), o.desert ? o.top + 0.05 : o.top + HUB, o.y + 0.5 + (o.desert ? 0 : nz * SAIL_OFF));
-      if (o.kind === 'kolo' || !o.desert) root.rotation.y = Math.atan2(nx, nz);
+      const root = new THREE.Group();
+      root.position.set(...at);
+      root.rotation.y = angle;
       root.add(mesh);
       this.group.add(root);
-      const old = spin.get(`${o.x},${o.y},${o.d}`);
+      const old = spin.get(`${site.x},${site.y},${site.d}`);
       if (old) mesh.rotation.copy(old.mesh.rotation);
-      this.turning.push({ site: o, mesh, root, level, rate: old?.rate ?? 0, want: 0 });
+      return { site, mesh, root, rate: old?.rate ?? 0, want: 0 };
     });
-    flumes(m, this.world, races);
+    flumes(fixed, this.world, races);
     this.fixed.geometry.dispose();
     this.boats.geometry.dispose();
-    this.fixed.geometry = m.build();
+    this.fixed.geometry = fixed.build();
     this.boats.geometry = boats.build();
     this.aim();
   }
 
-  /** Jak rychle se má co točit: kolo podle proudu, větrník podle počasí. */
   private aim(): void {
     let n = 0;
     this.sites.forEach((o, i) => {
       if (o.kind === 'molo' || o.kind === 'lavka' || o.kind === 'rybnik') return;
-      const t = this.turning[n++]!;
-      if (o.kind === 'vitr') { t.want = (this.world.climate.rain > 0 ? 1.7 : 0.9) * (o.desert ? 1.4 : -1); return; }
       const [nx, nz] = SIDES[o.d]!;
-      const [u, v] = this.banks[i]!.flow;
-      const along = u * nz - v * nx;
-      const speed = Math.hypot(u, v);
-      const { race, wet } = this.banks[i]!;
-      if (race) {
-        // Vrchní voda strká do horních lopatek, kolo se tedy točí opačně než na spodní; bez vody v náhonu stojí.
-        t.want = wet ? (raceSide(o, race) || -(Math.sign(along) || 1)) * 1.3 : 0;
-        return;
-      }
-      t.want = speed < 0.03 ? 0 : (Math.sign(along) || 1) * Math.min(2.2, speed * 2.5) * (o.desert ? 0.5 : 1);
+      const bank = this.banks[i]!;
+      const [u, v] = bank.flow;
+      this.turning[n++]!.want = spinRate(o, u * nz - v * nx, Math.hypot(u, v), bank, this.world.climate.rain);
     });
   }
 }

@@ -1,3 +1,4 @@
+import type { Merlon } from './walls';
 import { CUT_EXTRAS, CUT_LOOKS, type CutExtra, type CutLook } from './houses';
 
 /** Pravidla hry načtená z JSON souborů ve složce public/data. */
@@ -20,7 +21,8 @@ export interface WallRule {
   /** Šířka tenké zdi, ochozu pro pěší a ochozu pro povoz. */
   widths: [number, number, number];
   /** Nízká a vysoká hradba, měřeno od vyšší strany terénu. */
-  heights: [number, number];
+  /** Nízká, vysoká a nejvyšší; nejvyšší smí chybět. */
+  heights: [number, number, number?];
   /** Malá, vysoká a velká (2×2) věž. */
   towers: [number, number, number];
   /** Kolik vody pustí propustek; 1 = plný otvor. */
@@ -28,12 +30,14 @@ export interface WallRule {
   /** Průsak zavřené vodní brány jako podíl plného propustku; 0 = těsní. */
   gateLeak?: number;
   parapet: 'merlons' | 'rail' | 'none';
+  /** Tvar zubů cimbuří; když chybí, gotické. */
+  merlon?: Merlon;
   /** Zakončení věží. */
   top: 'merlons' | 'roof';
 }
 /** Povolené rozsahy. Šířky jsou svázané s buňkami vody, jinak by zeď netěsnila nebo by ji voda nezakryla. */
 export const WALL_LIMITS = {
-  widths: [[0.22, 0.3], [0.3, 0.38], [0.6, 0.76]], heights: [1, 3], towers: [2, 10], strength: [1, 500],
+  widths: [[0.14, 0.3], [0.3, 0.38], [0.6, 0.76]], heights: [1, 3], tallest: [1, 4], towers: [2, 10], strength: [1, 500],
   culvertFlow: [0.05, 1], gateLeak: [0, 1],
 } as const;
 /** Průtoky ve výchozím stavu; platí i pro starší mapy a hry, které je ještě neznaly. */
@@ -117,6 +121,8 @@ export interface HouseStyleRule {
   laundry: number;
   /** O kolik úrovní se smí lišit výšky terénu pod jedním domem. */
   spread: number;
+  /** Kolik lidí se vejde na jeden čtverec jednoho podlaží. */
+  people: number;
   /** Vzdálenost volné zdi od kraje čtverce. */
   inset: number;
   /** Lodžie vyříznutá do domu: z jakých tvarů vybírá a jak často má který doplněk. */
@@ -139,6 +145,8 @@ export interface SpanRule {
   /** Nejtlustší hradba, která se na něj vejde (0 až 2). */
   maxWall: number;
   color: string;
+  /** Krytý most: barva šindelové střechy. Jen dřevěný. */
+  roof?: string;
   /** Cena za dílek délky a patro oblouků. */
   cost: Record<ResourceId, number>;
   /** Cena nízké mostní věže. */
@@ -309,6 +317,8 @@ export interface ClutterRule {
   wood?: string;
   /** Patří na ochoz hradby, na bránu nebo na věž, ne na zem. */
   rampart?: boolean;
+  /** Schodiště ze země na ochoz hradby; patří k rampart. */
+  climb?: boolean;
   /** O kolik čtverců chůze je dražší jít přes ni. */
   slow: number;
   /** Plot: jaká branka do něj patří; branka sama nic nemá. */
@@ -334,7 +344,7 @@ export interface Rules {
   weather: WeatherRule;
   resources: Record<ResourceId, ResourceRule>;
   houses: { materials: Record<string, HouseMaterialRule>; styles: Record<string, HouseStyleRule>; plasters: Record<string, { name: string; color: string }>; crafts: Record<string, CraftRule> };
-  buildings: { house: RuinRule; tower: RuinRule; bridge: { name: string; cost: Record<string, number> }; walkway: { name: string; cost: Record<string, number> } };
+  buildings: { house: RuinRule; tower: RuinRule; bridge: { name: string; cost: Record<string, number> }; walkway: { name: string; cost: Record<string, number> }; /** Dřevěný ochoz na díl tenké hradby. */ gallery: { name: string; cost: Record<string, number> } };
   walls: Record<string, WallRule>;
   spans: Record<string, SpanRule>;
   trees: Record<string, TreeRule>;
@@ -377,6 +387,7 @@ function validateClutter(c: Rules['clutter']): string[] {
     if (!tagged(r.tags)) bad('.tags“ musí být seznam štítků ze začátku souboru.');
     if (r.joins && r.place !== 'center') bad('.joins“ patří jen k věci doprostřed čtverce.');
     if (r.water && r.place === 'edge') bad('.water“ nepatří k plotu.');
+    if (r.climb && !r.rampart) bad('.climb“ patří jen k věci na hradbu („rampart“).');
     if (r.rampart && r.place !== 'side') bad('.rampart“ patří jen k věci ke straně čtverce.');
     if ((r.pier || r.edge !== undefined) && (r.place !== 'side' || r.water || r.rampart)) bad('.pier“ a „.edge“ patří jen k suché věci ke straně čtverce.');
     if (r.wood !== undefined && (!r.stone || !items[r.wood] || items[r.wood]!.stone || items[r.wood]!.place !== r.place)) bad('.wood“ musí být dřevěná věc na stejné místo a patří jen ke kamenné.');
@@ -434,6 +445,7 @@ export function validateWalls(walls: Record<string, WallRule>): string[] {
     if (typeof x.name !== 'string' || x.name.trim() === '') bad('name“ nesmí být prázdné.');
     if (!['wood', 'stone', 'brick'].includes(x.style)) bad('style“ musí být wood, stone nebo brick.');
     if (!['merlons', 'rail', 'none'].includes(x.parapet)) bad('parapet“ musí být merlons, rail nebo none.');
+    if (x.merlon !== undefined && !['goticke', 'islamske', 'benatske'].includes(x.merlon)) bad('merlon“ musí být goticke, islamske nebo benatske.');
     if (!['merlons', 'roof'].includes(x.top)) bad('top“ musí být merlons nebo roof.');
     if (!color.test(x.color) || !color.test(x.accent)) bad('color“ a „accent“ musí být barvy jako #a1b2c3.');
     within('strength', x.strength, WALL_LIMITS.strength);
@@ -441,6 +453,7 @@ export function validateWalls(walls: Record<string, WallRule>): string[] {
     WALL_LIMITS.widths.forEach((l, i) => within(`widths[${i}]`, x.widths?.[i], l));
     for (const i of [0, 1]) within(`heights[${i}]`, x.heights?.[i], WALL_LIMITS.heights);
     if (x.heights?.[0] > x.heights?.[1]) bad('heights“: vysoká hradba nesmí být nižší než nízká.');
+    if (x.heights?.[2] !== undefined) { within('heights[2]', x.heights[2], WALL_LIMITS.tallest); if (x.heights[2] < x.heights[1]) bad('heights“: nejvyšší hradba nesmí být nižší než vysoká.'); }
     for (const i of [0, 1, 2]) within(`towers[${i}]`, x.towers?.[i], WALL_LIMITS.towers);
     for (const [r, n] of Object.entries(x.cost ?? {})) if (typeof n !== 'number' || !(n >= 0)) bad(`cost.${r}“ musí být nezáporné číslo.`);
   }
@@ -484,6 +497,7 @@ function validateHouses(r: Rules): string[] {
     within(`${id}.tiles`, x.tiles, 1, 200, true);
     within(`${id}.block`, x.block, 0, 200, true);
     within(`${id}.spread`, x.spread, 0, 10);
+    within(`${id}.people`, x.people, 1, 20, true);
     within(`${id}.inset`, x.inset, 0.11, 0.2);
     if (!['village', 'town', 'castle', 'desert'].includes(x.look)) bad(`${id}.look“ musí být village, town, castle nebo desert.`);
     for (const k of ['row', 'bends', 'leans', 'arcades', 'porch', 'exits', 'plaster'] as const) if (typeof x[k] !== 'boolean') bad(`${id}.${k}“ musí být true nebo false.`);
@@ -512,7 +526,7 @@ export function validateRules(r: Rules): string[] {
     if (!b) errors.push(`buildings.json: chybí stavba „${id}“.`);
     else num('buildings.json', `${id}.ruinHeight`, b.ruinHeight);
   }
-  for (const id of ['bridge', 'walkway'] as const) {
+  for (const id of ['bridge', 'walkway', 'gallery'] as const) {
     const cost = r.buildings[id]?.cost;
     if (!cost) { errors.push(`buildings.json: chybí stavba „${id}“ nebo její cena.`); continue; }
     for (const [res, n] of Object.entries(cost)) {
@@ -524,6 +538,7 @@ export function validateRules(r: Rules): string[] {
   if (Object.keys(r.spans ?? {}).length === 0) errors.push('bridges.json: chybí alespoň jeden druh mostu.');
   for (const [id, x] of Object.entries(r.spans ?? {})) {
     if (x.material !== 'wood' && x.material !== 'stone') errors.push(`bridges.json: „${id}.material“ musí být wood nebo stone.`);
+    if (x.roof !== undefined && (x.material !== 'wood' || !/^#[0-9a-f]{6}$/i.test(x.roof))) errors.push(`bridges.json: „${id}.roof“ je barva střechy jako #a1b2c3 a patří jen k dřevěnému mostu.`);
     if (x.tiles !== 1 && x.tiles !== 3) errors.push(`bridges.json: „${id}.tiles“ musí být 1 nebo 3.`);
     else if (!(x.half >= (x.tiles === 1 ? 0.15 : 0.83) && x.half <= (x.tiles === 1 ? 0.4 : 1))) errors.push(`bridges.json: „${id}.half“ musí být ${x.tiles === 1 ? 'od 0,15 do 0,4' : 'od 0,83 do 1, aby z krajních dílků zabral třetinu až polovinu'}.`);
     if (!(x.maxHeight >= 1 && x.maxHeight <= (x.material === 'wood' ? 3 : 9))) errors.push(`bridges.json: „${id}.maxHeight“ smí být u dřeva nejvýš 3, u kamene 9.`);

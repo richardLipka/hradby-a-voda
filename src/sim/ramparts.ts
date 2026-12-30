@@ -1,11 +1,14 @@
 import { SIDES } from './houses';
-import { BIG_R, crestMiddle, gateSize, hasRoof, hasWalk, isPassage, isTower, isWaterGate, links, riseOf, TOWER_R, towerTop } from './walls';
+import { BIG_R, crestMiddle, gateSize, hasRoof, hasWalk, isPassage, isTower, isWaterGate, links, riseOf, TOWER_R, towerTop, walkHalf, walkReach } from './walls';
+import { innerToward } from './innerWalk';
+import { climbProblem } from './climbs';
 import type { World } from './world';
 
 /** Místa pro ohně na hradbách: u zábradlí ochozu, na bráně a na plošině věže. Místo d je strana čtverce v pořadí SIDES. */
 
-/** Proč na stranu d ochozu oheň nepatří, nebo null. */
-export function rampartProblem(w: World, x: number, y: number, d: number): string | null {
+/** Proč na stranu d ochozu věc nepatří, nebo null. Bez druhu se myslí oheň. */
+export function rampartProblem(w: World, x: number, y: number, d: number, kind?: string): string | null {
+  if (kind !== undefined && w.rules.clutter.items[kind]?.climb) return climbProblem(w, x, y, d);
   const s = w.isLand(x, y) ? w.structureAt(x, y) : null;
   if (!s || s.type === 'house' || s.type === 'bridge') return 'Tohle patří na hradbu, bránu nebo věž.';
   if (s.ruined) return 'Na troskách se hlídka nedrží.';
@@ -13,6 +16,7 @@ export function rampartProblem(w: World, x: number, y: number, d: number): strin
   if (!hasWalk(s)) return 'Tenká zeď nemá ochoz, na kterém by hlídka stála.';
   if (s.type !== 'wall' && hasRoof(w.rules.walls[s.kind]!, s) && (isTower(s) || s.size > 0)) return 'Pod střechu oheň nepatří. V nabídce stavby ji můžeš zrušit.';
   if (isTower(s)) return null;
+  if (s.type === 'wall' && s.inner !== undefined && !innerToward(w, x, y, d * 2)) return 'Ochoz je za zdí z druhé strany.';
   const across = isPassage(s) ? (d % 2 === 0) === (s.dir === 0) : links(w, x, y)[d * 2];
   return across ? 'Tudy ochoz pokračuje, oheň by stál v cestě.' : null;
 }
@@ -33,13 +37,13 @@ export function rampartSpot(w: World, x: number, y: number, d: number): { x: num
     return at(TOWER_R - 0.15, towerTop(w, x, y));
   }
   if (isPassage(s)) { const g = gateSize(rule, s); return at(g.depth - 0.11, crestMiddle(w, x, y) + g.top); }
-  return at(rule.widths[s.thick]! / 2 - 0.1, crestMiddle(w, x, y) + riseOf(rule, s.high));
+  return at((s.type === 'wall' ? walkReach(w, x, y, d * 2) : walkHalf(rule, s)) - 0.1, crestMiddle(w, x, y) + riseOf(rule, s.high));
 }
 
 /** Volná strana ochozu, která je nejblíž bodu (u, v) od středu čtverce; když žádná není, tak prostě nejbližší. */
-export function rampartSide(w: World, x: number, y: number, u: number, v: number): number {
+export function rampartSide(w: World, x: number, y: number, u: number, v: number, kind?: string): number {
   const order = [0, 1, 2, 3].sort((a, b) => SIDES[b]![0] * u + SIDES[b]![1] * v - SIDES[a]![0] * u - SIDES[a]![1] * v);
-  return order.find((d) => rampartProblem(w, x, y, d) === null) ?? order[0]!;
+  return order.find((d) => rampartProblem(w, x, y, d, kind) === null) ?? order[0]!;
 }
 
 /** Skupina, kterou náhodné vybavení rozestaví po hradbách. */
@@ -48,7 +52,7 @@ export const RAMPARTS = 'hradby';
 const EVERY = 3;
 /** Rozestaví po ochozech v oblasti pochodně v pravidelných rozestupech a na věže a brány koše se šípy. */
 export function lightRamparts(w: World, area: { x0: number; y0: number; x1: number; y1: number }, density: number): number {
-  const items = Object.entries(w.rules.clutter.items).filter(([, r]) => r.rampart);
+  const items = Object.entries(w.rules.clutter.items).filter(([, r]) => r.rampart && !r.climb);
   const [basket, torch] = [items.find(([k]) => k.startsWith('kos'))?.[0], items.find(([k]) => k.startsWith('pochoden'))?.[0]];
   if (!basket || !torch) return 0;
   const step = Math.max(2, Math.round(EVERY / Math.max(0.3, density * 1.6)));

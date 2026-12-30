@@ -1,7 +1,8 @@
-import { costOf, DOOR_AUTO, DOOR_NONE, doorChoices, canRoof, groundDoor, GATES, hasRoof, isPassage, isWaterGate, TOWERS, walkwayCost } from '../sim/walls';
+import { type Merlon, MERLONS, hasMerlons, merlonOf, costOf, DOOR_AUTO, DOOR_NONE, doorChoices, canRoof, groundDoor, GATES, hasRoof, isPassage, isWaterGate, TOWERS, walkwayCost } from '../sim/walls';
 import { finishAt, bridgeTowerCost, towerRoof, sliceOf, towerAt, TOWER_HEIGHTS } from '../sim/viaducts';
 import type { Command, World } from '../sim/world';
 import { el } from './dom';
+import { select } from './fields';
 
 export interface StructureMenuOptions {
   world: World;
@@ -79,6 +80,7 @@ export class StructureMenu {
       b.setAttribute('aria-pressed', String(hasRoof(world.rules.walls[s.kind]!, s) === on));
       return b;
     })));
+    if (!s.ruined && hasMerlons(world.rules.walls[s.kind]!, s)) this.box.append(select<Merlon | null>('Tvar cimbuří', s.merlon ?? null, [[null, `podle druhu (${MERLONS[merlonOf(world.rules.walls[s.kind]!)]})`], ...(Object.entries(MERLONS) as [Merlon, string][])], (merlon) => run({ type: 'merlon', tiles: [tile], merlon })));
     if (isWaterGate(s)) {
       const on = s.walkway ?? false;
       const cost = on || o.free() ? '' : ` ${walkwayCost(world.rules, s.size).map(([res, n]) => `${o.icons(res)} ${n}`).join(' ')}`;

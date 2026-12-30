@@ -1234,6 +1234,66 @@ const wave = (x, y, k = 1) => (Math.sin(x * 0.31 * k + 1.3) + Math.sin(y * 0.27 
   }));
 }
 
+// 27. Kaple a hliněné mešity: každý materiál ve třech druzích
+{
+  const size = 60;
+  const K = 'kamen', H = 'hrazdeni', V = 'hlina', D = 'drevo';
+  /** Totéž rozptylové číslo jako src/sim/hash.ts, aby šlo vybrat číslo stavby s daným druhem. */
+  const hash = (...n) => {
+    let h = 2166136261;
+    for (const v of n) { h = Math.imul(h ^ Math.round(v * 1000), 0x9e3779b1); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h ^= h >>> 13; }
+    return (h >>> 0) / 4294967296;
+  };
+  let next = 9500;
+  const unitFor = (salt, kind) => { do next++; while (Math.floor(hash(next, salt) * 3) !== kind); return next; };
+  const structures = [];
+  const grid = Array.from({ length: size }, () => Array(size).fill('.'));
+  const rect = (x0, y0, x1, y1, f) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) f(x, y); };
+  const block = (x0, y0, x1, y1, style, floors, unit) => rect(x0, y0, x1, y1, (x, y) => structures.push({ type: 'house', x, y, house: { style, floors, unit } }));
+  const n = (m, k) => Array(k).fill(m);
+  // Po řádcích dřevo, hrázdění a vepřovice, v každém tři druhy: kaplička, kaple, kostelík s věží.
+  [D, H, V].forEach((m, row) => {
+    const y = 4 + row * 11;
+    for (const kind of [0, 1, 2]) {
+      const x = 4 + kind * 9;
+      block(x, y, x, y, 'gotika', [m], unitFor(151, kind));
+      block(x + 3, y, x + 5, y, 'gotika', [m, m], unitFor(151, kind));
+      const u = unitFor(151, kind);
+      block(x, y + 4, x, y + 4, 'gotika', m === D ? [K, m, m] : m === H ? [K, m, m, m] : n(m, 4), u);
+      block(x + 1, y + 4, x + 4, y + 5, 'gotika', kind === 1 ? [K, m] : [m, m], u);
+    }
+    rect(3, y + 2, 29, y + 2, (a, b) => { grid[b][a] = 'p'; });
+  });
+  // Dole velké trojlodní kaple a klášter s rajským dvorem.
+  [[4, D, 2], [13, H, 0], [22, V, 2]].forEach(([x, m, kind]) => { const u = unitFor(151, kind); block(x, 38, x + 4, 40, 'gotika', n(m, m === D ? 2 : 3), u); if (kind !== 2) block(x - 1, 39, x - 1, 39, 'gotika', [K, m, m, m], u); });
+  { const u = unitFor(151, 1); block(5, 46, 10, 47, 'gotika', [K, H], u); rect(5, 48, 10, 52, (x, y) => { if (x === 5 || x === 10 || y === 52) structures.push({ type: 'house', x, y, house: { style: 'gotika', floors: [H], unit: u } }); }); }
+  // Vpravo hliněné mešity a ves pod nimi.
+  for (const kind of [0, 1, 2]) {
+    const y = 4 + kind * 13;
+    const u = unitFor(161, kind);
+    block(35, y, 40, y + 3, 'islam', n(V, 2), u);
+    if (kind !== 1) block(41, y + 1, 41, y + 1, 'islam', n(V, 4), u);
+    block(45, y, 46, y + 1, 'islam', [V], unitFor(161, kind));
+    block(49, y, 51, y + 1, 'islam', n(V, 3), unitFor(161, kind));
+    for (let i = 0; i < 5; i++) block(35 + i * 4, y + 7, 36 + i * 4, y + 7 + (i % 2), ['poustni_vesnice', 'poustni', 'poustni_hrad'][kind], n(V, kind === 0 ? 1 : 2 + (i % 2)), 9900 + kind * 10 + i);
+    rect(34, y + 5, 54, y + 5, (a, b) => { grid[b][a] = 'p'; });
+  }
+  rect(31, 3, 31, 56, (a, b) => { grid[b][a] = 'v'; });
+  const r = rng(271);
+  const forest = [];
+  for (let i = 0; i < 260; i++) {
+    const [x, y] = [2 + Math.floor(r() * 56), 2 + Math.floor(r() * 56)];
+    if (grid[y][x] !== '.' || structures.some((s) => Math.abs(s.x - x) < 3 && Math.abs(s.y - y) < 3) || forest.some((o) => o.x === x && o.y === y)) continue;
+    forest.push({ x, y, count: 1 + Math.floor(r() * 2), species: x > 31 ? ['datlovnik', 'opuncie'] : LIST });
+  }
+  maps.push(map('kaple', 'Kaple a hliněné mešity', 'Vlevo kaple ze dřeva, hrázdění a vepřovic, od každého materiálu tři druhy: kaplička na jednom čtverci, kaple a kostelík s věží, dole trojlodní. Vpravo hliněné mešity podle Djenné, Larabangy a hauských měst a pod nimi hliněné domy.', {
+    size, seed: 271, roads: grid.map((q) => q.join('')), level: () => 2, range: [0, 6],
+    soil: (x) => (x > 32 ? 'p' : 't'),
+    climate: { temperature: 24, soaking: true, evaporation: true },
+    forest, structures, units: [...worker(30, 10), ...worker(32, 20)],
+  }));
+}
+
 for (const m of maps) {
   const { levels, soils, roads, ...head } = m;
   // Terén po řádcích, aby šel číst i upravovat ručně.

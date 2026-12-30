@@ -5,26 +5,32 @@ import { type Exit, exitsOf, houseStyle, housesMeet, SIDES, wallMeetsHouse } fro
 import { platform } from './church';
 import { bridgeAt, endToward } from '../sim/bridges';
 import { PIPE_HEIGHT } from '../sim/water';
-import { BATTLEMENT, BIG_R, isRound, levelSide, riseOf, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
+import { climbKind, climbOf, LANDING } from '../sim/climbs';
+import { armsOn, CROSS, crossing, INNER_OUT } from '../sim/innerWalk';
+import { type Merlon, merlonOf, hatchSpot, BATTLEMENT, GALLERY_HALF, walkHalf, BIG_R, isRound, levelSide, riseOf, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
 import { deckOf, towerBeside } from '../sim/viaducts';
 import type { Structure, World } from '../sim/world';
-import { hash, type MeshBuilder, type V3 } from './meshBuilder';
+import { hash, type MeshBuilder, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
+import { surfaceFor } from './surfaces';
+import { hatch, merlon } from './battlement';
 
 /** Procedurální hradby, věže a brány. Vzhled určuje jen druh hradby (walls.json), tvar se odvodí ze sousedů a terénu. */
 
 const DARK = new THREE.Color('#2c241c');
 const IRON = new THREE.Color('#4b4f55');
-const PLANK = new THREE.Color('#6b4a2e');
-const BEAMS = new THREE.Color('#5a3f2b');
+const PLANK = wood('#6b4a2e');
+/** Prkna dřevěného ochozu: světlejší, aby na slunci i ve stínu byla vidět podlaha a střílny. */
+const DECKING = wood('#94694a');
+const BEAMS = wood('#5a3f2b');
 /** Výška vrstvy zdiva a jak moc se vrstvy liší odstínem. */
 const STYLE: Record<WallRule['style'], { course: number; vary: number }> = {
   wood: { course: 0.125, vary: 0.3 }, stone: { course: 0.2, vary: 0.2 }, brick: { course: 0.1, vary: 0.32 },
 };
 
-interface Skin { rule: WallRule; base: THREE.Color; roof: THREE.Color; walk: THREE.Color; course: number; vary: number }
-function skin(rule: WallRule): Skin {
-  const base = new THREE.Color(rule.color);
-  return { rule, base, roof: new THREE.Color(rule.accent), walk: base.clone().lerp(new THREE.Color('#d8cfbd'), rule.style === 'wood' ? 0.18 : 0.35), ...STYLE[rule.style] };
+interface Skin { rule: WallRule; merlon: Merlon; base: THREE.Color; roof: THREE.Color; walk: THREE.Color; course: number; vary: number }
+function skin(rule: WallRule, s?: Structure | null): Skin {
+  const base = paint(new THREE.Color(rule.color), surfaceFor(rule.style));
+  return { rule, merlon: merlonOf(rule, s), base, roof: paint(new THREE.Color(rule.accent), Surface.Roof), walk: paint(base.clone().lerp(new THREE.Color('#d8cfbd'), rule.style === 'wood' ? 0.18 : 0.35), rule.style === 'wood' ? Surface.Wood : Surface.Plain), ...STYLE[rule.style] };
 }
 /** Dům, který má na čtverci hradby ve směru d plošinu k ochozu. */
 function beside(w: World, x: number, y: number, d: number): Exit | undefined {
@@ -32,10 +38,10 @@ function beside(w: World, x: number, y: number, d: number): Exit | undefined {
   const [dx, dy] = DIRS[d]!;
   return w.structureAt(x + dx, y + dy)?.type === 'house' ? exitsOf(w, x + dx, y + dy).find((e) => e.beside && e.d === (d / 2 + 2) % 4) : undefined;
 }
-const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => c.clone().multiplyScalar(1 - vary * 0.55 + vary * hash(...seed));
+const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => paint(c.clone().multiplyScalar(1 - vary * 0.55 + vary * hash(...seed)), surfaceOf(c));
 
 export function wallModel(m: MeshBuilder, w: World, x: number, y: number, s: Structure): void {
-  const k = skin(w.rules.walls[s.kind]!);
+  const k = skin(w.rules.walls[s.kind]!, s);
   const deck = w.viaductAt(x, y);
   const low = deck ? Math.min(deckOf(deck, x, y), deckOf(deck, x + 1, y + 1)) - 0.02 : w.lowest(x, y) - 0.15;
   const on = links(w, x, y).map((v, d) => v || towerBeside(w, x, y, d) || wallMeetsHouse(w, x, y, d));
@@ -47,12 +53,13 @@ export function wallModel(m: MeshBuilder, w: World, x: number, y: number, s: Str
     if (a.thick === 0 && a.rule.style === 'wood') palisade(m, w, x, y, d, a, low, passage ? 0.2 : 0.05);
     else wallArm(m, w, x, y, d, a, low, passage ? (s.size === 0 ? 0.17 : 0.36) : 0);
   });
+  if (s.type === 'wall' && s.inner !== undefined) crossDeck(m, w, x, y, k.rule, s);
   if (s.type === 'wall') SIDES.forEach(([dx, dy], i) => {
     const e = beside(w, x, y, i * 2);
     if (!e) return;
     const [hx, hy] = [x + dx, y + dy];
     const more = (side: number): boolean => housesMeet(w, hx, hy, dx === 0 ? side : 0, dy === 0 ? side : 0, 0);
-    platform(m, w, x, y, i, k.rule.widths[s.thick]! / 2, houseStyle(w, w.structureAt(hx, hy)!).inset, e.h, [!more(-1), !more(1)], k.base);
+    platform(m, w, x, y, i, walkHalf(k.rule, s), houseStyle(w, w.structureAt(hx, hy)!).inset, e.h, [!more(-1), !more(1)], k.base);
   });
   if (isGateSide(s)) hub(m, w, x, y, s, k, low, on);
   else if (passage && isWaterGate(s)) { if (s.at[0] + s.at[1] === 0) waterGate(m, w, x, y, s, k, low); }
@@ -67,7 +74,7 @@ export function wallModel(m: MeshBuilder, w: World, x: number, y: number, s: Str
 
 /** Hradba s ochozem i tenká zděná zeď. Vršek sleduje terén; na útesu přejde ve schody. */
 function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: Arm, low: number, from: number): void {
-  const k = skin(a.rule);
+  const k = skin(a.rule, w.structureAt(x, y));
   const [dx, dy] = DIRS[d]!;
   const len = Math.hypot(dx, dy);
   const ux = dx / len;
@@ -77,6 +84,8 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
   const mid = (SUB - 1) / 2;
   const g = (t: number): number => crest(w, x, y, d, Math.min(0.5, t));
   const more = beyond(w, x, y, d);
+  // Na křížení se přes otevřené rameno přechází, zeď u něj končí u podlahy.
+  const open = a.side !== 0 && crossing(w, x, y)?.arms.some((q) => q.d === d && q.open) === true;
   const steep = Math.abs(g(0.5) - g(0)) > LEVEL_H * 1.01;
   const at = (t: number, o: number, h: number): V3 => [cx + ux * t * len - uz * o, h, cz + uz * t * len + ux * o];
   // Úseky odpovídají buňkám vody, takže vidět je přesně ta výška, přes kterou voda přetéká.
@@ -95,6 +104,7 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
         // Cihly a kvádry se po vrstvách střídají na vazbu; trámy běží v celé délce.
         const shift = k.rule.style === 'wood' ? 0 : i + ((n & 1) === 0 ? 0.5 : 0);
         const c = tone(k.base, k.vary, x * 8 + d, y * 8 + shift, n, o);
+        if (k.rule.style === 'wood') paint(c, Surface.WoodWall);
         const [p0, p1, q0, q1] = [Math.min(b, h0), Math.min(b, h1), Math.min(t, h0), Math.min(t, h1)];
         if (o < 0) m.quad(at(t0, o, p0), at(t0, o, q0), at(t1, o, q1), at(t1, o, p1), c);
         else m.quad(at(t1, o, p1), at(t1, o, q1), at(t0, o, q0), at(t0, o, p0), c);
@@ -107,20 +117,59 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
   if (steep) return;
   const angle = Math.atan2(uz, ux);
   const top = (dist: number): number => g(dist / len) + a.height;
+  const wall = w.structureAt(x, y)?.type === 'wall';
+  /** Podesta schodiště na straně side (−1, 1) tohohle ramene. */
+  const landing = (side: number): boolean => { const e = (d + side * 2 + 8) % 8; return wall && d % 2 === 0 && climbKind(w, x, y, e / 2) !== null && DIRS[d]![0] === climbOf(w, x, y, e / 2).along[0] * climbOf(w, x, y, e / 2).up && DIRS[d]![1] === climbOf(w, x, y, e / 2).along[1] * climbOf(w, x, y, e / 2).up; };
+  // S dřevěným ochozem se střílí z něj, u paty zdi střílny nejsou.
+  if (a.loops && wall && !a.gallery) for (const side of [-1, 1]) {
+    if (d % 2 === 0 && climbKind(w, x, y, ((d + side * 2 + 8) % 8) / 2)) continue;
+    const h = g(0.25 / len) + (a.height > 0.8 ? 0.3 : 0.13);
+    loophole(m, k, cx + ux * 0.25 - uz * side * a.half, cz + uz * 0.25 + ux * side * a.half, h, a.height > 0.8 && hash(x, y, 17) < 0.4, angle);
+  }
+  if (a.side !== 0) {
+    // Zeď nad podlahou: plná do pasu nebo se střílnami, nahoře krycí deska nebo zuby.
+    innerGallery(m, w, x, y, d, a, from);
+    const end = 0.5 * len + more * len;
+    const begin = open ? CROSS : from * len;
+    const n = Math.max(1, Math.round((end - begin) / 0.25));
+    const step = (end - begin) / n;
+    const out = (d - a.side * 2 + 8) % 8;
+    for (let i = 0; i < n; i++) {
+      const dist = begin + (i + 0.5) * step;
+      if (wall && dist < 0.22 && bridgeAt(w, x, y, out, 1)) continue;
+      const [px, h, pz] = [cx + ux * dist, top(dist), cz + uz * dist];
+      const solid = h + (a.crenel ? 0.17 : BREAST);
+      m.box(px, pz, step, a.half * 2, h - 0.01, solid, tone(k.base, k.vary * 0.6, x * 8 + d, y * 8 + i, 7), angle);
+      if (a.crenel) merlon(m, k.merlon, { x: px, z: pz, step, share: 0.56, depth: a.half * 2, y: solid, high: 0.15, angle }, tone(k.base, k.vary, x * 8 + d, y * 8 + i, 8));
+      else m.box(px, pz, step, a.half * 2 + 0.05, solid, solid + 0.035, tone(k.walk, 0.16, x, y, d, i), angle);
+      if (a.loops && step > 0.12) loophole(m, k, px, pz, h + 0.07, false, angle, a.half * 2 + 0.02, a.crenel ? 0.19 : 0.15);
+    }
+    return;
+  }
+  if (a.gallery) {
+    const on = links(w, x, y).map((v, e) => v || towerBeside(w, x, y, e) || wallMeetsHouse(w, x, y, e));
+    // Kde stojí roh nebo konec, zábradlí kolem středu dokreslí hub.
+    const straight = !wall || (on.filter(Boolean).length === 2 && on[(d + 4) % 8]);
+    const start = Math.max(from * len, straight ? 0 : d % 2 === 1 ? 0.1 : GALLERY_HALF);
+    const end = (0.5 + more) * len;
+    const gap = (side: number, dist: number): boolean => (d % 2 === 0 && ((dist < 0.22 && bridgeAt(w, x, y, (d + side * 2 + 8) % 8, 1) !== null) || beside(w, x, y, (d + side * 2 + 8) % 8) !== undefined)) || (dist > LANDING && landing(side));
+    gallery(m, from * len, end, start, (dist, o, up) => [cx + ux * dist - uz * o, top(dist) + up, cz + uz * dist + ux * o], a, angle, x * 64 + y * 8 + d, gap);
+    return;
+  }
   if (a.thick === 0) {
     // tenká zeď má jen krycí desku
     for (let i = 0; i < 2; i++) {
       const dist = (Math.max(from, i * 0.25) + (i + 1) * 0.25) / 2 * len;
       const size = ((i + 1) * 0.25 - Math.max(from, i * 0.25)) * len;
       if (size > 0.02) m.box(cx + ux * dist, cz + uz * dist, size, a.half * 2 + 0.05, top(dist) - 0.01, top(dist) + 0.035, tone(k.walk, 0.16, x, y, d, i), angle);
-      // Samotné cimbuří u země: na desce stojí aspoň nízké zuby.
-      if (size > 0.02 && w.structureAt(x, y)?.high === BATTLEMENT) m.box(cx + ux * dist, cz + uz * dist, size * 0.55, a.half * 2, top(dist), top(dist) + 0.13, tone(k.base, k.vary, x, y, d, i, 5), angle);
+      // Cimbuří na desce; samotné cimbuří u země má aspoň nízké zuby.
+      if (size > 0.02 && (a.crenel || w.structureAt(x, y)?.high === BATTLEMENT)) merlon(m, k.merlon, { x: cx + ux * dist, z: cz + uz * dist, step: size, share: 0.55, depth: a.half * 2, y: top(dist), high: 0.13, angle }, tone(k.base, k.vary, x, y, d, i, 5));
     }
     return;
   }
   parapet(m, k, a.half, from * len, (0.5 + more) * len, (dist, o) => [cx + ux * dist - uz * o, top(dist), cz + uz * dist + ux * o], angle, x * 64 + y * 8 + d,
     // proti padacímu mostu zůstane v zábradlí mezera
-    [-1, 1].filter((side) => d % 2 === 0 && bridgeAt(w, x, y, (d + side * 2 + 8) % 8, 1)),
+    (side, dist) => (dist < 0.22 && d % 2 === 0 && bridgeAt(w, x, y, (d + side * 2 + 8) % 8, 1) !== null) || (dist > LANDING && landing(side)),
     // K hradu, který stojí hned vedle, se z ochozu přechází po celé délce.
     [-1, 1].filter((side) => (d % 2 === 0 && beside(w, x, y, (d + side * 2 + 8) % 8)) || levelSide(w, x, y, d + side * 2, d, 0.3)));
 }
@@ -138,17 +187,167 @@ function endCap(m: MeshBuilder, at: (t: number, o: number, h: number) => V3, t: 
   else m.quad(at(t, -half, low), at(t, half, low), at(t, half, top), at(t, -half, top), c);
 }
 
+/** Úzká střílna v kamenném ostění, občas křížová. */
+function loophole(m: MeshBuilder, k: Skin, px: number, pz: number, h: number, cross: boolean, angle: number, thick = 0.03, tall = 0.2, frame = k.walk): void {
+  const stone = tone(frame, 0.1, px, pz);
+  m.box(px, pz, 0.075, thick, h - 0.025, h + tall + 0.025, stone, angle);
+  m.box(px, pz, 0.024, thick + 0.006, h, h + tall, DARK, angle);
+  if (cross) { m.box(px, pz, 0.12, 0.03, h + 0.09, h + 0.155, stone, angle); m.box(px, pz, 0.088, 0.036, h + 0.11, h + 0.134, DARK, angle); }
+}
+
+/** Zábradlí dřevěného ochozu, nebo bednění se střílnami mezi prkny. at(vzdálenost, napříč, výška nad podlahou). */
+type OnGallery = (dist: number, o: number, up: number) => V3;
+function breastwork(m: MeshBuilder, p: V3, len: number, loops: boolean, angle: number, seed: number): void {
+  const [x, h, z] = p;
+  const [c, s] = [Math.cos(angle), Math.sin(angle)];
+  const b = (u: number, su: number, sv: number, y0: number, y1: number, k: THREE.Color): void => m.box(x + c * u, z + s * u, su, sv, h + y0, h + y1, k, angle);
+  b(len / 2 - 0.016, 0.032, 0.036, -0.06, loops ? 0.3 : 0.2, BEAMS);
+  b(0, len, 0.034, loops ? 0.285 : 0.18, loops ? 0.31 : 0.205, BEAMS);
+  if (!loops) { b(0, len, 0.02, 0.09, 0.11, tone(DECKING, 0.2, seed)); return; }
+  // Uprostřed zůstane svislá škvíra, dole i nahoře ji drží prkno.
+  b(0, len, 0.022, -0.02, 0.09, tone(DECKING, 0.2, seed, 1));
+  for (const side of [-1, 1]) b(side * (len / 4 + 0.008), len / 2 - 0.016, 0.022, 0.09, 0.285, tone(DECKING, 0.24, seed, side + 5));
+}
+function gallery(m: MeshBuilder, from: number, to: number, start: number, at: OnGallery, a: Arm, angle: number, seed: number, gap: (side: number, dist: number) => boolean): void {
+  const n = Math.max(1, Math.round((to - from) / 0.1));
+  const half = GALLERY_HALF;
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [from + ((to - from) * i) / n, from + ((to - from) * (i + 0.93)) / n];
+    const c = tone(DECKING, 0.3, seed, i);
+    m.quad(at(p, -half, 0.014), at(p, half, 0.014), at(q, half, 0.014), at(q, -half, 0.014), c);
+    m.quad(at(q, -half, -0.016), at(q, half, -0.016), at(p, half, -0.016), at(p, -half, -0.016), c);
+    m.quad(at(p, -half, -0.016), at(p, -half, 0.014), at(q, -half, 0.014), at(q, -half, -0.016), c);
+    m.quad(at(q, half, -0.016), at(q, half, 0.014), at(p, half, 0.014), at(p, half, -0.016), c);
+  }
+  // Trámy prostrčené zdí a šikmé vzpěry opřené o její líc.
+  for (let k = Math.ceil((from - 0.125) / 0.25); 0.125 + k * 0.25 < to; k++) {
+    const dist = 0.125 + k * 0.25;
+    if (dist < from) continue;
+    const [x, h, z] = at(dist, 0, 0);
+    m.box(x, z, 0.036, half * 2 - 0.02, h - 0.06, h - 0.016, BEAMS, angle);
+    for (const side of [-1, 1]) if (half - a.half > 0.03) m.branch(at(dist, side * a.half, -0.22), at(dist, side * (half - 0.03), -0.05), 0.016, 0.016, BEAMS, 4);
+  }
+  const count = Math.max(1, Math.round((to - start) / 0.25));
+  const step = (to - start) / count;
+  if (step < 0.05) return;
+  for (let i = 0; i < count; i++) for (const side of [-1, 1]) {
+    const dist = start + (i + 0.5) * step;
+    if (!gap(side, dist)) breastwork(m, at(dist, side * (half - 0.02), 0), step, a.loops, angle, seed * 16 + i * 2 + side);
+  }
+}
+
+/** Jak vysoko nad podlahou končí zeď, za kterou ochoz vede. */
+const BREAST = 0.28;
+/** Ochoz za zdí: prkna jen na straně a.side, konzoly opřené o zeď a na volném kraji zábradlí. V rozích se pruhy potkají na pokos. */
+function innerGallery(m: MeshBuilder, w: World, x: number, y: number, d: number, a: Arm, from: number): void {
+  const [dx, dy] = DIRS[d]!;
+  const len = Math.hypot(dx, dy);
+  const [ux, uz] = [dx / len, dy / len];
+  const wall = w.structureAt(x, y)!.type === 'wall';
+  const top = (dist: number): number => crest(w, x, y, d, Math.min(0.5, Math.max(0, dist / len))) + a.height;
+  const at = (dist: number, o: number, up: number): V3 => [x + 0.5 + ux * dist - uz * o * a.side, top(dist) + up, y + 0.5 + uz * dist + ux * o * a.side];
+  const [o0, o1] = [Math.max(0.05, a.half * 0.62), INNER_OUT];
+  const end = (0.5 + beyond(w, x, y, d)) * len;
+  // Další rameno na straně ochozu určí, pod jakým úhlem se pruhy sejdou; na konci zdi podlaha kousek přesahuje.
+  const on = wall ? armsOn(w, x, y) : [];
+  let turn = 1;
+  while (turn < 8 && !on[(d + a.side * turn + 16) % 8]) turn++;
+  const lone = wall && turn === 8;
+  const slope = !wall || lone || crossing(w, x, y) ? 0 : 1 / Math.tan((turn * Math.PI) / 8);
+  const cross = wall && crossing(w, x, y) !== null;
+  const base = cross ? CROSS : wall ? (lone ? -a.half : -Infinity) : Math.max(from * len, isTower(w.structureAt(x, y)!) ? 0.2 : 0);
+  const start = (o: number): number => Math.min(end, Math.max(base, o * slope));
+  const angle = Math.atan2(uz, ux);
+  const first = Math.min(start(o0), start(o1));
+  const n = Math.max(1, Math.round((end - first) / 0.1));
+  // Pořadí rohů se se stranou ochozu obrací, aby plochy mířily ven.
+  const face = (p: V3, q: V3, r: V3, s: V3, c: THREE.Color): void => { if (a.side > 0) m.quad(p, q, r, s, c); else m.quad(s, r, q, p, c); };
+  for (let i = 0; i < n; i++) {
+    const [p, q] = [first + ((end - first) * i) / n, first + ((end - first) * (i + 0.93)) / n];
+    const [p0, p1] = [Math.max(p, start(o0)), Math.max(p, start(o1))];
+    if (q <= Math.min(p0, p1)) continue;
+    const [q0, q1] = [Math.max(q, p0), Math.max(q, p1)];
+    const c = tone(DECKING, 0.3, x * 64 + y * 8 + d, i);
+    face(at(p0, o0, 0.014), at(p1, o1, 0.014), at(q1, o1, 0.014), at(q0, o0, 0.014), c);
+    face(at(q0, o0, -0.016), at(q1, o1, -0.016), at(p1, o1, -0.016), at(p0, o0, -0.016), c);
+    face(at(q1, o1, -0.016), at(q1, o1, 0.014), at(p1, o1, 0.014), at(p1, o1, -0.016), c);
+  }
+  // Konzoly: vodorovný trám ze zdi a šikmá vzpěra pod ním.
+  for (let k = 0; 0.125 + k * 0.25 < end; k++) {
+    const dist = 0.125 + k * 0.25;
+    if (dist < Math.max(from * len, start(o1))) continue;
+    const [px, h, pz] = at(dist, (o0 + o1) / 2, 0);
+    m.box(px, pz, 0.036, o1 - o0 - 0.01, h - 0.06, h - 0.016, BEAMS, angle);
+    m.branch(at(dist, a.half * 0.9, -0.3), at(dist, o1 - 0.04, -0.05), 0.018, 0.018, BEAMS, 4);
+  }
+  // Zábradlí s mezerou proti padacímu mostu a u podesty schodiště.
+  const edge = (d + a.side * 2 + 8) % 8;
+  const climb = wall && d % 2 === 0 && climbKind(w, x, y, edge / 2) !== null ? climbOf(w, x, y, edge / 2) : null;
+  const stairs = climb !== null && climb.along[0] * climb.up === dx && climb.along[1] * climb.up === dy;
+  const bridge = wall && d % 2 === 0 && bridgeAt(w, x, y, edge, 1) !== null;
+  const r0 = Math.max(start(o1), bridge ? 0.22 : -Infinity);
+  const r1 = stairs ? LANDING : end;
+  const count = Math.max(1, Math.round((r1 - r0) / 0.25));
+  const step = (r1 - r0) / count;
+  if (step > 0.05) for (let i = 0; i < count; i++) breastwork(m, at(r0 + (i + 0.5) * step, o1 - 0.018, 0), step, false, angle, (x * 64 + y * 8 + d) * 16 + i);
+  if (lone) breastwork(m, at(base + 0.018, (o0 + o1) / 2, 0), o1 - o0, false, angle + Math.PI / 2, x * 64 + y * 8 + d);
+}
+
+/** Společná podlaha na křížení ochozů: vyplní kouty, kterými se prochází, a přejde přes zdi mezi nimi. */
+function crossDeck(m: MeshBuilder, w: World, x: number, y: number, rule: WallRule, s: Structure): void {
+  const cross = crossing(w, x, y);
+  if (!cross) return;
+  const mid = crestMiddle(w, x, y) + riseOf(rule, s.high);
+  const half = rule.widths[s.thick]! / 2;
+  const unit = (d: number): [number, number] => { const [a, b] = DIRS[(d + 16) % 8]!; const l = Math.hypot(a, b); return [a / l, b / l]; };
+  cross.sectors.forEach((q, i) => {
+    if (!q.floor) return;
+    const seed = x * 64 + y * 8 + i;
+    // Oba kraje koutu: rameno, kolmice do koutu a na jaké délce se jejich vnější okraje protnou.
+    const kink = q.turn < 2 ? CROSS : INNER_OUT / Math.tan((q.turn * Math.PI) / 8);
+    const edges = ([[q.a, 1], [q.b, -1]] as const).map(([arm, side]) => {
+      const [u, n] = [unit(arm.d), unit(arm.d + side * 2)];
+      const h = crest(w, x, y, arm.d, CROSS / Math.hypot(...DIRS[arm.d]!)) + riseOf(rule, s.high);
+      const at = (dist: number, o: number): V3 => [x + 0.5 + u[0] * dist + n[0] * o, mid + (h - mid) * Math.min(1, Math.max(0, dist / CROSS)), y + 0.5 + u[1] * dist + n[1] * o];
+      return { arm, side, u, n, at };
+    });
+    const [e, f] = [edges[0]!, edges[1]!];
+    const rim: V3[] = [e.at(CROSS, 0), ...(q.turn < 2 ? [] : [e.at(CROSS, INNER_OUT), e.at(kink, INNER_OUT), f.at(CROSS, INNER_OUT)]), f.at(CROSS, 0)];
+    const c = tone(DECKING, 0.16, seed);
+    const lift = (p: V3, up: number): V3 => [p[0], p[1] + up, p[2]];
+    const middle: V3 = [x + 0.5, mid, y + 0.5];
+    for (let j = 1; j < rim.length; j++) {
+      const [p, r] = [rim[j - 1]!, rim[j]!];
+      m.tri(lift(middle, 0.014), lift(r, 0.014), lift(p, 0.014), c);
+      m.tri(lift(middle, -0.016), lift(p, -0.016), lift(r, -0.016), c);
+    }
+    for (const { arm, side, u, n, at } of q.turn < 2 ? [] : edges) {
+      // Volný kraj podél ramene; proti padacímu mostu zůstane mezera.
+      const out = (arm.d + side * 2 + 8) % 8;
+      const from = Math.max(kink, out % 2 === 0 && bridgeAt(w, x, y, out, 1) ? 0.22 : -Infinity);
+      if (CROSS - from > 0.05) breastwork(m, at((from + CROSS) / 2, INNER_OUT - 0.018), CROSS - from, false, Math.atan2(u[1], u[0]), seed * 4 + side);
+      // Kde ochoz za ramenem na téhle straně nepokračuje, podlaha končí příčným zábradlím.
+      if (arm.side !== side) breastwork(m, at(CROSS - 0.018, (half + INNER_OUT) / 2), INNER_OUT - half, false, Math.atan2(n[1], n[0]), seed * 4 + side + 2);
+      m.branch(lift(at(0.2, half * 0.9), -0.3), lift(at(0.3, INNER_OUT - 0.05), -0.04), 0.018, 0.018, BEAMS, 4);
+    }
+  });
+}
+
 /** Cimbuří nebo zábradlí po obou stranách ochozu. */
-function parapet(m: MeshBuilder, k: Skin, half: number, from: number, to: number, at: (dist: number, o: number) => V3, angle: number, seed: number, gaps: number[], open: number[]): void {
+function parapet(m: MeshBuilder, k: Skin, half: number, from: number, to: number, at: (dist: number, o: number) => V3, angle: number, seed: number, gap: (side: number, dist: number) => boolean, open: number[]): void {
   if (k.rule.parapet === 'none') return;
   const count = Math.max(1, Math.round((to - from) / 0.25));
   const step = (to - from) / count;
   for (let i = 0; i < count; i++) {
     const dist = from + (i + 0.5) * step;
     for (const side of [-1, 1]) {
-      if ((dist < 0.22 && gaps.includes(side)) || open.includes(side)) continue;
+      if (gap(side, dist) || open.includes(side)) continue;
       const [px, h, pz] = at(dist, side * (half - 0.03));
-      if (k.rule.parapet === 'merlons') m.box(px, pz, step * 0.5, 0.06, h - 0.06, h + 0.12, tone(k.base, k.vary, seed, i, side), angle);
+      if (k.rule.parapet === 'merlons') {
+        const color = tone(k.base, k.vary, seed, i, side);
+        if (k.merlon === 'goticke') m.box(px, pz, step * 0.5, 0.06, h - 0.06, h + 0.12, color, angle);
+        else { m.box(px, pz, step, 0.06, h - 0.06, h + 0.015, color, angle); merlon(m, k.merlon, { x: px, z: pz, step, depth: 0.06, y: h + 0.015, high: 0.13, angle }, color); }
+      }
       else {
         m.box(px, pz, 0.03, 0.035, h - 0.04, h + 0.15, tone(k.base, k.vary, seed, i, side), angle);
         m.box(px, pz, step, 0.025, h + 0.1, h + 0.135, tone(k.base, k.vary, seed, i, side, 2), angle);
@@ -168,15 +367,24 @@ function palisade(m: MeshBuilder, w: World, x: number, y: number, d: number, a: 
   const high = Math.max(a.height, LOW_STAKES);
   const n = d % 2 === 1 ? 7 : 5;
   const angle = Math.atan2(dy, dx);
+  // Nad ochozem kůly pokračují a kryjí ho; proti padacímu mostu končí u podlahy.
+  const cover = a.side === 0 ? 0 : BREAST;
+  const open = a.side !== 0 && crossing(w, x, y)?.arms.some((q) => q.d === d && q.open) === true;
+  const door = a.side !== 0 && d % 2 === 0 && bridgeAt(w, x, y, (d - a.side * 2 + 8) % 8, 1) !== null;
   for (let i = 0; i < n; i++) {
     const t = ((i + 0.5) / n) * 0.5;
     if (t < from - 1e-6) continue;
-    stake(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, low, crest(w, x, y, d, t) + high, a.half * 0.62, x * 8 + d, y * 8 + i);
+    stake(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, low, crest(w, x, y, d, t) + high + ((door && t * len < 0.2) || (open && t * len < CROSS) ? -0.07 : cover), a.half * 0.62, x * 8 + d, y * 8 + i);
   }
   const more = beyond(w, x, y, d);
   if (more > 0) stake(m, k, x + 0.5 + dx * (0.5 + more / 2), y + 0.5 + dy * (0.5 + more / 2), low, crest(w, x, y, d, 0.5) + high, a.half * 0.62, x * 8 + d, y * 8 + n);
+  if (a.side !== 0) {
+    innerGallery(m, w, x, y, d, a, from);
+    if (a.loops && !door && !open) for (const t of [0.15, 0.35]) if (t > from) loophole(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, crest(w, x, y, d, t) + high + 0.07, false, angle, a.half * 1.5, 0.13, DECKING);
+  }
+  if (open) from = CROSS / len; else if (a.side !== 0 && !door && from < 0.1) from = 0;
   const t = (from + 0.5) / 2;
-  const h = crest(w, x, y, d, t) + high - 0.17;
+  const h = crest(w, x, y, d, t) + high + (door ? -0.17 : cover - (cover > 0 ? 0.09 : 0.17));
   const size = (0.5 - from) * len;
   if (Math.abs(crest(w, x, y, d, 0.5) - crest(w, x, y, d, 0)) < 0.05) m.box(x + 0.5 + dx * t, y + 0.5 + dy * t, size, a.half * 1.5, h, h + 0.05, tone(PLANK, 0.2, x, y, d), angle);
 }
@@ -194,19 +402,51 @@ function hub(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: Sk
   const top = crestMiddle(w, x, y) + riseOf(k.rule, s.high);
   const a = armOfStructure(w, s, on.some((v, d) => v && d % 2 === 1));
   if (s.thick === 0 && k.rule.style === 'wood') {
-    if (count !== 2 || !on.some((v, d) => d < 4 && v && on[d + 4])) stake(m, k, x + 0.5, y + 0.5, low, Math.max(top, top - riseOf(k.rule, s.high) + LOW_STAKES) + 0.04, a.half * 0.85, x, y);
+    if (count !== 2 || !on.some((v, d) => d < 4 && v && on[d + 4])) stake(m, k, x + 0.5, y + 0.5, low, Math.max(top, top - riseOf(k.rule, s.high) + LOW_STAKES) + 0.04 + (s.inner === undefined ? 0 : crossing(w, x, y) ? -0.12 : [0, 2, 4, 6].some((d) => bridgeAt(w, x, y, d, 1)) ? 0 : BREAST), a.half * 0.85, x, y);
     return;
   }
   if (count === 2 && on.some((v, d) => d < 4 && v && on[d + 4])) return;
   const r = a.half / Math.cos(Math.PI / 8) + 0.02;
-  courses(m, k, x + 0.5, y + 0.5, 8, r, low, top + 0.025, Math.PI / 8, x * 16 + y);
+  courses(m, k, x + 0.5, y + 0.5, 8, r, low, top + (s.inner !== undefined ? (crossing(w, x, y) || [0, 2, 4, 6].some((d) => bridgeAt(w, x, y, d, 1)) ? -0.01 : BREAST + 0.035) : s.gallery ? -0.02 : 0.025), Math.PI / 8, x * 16 + y);
+  if (s.crenel && !crossing(w, x, y)) {
+    // Sloupek na rohu má vršek podle tvaru zubů: rovný, odstupněný, nebo oblý.
+    const high = s.inner === undefined ? 0.17 : BREAST + 0.09;
+    const line: [number, number][] = k.merlon === 'goticke' ? [[0.8, 1], [0.8, 1]] : k.merlon === 'islamske' ? [[0.95, 0.4], [0.95, 0.4], [0.7, 0.72], [0.7, 0.72], [0.4, 1.08], [0.4, 1.08]] : [[0.95, 0.45], [0.95, 0.45], [0.82, 0.78], [0.52, 1.02], [0.02, 1.1]];
+    let y0 = top;
+    for (let i = 1; i < line.length; i++) { const y1 = top + high * line[i]![1]; if (y1 > y0 + 1e-6) m.prism(x + 0.5, y + 0.5, 8, r * line[i - 1]![0], r * line[i]![0], y0, y1, (side) => tone(k.base, k.vary, x, y, side), Math.PI / 8); y0 = y1; }
+  }
+  if (s.inner !== undefined) {
+    // Samotný sloupek bez sousedů: malá plošina na té straně, kterou má zvolenou.
+    if (count === 0) { const [dx, dy] = DIRS[s.inner]!; m.box(x + 0.5 + dx * 0.22, y + 0.5 + dy * 0.22, 0.26, 0.26, top - 0.016, top + 0.014, DECKING); }
+    return;
+  }
+  if (s.gallery) {
+    // Podlaha v rohu a zábradlí na stranách, kudy ochoz nepokračuje. U šikmého ramene zůstane jen půlka dál od něj.
+    const half = GALLERY_HALF;
+    m.box(x + 0.5, y + 0.5, half * 2, half * 2, top - 0.014, top + 0.018, tone(DECKING, 0.2, x, y));
+    for (const d of [0, 2, 4, 6]) {
+      if (on[d] || bridgeAt(w, x, y, d, 1) || beside(w, x, y, d)) continue;
+      const [dx, dy] = DIRS[d]!;
+      const stairs = climbKind(w, x, y, d / 2) ? climbOf(w, x, y, d / 2) : null;
+      const clear = [1, -1].filter((t) => !on[(d + t + 8) % 8]);
+      for (const t of clear) {
+        // Kus u podesty schodiště zůstane volný.
+        const len = stairs && stairs.up === t ? LANDING : half;
+        const u = (t * len) / 2;
+        breastwork(m, [x + 0.5 + dx * (half - 0.02) - dy * u, top, y + 0.5 + dy * (half - 0.02) + dx * u], len, a.loops, Math.atan2(dx, -dy), x * 32 + y * 4 + d + t);
+      }
+    }
+    return;
+  }
   if (s.thick === 0 || k.rule.parapet === 'none') return;
   for (let d = 0; d < 8; d++) {
     if (on[d] || bridgeAt(w, x, y, d, 1) || (count > 1 && d % 2 === 1) || levelSide(w, x, y, d)) continue; // směrem k navazující hradbě zůstane průchod
     const [dx, dy] = DIRS[d]!;
     const l = Math.hypot(dx, dy);
     const size = k.rule.parapet === 'merlons' ? 0.12 : 0.15;
-    m.box(x + 0.5 + (dx / l) * (a.half - 0.02), y + 0.5 + (dy / l) * (a.half - 0.02), 0.05, a.half * 0.5, top, top + size, tone(k.base, k.vary, x, y, d), Math.atan2(dy, dx));
+    const [px, pz, angle, color] = [x + 0.5 + (dx / l) * (a.half - 0.02), y + 0.5 + (dy / l) * (a.half - 0.02), Math.atan2(dy, dx), tone(k.base, k.vary, x, y, d)];
+    if (k.rule.parapet === 'merlons' && k.merlon !== 'goticke') merlon(m, k.merlon, { x: px, z: pz, step: a.half * 0.8, depth: 0.05, y: top, high: 0.14, angle: angle + Math.PI / 2 }, color);
+    else m.box(px, pz, 0.05, a.half * 0.5, top, top + size, color, angle);
   }
 }
 
@@ -272,7 +512,10 @@ function gate(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: S
       for (let i = 0; i < n; i++) {
         const u = -outer + ((i + 0.5) / n) * outer * 2;
         if (Math.abs(u) < 0.2 && bridgeAt(w, x, y, s.dir === 0 ? (side > 0 ? 2 : 6) : side > 0 ? 4 : 0, 1)) continue;
-        bx(u, side * (size.depth - 0.035), (outer / n) * (k.rule.parapet === 'merlons' ? 1.1 : 2), 0.06, top, top + 0.13, tone(k.base, k.vary, x, y, i, side));
+        const color = tone(k.base, k.vary, x, y, i, side);
+        if (k.rule.parapet !== 'merlons' || k.merlon === 'goticke') { bx(u, side * (size.depth - 0.035), (outer / n) * (k.rule.parapet === 'merlons' ? 1.1 : 2), 0.06, top, top + 0.13, color); continue; }
+        const v = side * (size.depth - 0.035);
+        merlon(m, k.merlon, { x: x + 0.5 + (s.dir === 0 ? u : -v), z: y + 0.5 + (s.dir === 0 ? v : u), step: (outer * 2) / n, depth: 0.06, y: top, high: 0.15, angle: turn }, color);
       }
     }
   }
@@ -351,7 +594,7 @@ function waterGate(m: MeshBuilder, w: World, x: number, y: number, s: Structure,
 function gable(m: MeshBuilder, at: (u: number, v: number, h: number) => V3, u: number, v: number, eave: number, ridge: number, color: THREE.Color): void {
   const under = PLANK;
   m.quad(at(-u, v, eave), at(u, v, eave), at(u, 0, ridge), at(-u, 0, ridge), color);
-  m.quad(at(u, -v, eave), at(-u, -v, eave), at(-u, 0, ridge), at(u, 0, ridge), color.clone().multiplyScalar(0.92));
+  m.quad(at(u, -v, eave), at(-u, -v, eave), at(-u, 0, ridge), at(u, 0, ridge), paint(color.clone().multiplyScalar(0.92), surfaceOf(color)));
   m.quad(at(u, v, eave), at(-u, v, eave), at(-u, 0, ridge - 0.03), at(u, 0, ridge - 0.03), under);
   m.quad(at(-u, -v, eave), at(u, -v, eave), at(u, 0, ridge - 0.03), at(-u, 0, ridge - 0.03), under);
   m.tri(at(u - 0.04, v - 0.03, eave), at(u - 0.04, -v + 0.03, eave), at(u - 0.04, 0, ridge - 0.02), under);
@@ -377,6 +620,7 @@ function tower(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: 
     body(m, k, cx, cz, n, out, turn, bottom, top, s.ruined, hasRoof(k.rule, s), seed);
   }
   if (s.ruined) return;
+  if (main && !hasRoof(k.rule, s)) { const at = hatchSpot(s); hatch(m, cx + at[0], cz + at[1], top, at[2]); }
   // Dveře v úrovni ochozu tam, kde navazuje hradba, po které se dá chodit.
   on.forEach((yes, d) => {
     if (!yes) return;
@@ -439,7 +683,12 @@ function body(m: MeshBuilder, k: Skin, cx: number, cz: number, n: number, r: num
   // Malá kulatá věž má zub na každé druhé z šestnácti stěn, ostatní na všech.
   const sparse = n === 16 && !big && k.rule.parapet !== 'rail';
   const wide = ((2 * flat * Math.tan(Math.PI / n)) / per) * (k.rule.parapet === 'rail' ? 1.02 : sparse ? 1.1 : 0.6);
-  around(per, (t, i, px, pz) => (!sparse || i % 2 === 0) && m.box(px, pz, 0.07, wide, top, top + 0.15, tone(k.base, k.vary, seed, i, 41), t), flat + 0.03);
+  around(per, (t, i, px, pz) => {
+    if (sparse && i % 2 !== 0) return;
+    const color = tone(k.base, k.vary, seed, i, 41);
+    if (k.rule.parapet === 'rail' || k.merlon === 'goticke') m.box(px, pz, 0.07, wide, top, top + 0.15, color, t);
+    else merlon(m, k.merlon, { x: px, z: pz, step: sparse ? wide * 1.3 : wide / 0.6, depth: 0.07, y: top, high: 0.17, angle: t + Math.PI / 2 }, color);
+  }, flat + 0.03);
   // střílny
   for (let h = low + 1.1; h < top - 0.55; h += 0.9) around(big && n === 4 ? 2 : 1, (t, i, px, pz) => { if (n === 4 || i % (big ? 2 : 4) === 1) m.box(px, pz, 0.014, 0.045, h, h + 0.2, DARK, t); }, flat);
   if (!roofed) return;

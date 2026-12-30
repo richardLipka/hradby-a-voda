@@ -1,7 +1,7 @@
-import { openShore, waterStyle } from '../sim/crafts';
-import { houseStyle, isMasonry, isShed, unitBase } from '../sim/houses';
-import type { World } from '../sim/world';
-import { hash } from './meshBuilder';
+import { openShore, waterStyle } from './crafts';
+import { houseStyle, isMasonry, isShed, unitBase } from './houses';
+import type { World } from './world';
+import { hash } from './hash';
 
 /**
  * Průčelí městského domu nad vodou: kde vede arkáda na pilířích, kde visí arkýř, balkon a jeřáb na náklad.

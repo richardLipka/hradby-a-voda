@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { DIRS } from '../sim/constants';
 import { type BridgeEnd, hingeAtA, spanOf } from '../sim/bridges';
 import type { Structure, World } from '../sim/world';
-import { hash, type MeshBuilder, type V3 } from './meshBuilder';
+import { ROAD_LIFT } from './roadModel';
+import { hash, type MeshBuilder, paint, surfaceOf, type V3, wood } from './meshBuilder';
 
-const PLANK = new THREE.Color('#7d5a38');
-const BEAM = new THREE.Color('#5a3f2b');
+const PLANK = wood('#7d5a38');
+const BEAM = wood('#5a3f2b');
 const IRON = new THREE.Color('#3f4348');
 const THICK = 0.06;
-const tone = (c: THREE.Color, ...seed: number[]): THREE.Color => c.clone().multiplyScalar(0.86 + 0.28 * hash(...seed));
+const tone = (c: THREE.Color, ...seed: number[]): THREE.Color => paint(c.clone().multiplyScalar(0.86 + 0.28 * hash(...seed)), surfaceOf(c));
 
 /** Padací most: pevné nájezdy na březích, sklopná mostovka a řetězy. */
 export function bridgeModel(m: MeshBuilder, w: World, x: number, y: number, s: Structure): void {
@@ -61,7 +62,8 @@ export function bridgeModel(m: MeshBuilder, w: World, x: number, y: number, s: S
   const [th, tf] = onA ? [t0, t1] : [t1, t0];
   const dir = Math.sign(tf - th);
   const len = Math.abs(tf - th);
-  const lift = 0.014; // těsně nad prahem, aby plochy neproblikávaly
+  // Těsně nad prahem, aby plochy neproblikávaly; most položený na cestu leží až na jejím povrchu.
+  const lift = s.size === 0 && w.roads[w.tile(x, y)]! > 0 ? 2 * ROAD_LIFT : 0.014;
   const anchor = hinge.h + (s.size === 1 ? 0.5 : 0.85);
   // Věž nese řetězy sama, na hradbě a na břehu pro ně stojí rám.
   const framed = !hinge.solid || (s.size === 1 && hinge.solid.type !== 'tower' && hinge.solid.type !== 'house');

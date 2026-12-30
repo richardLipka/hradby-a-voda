@@ -46,7 +46,7 @@ Domy a věže stojí na nejvyšším rohu čtverce (dům na nejvyšším rohu po
 ## Domy
 
 Hráč volí **zástavbu** a **materiál podlaží**. Čtverec si pamatuje jen to a číslo domu, ke kterému patří; obrys zdí, okna, dveře i střecha se
-odvozují. Pravidla jsou v `houses.json`, spojování v `src/sim/houses.ts`, vzhled v `src/render/houseModel.ts`, `housePlan.ts` (rozbor domu),
+odvozují. Pravidla jsou v `houses.json`, spojování v `src/sim/houses.ts`, rozbor domu v `src/sim/housePlan.ts`, vzhled v `src/render/houseModel.ts`,
 `houseParts.ts` (okna, střílny, dveře, krámy, arkády, arkýře), `houseRoof.ts` a `laundry.ts`.
 
 | | Vesnická | Městská | Hradní | Pouštní |
@@ -92,18 +92,19 @@ jsou v `houses.json` (`roof.shapes`, `colors`, `dormers`). Cimbuří a stupňovi
 - *Prádlo* visí přes jeden volný dílek mezi stejně vysokými patrovými domy, podíl míst je `laundry`.
 - *Podloubí* má městský dům s kamenným přízemím, aspoň dvěma podlažími a půdorysem aspoň 2 × 3, který stojí u náměstí. Je jen na jedné
   straně, na té, kterou s náměstím sousedí nejvíc. Zeď přízemí ustoupí o 0,36 čtverce a patra stojí na pilířích. Pěšky se jím projde,
-  jednotky do čtverců domu nechodí a voda se zastaví u pilířů.
+  přes čtverce domu se neprochází (dovnitř viz *Lidé v domech*) a voda se zastaví u pilířů.
 
 **Velká budova.** Obyčejný městský dům má nejvýš 3 čtverce v řadě. S volbou *Spojit do jedné velké budovy* se čtverce spojí do bloku až po `block` čtverců
 (jen s jinými čtverci velké budovy).
 
 **Domy a hradby.** Konec hradby a brána se protáhnou až ke zdi domu. Městský a pouštní dům (`leans`) se k rovné hradbě přilepí: zadní zeď se posune k jejímu líci
 a střecha k ní stoupá, u vysoké hradby až pod ochoz. Voda mezi nimi neprojde. Padací most smí končit u domu, spodní u podlahy přízemí, horní u podlahy některého patra.
-Vchod se tam udělá sám, jednotky ale do domů zatím nechodí.
+Vchod se tam udělá sám.
 
 Domy ze starších map se načtou jako vesnické, hrázděné a přízemní.
 
-**Druhy.** Dřevo, kámen a cihla jsou v `walls.json`. Druh určuje vzhled, tři šířky, dvě výšky (třetí, *jen cimbuří*, mají všechny druhy stejnou), tři výšky věží, pevnost
+**Druhy.** Dřevo, kámen, cihla a pouštní pískovec jsou v `walls.json`. Uložené hry a mapy mají pravidla hradeb vlastní; pískovec do nich přibude, když ho hráč vybere.
+ Druh určuje vzhled, tři šířky, dvě výšky (třetí, *jen cimbuří*, mají všechny druhy stejnou), tři výšky věží, pevnost
 a cenu. Editor hradeb mění jen tyhle hodnoty, tvary vždycky skládá kód. Pevnost se zatím jen ukazuje.
 
 | Tloušťka | Ochoz | Buněk vody napříč |
@@ -121,6 +122,7 @@ Každá může být se střechou i bez ní, stejně tak střední a velká brán
 K ochozu a hornímu mostu mají dveře vždycky. Na zemi mají nejvýš jeden vchod: buď ručně zvolený (velká věž má na každé
 straně dvě místa), nebo žádný, nebo automatický, který dá přednost padacímu mostu a jinak vezme první volnou stranu
 (jih, východ, sever, západ). Zastavěný vchod neexistuje, dokud se strana neuvolní.
+Věž bez střechy má na plošině dřevěný poklop, i věž domu a mostu (`hatch` v `src/render/battlement.ts`).
 
 **Brány** jsou vrátka, střední a velká přes 3 čtverce s krajními věžemi. Zavřená brána těsní, otevřenou projde jednotka
 i voda. Brána se nezavře, když v ní někdo stojí.
@@ -147,10 +149,37 @@ uprostřed. Přes horní hranu voda přeteče. Komora vznikne ze dvou bran za se
   odklopí. Když na ní někdo stojí, vrata se neotevřou. Cena je v `buildings.json` (`walkway`), za širokou bránu dvojnásobná.
 - Vrata mají kvůli buňkám vody v bráně na 3 dílky otvor o jednu buňku širší (9 místo 8).
 
+**Dřevěný ochoz, cimbuří a střílny** má tenká hradba jako volby při stavbě i později (příkaz `wallExtras`; tažení stejné hradby přes hotovou
+zaplatí jen přidaný ochoz, cena je `gallery` v `buildings.json`).
+
+- Ochoz *na zdi* (`gallery`) leží na koruně zděné hradby a přečnívá na obě strany. Ochoz *za zdí* (`gallery` a `inner`) je jen z jedné strany na
+  konzolách, zeď nebo palisáda nad ním pokračuje jako kryt. Palisáda zná jen ten druhý.
+- Stranu drží `inner` u každého dílu a dopočítá se pro celý tah hradby naráz (`orientInner` v `src/sim/innerWalk.ts`): podle hotového ochozu, jinak
+  dovnitř oblouku, jinak k domům, jinak ke středu mapy. Na směru ani pořadí kreslení nezáleží.
+- Tah vede přes rohy, věže a brány a křížením rovně. Prohození strany (`flipInner`) otočí vždycky celý tah: tlačítkem v nabídce Hradba, kliknutím
+  stejnou hradbou na hotovou zeď, nebo v nabídce vybrané hradby.
+- Na křížení a odbočce (`crossing`) se ochozy spojí společnou podlahou. Zeď, přes kterou se přechází, tam končí pod podlahou. Každé rameno se řídí
+  svou hradbou. Schodiště se staví až na vedlejší díl.
+- Cimbuří (`crenel`) patří na tenkou zděnou hradbu, bez ochozu i nad ochozem za zdí. Střílny (`loops`) má každá zděná hradba, palisáda jen nad ochozem.
+- **Tvar cimbuří** (`merlon`): gotické hranaté, islámské stupňovité jako na střechách pouštních domů a benátské s vysokými kraji a dvěma čtvrtoblouky klesajícími ke středu. Výchozí má každý druh hradby
+  ve `walls.json`, hradba, věž i brána ho smí mít vlastní (příkaz `merlon`). Nová věž nebo brána ho převezme od hradby. Cimbuří hradních domů se řídí domem.
+  S dřevěným ochozem jsou střílny jen nad jeho podlahou, u paty zdi nejsou.
+- Tenká kamenná a cihlová zeď má šířku 0,16 čtverce, ochoz pro pěší 0,36. Buňka vody je široká 0,2, hladina se proto kreslí i kousek pod zeď (`underWall`).
+- Padací most z dřevěného ochozu spojí i dvě stejně vysoké hradby, nese ho dřevěný rám. Kamenné ochozy dál potřebují věž, bránu nebo vyšší hradbu. Ve zdi i v zábradlí je proti němu mezera.
+
+**Výška hradby**: jen cimbuří, 1, 2 nebo 3 úrovně (`heights` ve `walls.json`, třetí smí ve starších mapách chybět). Pořadí v uložené hře je
+0 nízká, 1 vysoká, 2 jen cimbuří, 3 nejvyšší. Věž, na kterou navazuje nejvyšší hradba, je o to vyšší.
+
+**Schodiště na hradbu** (dřevěné a kamenné, `climb` v `clutter.json`, tvar v `src/sim/climbs.ts`) je vybavení přistavěné zvenčí nebo zevnitř
+k ochozu. Vede podél zdi, délkou se vejde na jeden dílek a jednotky po něm chodí pomaleji. Potřebuje rovný kus hradby, před sebou volný
+čtverec a ochoz nejvýš 1,9 (necelé 4 úrovně) nad zemí.
+
 **Mosty přes údolí** (`bridges.json`) jsou samostatná vrstva nad mapou, ne stavba na čtverci: terén, voda i cesta pod nimi
 zůstávají. Staví se tažením z břehu na břeh, rovné kusy břehu se samy odříznou a konce se smí lišit nejvýš o 1 úroveň.
 
 - Dřevo: lávka a most pro povozy, výška nad terénem nejvýš 3 úrovně. Kůly vodě nepřekážejí.
+- **Krytý most** (`roof` v `bridges.json`, barva šindele): lávka i most pro povozy s bedněním do pasu, příhradou a sedlovou střechou.
+  Nad věží a padacím dílem je střecha přerušená, hradba se do něj nevejde.
 - Kámen: most pro povozy a velký most, nejvýš 9 úrovní. Po každých 3 úrovních přibude patro oblouků (nejvýš 3) a most se
   směrem nahoru zužuje: jedno patro má nahoře plnou šířku, dvě cestu pro povoz, tři jen lávku. Pilíře stojí v proudu, voda
   i jednotky je obcházejí. Počet pater se určí při stavbě a pod most se pak smí kopat jen tak hluboko, kam dosáhnou.
@@ -176,7 +205,15 @@ zůstávají. Staví se tažením z břehu na břeh, rovné kusy břehu se samy 
 - Prostředkem mostu může vést hradba ze stejného nebo lehčího materiálu (kámen, cihla, dřevo), na lávce ne ta pro povoz. Běžné věže a brány ne.
 - Terén, který drží konce mostu, nejde měnit. Pod mostem se kopat smí.
 
-**Chůze** má dvě patra, zem a ochoz s mosty. Na ochoz se dá jen věží, na most přes údolí i přímo z břehu. Když pod jednotkou ochoz zmizí, ocitne se na zemi.
+**Lidé v domech** (`src/sim/homes.ts`, příkazy `enter`, `leave`, `recruit`): postava dojde k nejbližším dveřím, vejde a zůstane, dokud nedostane jiný příkaz.
+Kapacita je počet bloků domu bez lodžií krát `people` z `houses.json`; kostelní loď se počítá jako jedno podlaží. Chvíli je uvnitř a není vidět,
+chvíli stojí na ploché střeše, na ochozu za atikou, v lodžii, v arkádě nebo v podloubí. Místa plynou z rozboru domu a na každém je jen jeden člověk.
+Odejít se dá kterýmikoli dveřmi, z hradu i na ochoz. Zbouraný dům nechá lidi na zemi. Uložená hra si pamatuje, kdo je kde; soubor mapy je postaví přede dveře.
+
+**Místa na ochozu** (`src/sim/posts.ts`): na užším ochozu (pro pěší i dřevěném) stojí na čtverci dva lidé vedle sebe podél zdi, na ochozu pro povoz čtyři,
+na věži dva na každém jejím čtverci. Kdo přijde na plný čtverec, postaví se na nejbližší volné místo vedle; na plnou hradbu se už poslat nedá. Mosty místa nepočítají.
+
+**Chůze** má dvě patra, zem a ochoz s mosty. Na ochoz se dá věží nebo po schodišti, na most přes údolí i přímo z břehu. Když pod jednotkou ochoz zmizí, ocitne se na zemi.
 
 ### Poušť, hrady, kostely a omítky
 
@@ -186,6 +223,12 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
   a ochozem rozdíl, u zdi vznikne plošina. Jednotka vejde hlavními dveřmi a vyjde na hradbu. Při procházce z pohledu očí dveřmi projít nejde.
 - **Kostel** pozná `churchBody`: největší obdélník aspoň o třech podlažích. Šířka 1–2 čtverce má jednu loď, 3–4 tři a 5–7 pět. Vyšší čtverec
   u lodi je věž nebo minaret. Nižší křídla kolem uzavřeného dvora (nejvýš 36 čtverců) jsou klášter s arkádami. Okna jdou přes dvě nebo tři patra.
+- **Kaple:** o druhu stavby rozhoduje materiál nejvyššího podlaží lodi. Klenutá gotika patří kameni a cihle; ze dřeva, hrázdění a vepřovic je kaple,
+  a to i na jediném čtverci o jednom podlaží. Od dvou podlaží a tří čtverců šířky má boční lodě. Každý materiál má tři druhy podle čísla stavby
+  (`src/render/chapel.ts`): roubená s cibulkou, s jehlou a sloupový kostel se stupňovitými střechami; hrázděná s jehlou, zvoničkou a měděnou bání;
+  hliněná se zvonovým štítem, oblou věžičkou a s modrou podrovnávkou. Mají malá okna, zvony, krucifixy, světce ve štítu a vlastní zvonice.
+- **Hliněná mešita** (`src/render/sahel.ts`) je podle Djenné, Larabangy a hauských měst: plochá sloupová síň bez kupolí a kachlů, opěráky s kužely, trčící
+  trámy (toron), věže v průčelí a stupňovitý minaret. Kužely a trámy mají i hliněné domy pouštní vesnice, města a hradu. Všechno je na mapě `kaple`.
 - **Arkády** do dvora jsou nejvýš ve třech patrech.
 - **Paláce v poušti**: od 6 čtverců jedna velká větrná věž, od 12 dvě.
 - **Omítka** je vlastnost domu (`plaster`, barvy v `houses.json`) u vesnické a městské zástavby.
@@ -195,11 +238,21 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
 - **Vysoká okna** přes dvě patra má hradní nebo velká městská budova od 6 čtverců, která je mimo věže všude stejně vysoká a ze stejného zdiva, a to jen
   na vnějším plášti. **Nárožní kameny** má část zděných městských a hradních domů. Obojí si hráč může vynutit nebo zakázat (`tall`, `quoins`, příkaz `dress`).
 - **Dveře** (`doors` u čtverce domu, příkaz `houseDoor`): strana, podlaží a druh. Má-li dům v přízemí ruční dveře, jiné už si nepřidá. Druh `zadne`
-  dveře na té zdi zakáže. V patře vedou na balkon, vrata v patře mají trám s kladkou. Větší zděné domy mají někdy vrata samy.
+  dveře na té zdi zakáže, okna nechá; `slepa` zazdí v tom podlaží i okna, arkýř a krám. Okna kostelní lodi se zazdít nedají. V patře vedou na balkon, vrata v patře mají trám s kladkou. Větší zděné domy mají někdy vrata samy.
 - **Průjezd** (`waysOf`): uzavřené nádvoří bez brány dostane průjezd hradem, který ho obklopuje, nejvýš 6 čtverců dlouhý. Vybírá se krátký, rovný
   a u cesty; ruční vrata na zdi hradu rozhodnou, kudy povede. Jednotky jím projdou, vedle něj jsou z nádvoří ještě dvířka do hradu.
 - **Kůlna** (`isShed`): přízemní stavba celá ze dřeva, ve městě vždy, na vsi jen přilepená k hradbě nebo k pořádnému domu. Opře se o vyšší zeď
   pultovou střechou, má vrata a nemá okna ani komín.
+
+### Rozmanité přízemí
+
+Přízemí patrových domů (`src/render/groundFloor.ts`) má kromě malých okének i velká: s kovanou mříží (čtvercovou, kosou nebo vysazeným košem), zamřížovanou dvojici, oblouk,
+u zděných domů také s hrubou vnější mříží (silné rovné pruty před lícem zdi, zapuštěné do kamene),
+u dřeva a hrázdění laťovou mříž nebo velké okenice, v poušti mašrabíju a podkovu s mříží. Druh okna má celý dům stejný a část domů zůstává u malých.
+
+- Zhruba dva čtverce z pěti mají navíc doplněk: slepý oblouk, kupecké okno s pultem, sklepní okénko, opěrák, lavici nebo narovnané dříví. Přízemní domy mají jen doplňky.
+- Hrad si drží střílny, mříže a opěráky má jen někde. Kostely, věže, mlýny a zdi opřené o hradbu se nemění.
+- Nic nevyčnívá z vlastního čtverce domu. Lavice a dříví nejsou ve svahu; pod arkádou, v podloubí, u vody a na mostě se před zeď nestaví nic.
 
 ### Nárožní okna, řemesla, mlýny a domy na vodě
 
@@ -209,7 +262,8 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
   `zadne` ho vypne). Pravidlo je v datech (`when`: materiál, podlaží, velikost, okolí), platí první vyhovující a každé vede k jiné stavbě.
   Všechna jsou sepsaná v [remesla.md](remesla.md) a ve hře pod tlačítkem *Přehled řemesel*; oba texty vznikají z dat (`craftText`).
 - **Vzhled řemesel** je v `src/render/craftModels.ts`: na vsi se mění celý dům (přístřešek, vrata, patro s kůžemi nebo látkami), ve městě stojí
-  u ulice dílna (u podloubí před pilířem, aby se dalo projít) a nad ní visí štít. Větrný mlýn má v poušti svislý perský rotor mezi zdmi.
+  u ulice dílna a nad ní visí štít. Má-li dům lodžii v přízemí, pracuje se v ní, na vsi i ve městě (`src/render/workplace.ts`); u podloubí je dílna
+  v otevřeném výklenku zadní zdi proti oblouku, takže průchod zůstane volný. Větrný mlýn má v poušti svislý perský rotor mezi zdmi.
 - **Vývěsní štíty** má část městských domů (`signs` u zástavby); druh jde vybrat.
 - **Náhon** (`raceTo`, `settleRaces`): koryto na kozách vede od kola proti proudu k nejbližší vodě, jejíž hladina je výš než kolo, nejdál 20 čtverců.
   Drží se koryta řeky, přes suchý břeh jde jen, když je to výrazně kratší. Trasa se hledá jednou za sekundu a teprve když se voda i cesta čtyřikrát po sobě
@@ -227,7 +281,7 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
 - **Rybník** (`pondPiers`): stojatá voda od 4 do 140 čtverců, která nesahá k moři ani na okraj mapy, dostane jedno molo s pramicí. Patří nejbližšímu vesnickému
   domu do 6 čtverců a ukládá se k němu (`rybnik`).
 - **Velké úpravy terénu** (`src/sim/shaping.ts`): funkce svět nemění, jen spočítají nové úrovně bodů. Hra z nich kreslí drátěný náhled a stejný výsledek
-  pošle příkazem `sculpt`, který okolí přepočítá najednou. Koryto, příkop a terasy jde deset sekund vzít zpět.
+  pošle příkazem `sculpt`, který okolí přepočítá najednou. Každou změnu mapy vrací Zpět a opakuje Znovu (`src/ui/history.ts`, stav světa `World.mark` a `World.restore`).
   - *Kopec* (H): poloměr, výška, rovné temeno a tvar svahu, i obráceně jako údolí. Při tažení platí v každém bodě nejvyšší z překrytých kopců nad původním terénem.
   - *Koryto* (K): cesta po největší spádnici ve zvlněném terénu, stejné semínko dá stejný tvar. Přes práh do 3 úrovní se voda prořízne, v hlubší kotlině skončí.
     Dno nikde nestoupá, u šikmého kroku se sníží i roh vedle, aby ho nepřehradilo sedlo, a břehy se sesunou na nejvýš 2 úrovně na čtverec.
@@ -258,7 +312,7 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
 - **Rohy arkád** (`src/render/arcades.ts`): konec každého kusu arkády se řídí tím, co je za rohem. Ve vnitřním rohu se obě chodby potkají na úhlopříčce
   a mají společný sloupek, vypuklý roh chodba obejde, u zdi bez arkády končí o zeď a ve vzduchu dostane zábradlí i z boku. Platí to pro výkusy, výstupky,
   křížovou chodbu u kostela, arkády nad vodou i pro sousední domy kolem jednoho dvora, když mají podlahu ve stejné výšce.
-- **Průčelí nad vodou** (`src/render/waterfront.ts`): zeď u vody náhodně dostane arkýř, balkon a na jednom místě domu dřevěný jeřáb s plošinou, lanem a hákem
+- **Průčelí nad vodou** (`src/sim/waterfront.ts`): zeď u vody náhodně dostane arkýř, balkon a na jednom místě domu dřevěný jeřáb s plošinou, lanem a hákem
   k vytažení nákladu do patra. Domy od 4 čtverců se zděným přízemím mívají nad vodou arkádu na pilířích s lávkou a zábradlím, vyšší i dvoupatrovou;
   schody a molo pak začínají až před ní. Rozhoduje číslo domu, takže se vzhled mezi spuštěními nemění.
 - Kola, křídla a lodě kreslí `src/render/works.ts` mimo síť domů, aby se mohly točit. Rychlost kola se řídí proudem u zdi, křídel počasím; v pauze stojí.
@@ -374,6 +428,20 @@ Zjednodušení: voda pod zemí neteče do stran a nevyvěrá, pod nulou se jen z
 Každý povrch má navíc **úrodnost** a **tvrdost** (0 až 1). Zatím se jen ukládají; úrodnost čeká na pole a lesy, tvrdost
 na rychlost těžby a úprav terénu. Upravují se v editoru povrchů, uložená hra a vlastní mapa si nesou svou sadu.
 
+## Kreslené povrchy
+
+Tašky, omítka, kvádry, cihly, dřevo, skála, tráva, písek, jíl, ubitý jíl a kyklopské zdivo podezdívek (`src/render/surfaces.ts`) se kreslí v kódu, žádné obrázky se nestahují. Vznikají ve vlastním
+vlákně (`surfaceWorker.ts`) během prvních sekund hry, do té doby jsou plochy hladké. Vypínají se v panelu Počasí nebo Shift + T
+a volba se pamatuje v prohlížeči.
+
+- Vzor nenese barvu, jen násobek 0,5–1,5 s průměrem 1. Barvy domů, období ani celková světlost se tím nemění; vlhkost a sníh přijdou až na něj.
+- Povrch si nese barva: `paint(barva, povrch)` ho přidělí, `tint` zachová, `clone` zahodí. Modely nemají souřadnice textury, počítají se z polohy a sklonu plochy.
+- Pro dálku slouží zmenšeniny z grafické karty a kresba navíc slábne, když je taška nebo kámen menší než pár bodů obrazovky.
+- Léta dřeva běží podél trámu: `MeshBuilder` je natočí podle delší strany plochy. Stěny z krátkých kusů mají `WoodWall`, tedy vždy vodorovně.
+- Skála a půdy se promítají shora nebo z boku podle sklonu. Strmé travnaté svahy, útesy a hory nad devátou úrovní jsou skalnaté, dno a pláže písčité.
+- Vymodelované náhodné kameny a cihly ve zdi se při zapnuté kresbě schovají, tloukly by se se spárami.
+- Bez kresby zůstávají kopule, koruny a kmeny stromů a drobnosti. Cesty, nábřeží a mozaiky mají kresbu vlastní, přepínač se jich netýká.
+
 ## Den a noc
 
 `climate.time` je hodina 0–24, `climate.flows` říká, jestli čas plyne. Délku dne a východ i západ slunce v každém období určuje `weather.json`.
@@ -382,7 +450,7 @@ na rychlost těžby a úprav terénu. Upravují se v editoru povrchů, uložená
 ## Ukládání
 
 Uložená hra obsahuje všechno, co ovlivní další vývoj, takže po načtení pokračuje bitově stejně. Uložená mapa obnoví terén, stavby, vybavení, porost,
-počasí i vodu (`waterDepth`), ale ne zásoby, práci dělníků a vyšlapaný sníh. `test/saving.test.ts` to ověřuje na každé mapě: něco postaví, uloží, načte a porovná.
+počasí i vodu (`waterDepth`), ale ne zásoby, práci dělníků, pobyt v domech a vyšlapaný sníh. `test/saving.test.ts` to ověřuje na každé mapě: něco postaví, uloží, načte a porovná.
 Nový údaj o domě je potřeba přidat do `houseTile` v `src/sim/houses.ts`, jinak se při načtení ztratí.
 
 ## Rostliny

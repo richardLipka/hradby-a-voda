@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { houseModel } from '../src/render/houseModel';
-import { housePlan } from '../src/render/housePlan';
+import { housePlan } from '../src/sim/housePlan';
 import { MeshBuilder } from '../src/render/meshBuilder';
 import { housesMeet, isCityTower, towerRise, unitTiles } from '../src/sim/houses';
 import { type SaveFile, World } from '../src/sim/world';

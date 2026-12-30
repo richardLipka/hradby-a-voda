@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { rovne } from '../render/krivka';
 import { structuresGeometry } from '../render/structureModels';
 import { flowOf, type Rules, validateWalls, WALL_LIMITS, type WallRule } from '../sim/rules';
 import { type MapFile, World } from '../sim/world';
 import { el } from './dom';
+import { MERLONS, type Merlon } from '../sim/walls';
 
 export interface WallEditorOptions {
   /** Pracovní kopie, editor ji mění. */
@@ -22,6 +24,7 @@ export interface WallEditorOptions {
 const MAX_WALLS = 12;
 const STYLES: [WallRule['style'], string][] = [['wood', 'kůly a trámy'], ['stone', 'kamenné kvádry'], ['brick', 'cihly na vazbu']];
 const PARAPETS: [WallRule['parapet'], string][] = [['merlons', 'cimbuří'], ['rail', 'zábradlí'], ['none', 'bez zábradlí']];
+const TEETH = Object.entries(MERLONS) as [Merlon, string][];
 const TOPS: [WallRule['top'], string][] = [['merlons', 'otevřený s cimbuřím'], ['roof', 'střecha']];
 
 export function wallEditor(dialog: HTMLDialogElement, o: WallEditorOptions): void {
@@ -87,11 +90,13 @@ export function wallEditor(dialog: HTMLDialogElement, o: WallEditorOptions): voi
       pair(el('label', {}, 'Název', name), select('Zdivo', s.style, STYLES, (v) => { s.style = v; })),
       pair(color('Barva zdi', 'color'), color('Barva střech', 'accent')),
       pair(select('Okraj ochozu', s.parapet, PARAPETS, (v) => { s.parapet = v; }), select('Vršek věží', s.top, TOPS, (v) => { s.top = v; })),
+      select('Tvar cimbuří', s.merlon ?? 'goticke', TEETH, (v) => { s.merlon = v; }),
       range('Pevnost', s.strength, L.strength, 1, '', (v) => { s.strength = v; }),
       el('h3', {}, 'Šířka (1 = celý čtverec)'),
       ...['Tenká zeď', 'Ochoz pro pěší', 'Ochoz pro povoz'].map((n, i) => range(n, s.widths[i]!, L.widths[i]!, 0.01, '', (v) => { s.widths[i] = v; })),
       el('h3', {}, 'Výška v úrovních terénu'),
       pair(range('Nízká hradba', s.heights[0], L.heights, 0.1, '', (v) => { s.heights[0] = v; }), range('Vysoká hradba', s.heights[1], L.heights, 0.1, '', (v) => { s.heights[1] = v; })),
+      range('Nejvyšší hradba', s.heights[2] ?? s.heights[1] + 1, L.tallest, 0.1, '', (v) => { s.heights[2] = v; }),
       ...['Malá věž', 'Vysoká věž', 'Velká věž 2 × 2'].map((n, i) => range(n, s.towers[i]!, L.towers, 0.1, '', (v) => { s.towers[i] = v; })),
       el('small', {}, 'Věž vždycky aspoň o kus převyšuje hradbu, i když ji nastavíš nižší.'),
       el('h3', {}, 'Voda (100 % = plný otvor propustku)'),
@@ -172,7 +177,7 @@ class Preview {
     this.camera.position.set(7 + Math.sin(this.yaw) * 16, 11, 5 + Math.cos(this.yaw) * 16);
     this.camera.lookAt(7, 1.3, 5);
     this.camera.updateProjectionMatrix();
-    this.renderer.render(this.scene, this.camera);
+    rovne(() => this.renderer.render(this.scene, this.camera));
   }
 
   dispose(): void {

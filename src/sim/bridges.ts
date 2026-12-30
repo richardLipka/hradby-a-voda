@@ -1,5 +1,5 @@
 import { DIRS, LEVEL_H, MAX_WALK_STEP } from './constants';
-import { crestMiddle, gateSize, groupBase, hasWalk, isPassage, isTower, isWaterGate, links, towerFace, towerTop, walkHeight } from './walls';
+import { crestMiddle, gateSize, groupBase, hasWalk, isPassage, isTower, isWaterGate, links, towerFace, towerTop, walkHalf, walkHeight, walkReach } from './walls';
 import { floorNear, houseHeight, houseStyle } from './houses';
 import type { Structure, World } from './world';
 
@@ -60,6 +60,8 @@ export function spanOf(w: World, x: number, y: number, size: number, dir: number
       const [nx, ny] = [x + DIRS[k]![0], y + DIRS[k]![1]];
       e.anchor = (isTower(e.solid!) ? towerTop(w, nx, ny) : isHouse(e.solid!) ? groupBase(w, nx, ny) + houseHeight(w, e.solid!) : e.h) >= other.h + 0.2;
     });
+    // Z dřevěného ochozu nese most vlastní dřevěný rám.
+    if (!a.anchor && !b.anchor) for (const e of [a, b]) e.anchor = e.solid!.gallery === true;
     if (!a.anchor && !b.anchor) return null;
   }
   return Math.abs(a.h - b.h) > MAX_WALK_STEP * LEVEL_H + 1e-9 ? null : { a, b };
@@ -79,7 +81,7 @@ function upperEnd(w: World, x: number, y: number, d: number): BridgeEnd | null {
   const wall = links(w, nx, ny).some((on, k) => { const o = w.structureAt(nx + DIRS[k]![0], ny + DIRS[k]![1]); return on && !isTower(o!) && hasWalk(o) && !(isWaterGate(o!) && isPassage(o!)); });
   const h = isTower(s) && !wall ? groupBase(w, nx, ny) + rule.heights[1] * LEVEL_H : walkHeight(w, nx, ny);
   const lengthwise = isPassage(s) && (s.dir === 0) === (dx !== 0);
-  const face = isTower(s) ? towerFace(w, s, (d + 4) % 8) : lengthwise ? 0.5 : isPassage(s) ? gateSize(rule, s).depth : rule.widths[s.thick]! / 2;
+  const face = isTower(s) ? towerFace(w, s, (d + 4) % 8) : lengthwise ? 0.5 : isPassage(s) ? gateSize(rule, s).depth : s.type === 'wall' ? walkReach(w, nx, ny, (d + 4) % 8) : walkHalf(rule, s);
   return { h, solid: s, reach: 0.5 - face };
 }
 

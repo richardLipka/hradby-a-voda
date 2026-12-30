@@ -1,10 +1,10 @@
-import { endToward } from '../sim/bridges';
-import { type Body, bridgeFloor, canTurret, type Eaves, isCityTower, towerRise, churchBody, type Door, doorsOf, exitsOf, inBody, courtyards, houseStyle, housesMeet, isHouseTower, isMasonry, innerYards, isShed, SHED_HIGH, type Lean, leanOf, type Way, waysOf, naveOf, SIDES, unitBase } from '../sim/houses';
-import type { HouseMaterialRule, HouseStyleRule, RoofShape } from '../sim/rules';
-import { type Porch, porchOf, roadAt, townGround } from '../sim/roads';
-import { craftOf, waterStyle } from '../sim/crafts';
-import type { World } from '../sim/world';
-import { hash } from './meshBuilder';
+import { endToward } from './bridges';
+import { type Body, bridgeFloor, canTurret, type Eaves, isCityTower, towerRise, churchBody, type Door, doorsOf, exitsOf, inBody, courtyards, houseStyle, housesMeet, isHouseTower, isMasonry, innerYards, isShed, SHED_HIGH, type Lean, leanOf, type Way, waysOf, naveOf, SIDES, unitBase } from './houses';
+import type { HouseMaterialRule, HouseStyleRule, RoofShape } from './rules';
+import { type Porch, porchOf, roadAt, townGround } from './roads';
+import { craftOf, waterStyle } from './crafts';
+import type { World } from './world';
+import { hash } from './hash';
 
 /** Rozbor domu před kreslením: části se stejným počtem podlaží, jejich střechy, věže, kostelní loď, nádvoří a opření o hradbu. */
 
@@ -219,3 +219,17 @@ export function planKey(w: World, tiles: [number, number][]): string {
   }
   return key;
 }
+
+/** Má věž střechu? Bez ní je nahoře plošina. */
+export const roofedTower = (plan: HousePlan): boolean => plan.roofed ?? hash(plan.unit, 134) < 0.65;
+/** Vysoký tenký minaret stojí na věži pouštního domu, plošina kolem něj je jen pro muezzina. */
+export const isMinaret = (plan: HousePlan, p: Part): boolean => plan.rule.look === 'desert' && plan.rule.rank !== 'castle' && p.tower && p.masonry && (p.n >= 4 || plan.sacred);
+/** Hloubka arkády před zdí a kolik podlaží jich nejvýš je nad sebou. */
+export const ARCADE_DEPTH = 0.21;
+export const ARCADES = 3;
+/** Hrad nemá arkády v přízemí. */
+export const arcadeFrom = (rule: HouseStyleRule): number => (rule.rank === 'castle' && rule.look !== 'desert' ? 1 : 0);
+/** Hloubka průchodu podloubím. */
+export const PORCH_DEEP = 0.36;
+/** Šířka ochozu mezi cimbuřím a střechou. */
+export const GUTTER = 0.16;

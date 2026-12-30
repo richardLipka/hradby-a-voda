@@ -1,22 +1,26 @@
 import * as THREE from 'three';
-import { AISLES, type Exit, frontOf, inBody, SIDES } from '../sim/houses';
+import { AISLES, type Exit, frontOf, inBody, isMasonry, SIDES, stuffOf } from '../sim/houses';
+import { chapelCross, chapelDoor, chapelGable, chapelKind, chapelRidge, chapelRoof, chapelSteeple, chapelWall, chapelWindow, type ChapelStuff, crucifix, roundWindow } from './chapel';
+import { sahelKind, sahelPillar, sahelTower, sahelWindow, toron } from './sahel';
 
 import type { World } from '../sim/world';
-import { arched, type ArchShape, block, DARK, FRAME, panel, plainDoor, PLINTH, type Seg, spot, STONE, tallWindow, TILE, tileArch, tileFrieze, tilePanel, TIMBER, tint } from './houseParts';
+import { arched, type ArchShape, block, DARK, FOUNDATION, FRAME, panel, plainDoor, PLINTH, type Seg, spot, STONE, tallWindow, TILE, tileArch, tileFrieze, tilePanel, TIMBER, tint } from './houseParts';
 import { WALL_ART } from '../sim/mosaic';
 import { type Paint, wallPaint } from './mosaicAtlas';
-import type { HousePlan } from './housePlan';
+import { type HousePlan, materialAt } from '../sim/housePlan';
 import { dome, rail } from './houseRoof';
-import { hash, MeshBuilder, type V3 } from './meshBuilder';
+import { hash, MeshBuilder, paint, Surface, type V3 } from './meshBuilder';
 import { PANES } from './snow';
 
 /**
  * Kostel a mešita. Tělo je obdélník s jednou, třemi nebo pěti loděmi; prostřední je nejvyšší a okna má nad střechami bočních.
+ * Kaple ze dřeva, hrázdění a vepřovic mají stejný rozbor, ale jiné zdi, okna a věžičky (chapel.ts), hliněná mešita je celá v sahelBody.
  * Další církevní sloh přibude jako další větev podle „look“ zástavby, rozbor půdorysu (churchBody) zůstane společný.
  */
 
 export const GOLD = new THREE.Color('#c9a54a');
 const GLASS = PANES[0]!;
+const EARTHEN = new THREE.Color('#a8603f');
 const COPPER = new THREE.Color('#6f9c88');
 const ROSE = ['#8f3b46', '#3c5f8f', '#c79a3e'].map((c) => new THREE.Color(c));
 type P2 = [number, number];
@@ -29,6 +33,7 @@ function onWall(m: MeshBuilder, a: P2, b: P2, out: P2, draw: (m: MeshBuilder, s:
   const part = new MeshBuilder();
   draw(part, { x: 0, y: 0, d: 1, a: [0, 0], len, mid: len / 2, party: false, ends: [true, true] }, (r) => ((r[0] - p[0]) * (q[0] - p[0]) + (r[1] - p[1]) * (q[1] - p[1])) / len);
   m.stamp(part, p[0], 0, p[1], Math.atan2(q[1] - p[1], q[0] - p[0]));
+  for (const [k, n] of part.marks) m.marks.set(k, (m.marks.get(k) ?? 0) + n);
 }
 
 /** Zdivo s náznakem kvádrů a soklem. */
@@ -40,7 +45,7 @@ function masonry(m: MeshBuilder, s: Seg, y0: number, y1: number, c: THREE.Color,
     const y = y0 + 0.03 + hash(seed, i, 2) * (y1 - y0 - 0.14);
     if (u > 0 && y > y0) panel(m, s, u, u + 0.13, y, y + 0.065, 0.005, tint(c, hash(seed, i, 3) > 0.5 ? 1.08 : 0.9));
   }
-  if (low) block(m, s, -0.02, s.len + 0.02, -0.02, 0.03, y0, y0 + 0.2, PLINTH);
+  if (low) block(m, s, -0.02, s.len + 0.02, -0.02, 0.03, y0, y0 + 0.2, FOUNDATION);
 }
 
 /** Růžice s barevnými skly. */
@@ -132,6 +137,10 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
   const { rule, base, unit } = plan;
   const desert = rule.look === 'desert';
   const art = artOf(plan);
+  /** Kaple: null u zděného kostela a mešity. */
+  const humble: ChapelStuff | null = desert || b.stuff === 'stone' ? null : b.stuff;
+  const kind = chapelKind(unit);
+  const sahel = desert && b.stuff === 'mud';
   const H = b.n * rule.floorHeight;
   const along = b.along;
   /** Čtverec ve směru podél a napříč. */
@@ -155,8 +164,22 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
     const list = n[0]! * hint[0] + n[1]! * hint[1] + n[2]! * hint[2] < 0 ? [...pts].reverse() : pts;
     for (let i = 1; i + 1 < list.length; i++) m.tri(list[0]!, list[i]!, list[i + 1]!, col);
   };
-  const roof = new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.94 + 0.12 * hash(unit, 9));
-  const under = tint(roof, 0.55);
+  const tiled = new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.94 + 0.12 * hash(unit, 9));
+  const under = tint(tiled, 0.55);
+  paint(tiled, Surface.Roof);
+  const roof = humble ? chapelRoof(humble, unit, tiled) : tiled;
+  /** Kamenné přízemí kaple; bez něj má jen nízký sokl. */
+  const stony = humble ? Array.from({ length: b.n }, (_, k) => isMasonry(materialAt(w, b.x0, b.y0, k)) && materialAt(w, b.x0, b.y0, k).style !== 'mud').indexOf(false) : 0;
+  const foot = base + (stony > 0 ? stony * rule.floorHeight : 0.05);
+  const wall = (n: MeshBuilder, s: Seg, y0: number, y1: number, seed: number, first: boolean, corners = true): void => {
+    if (humble) chapelWall(n, s, y0, y1, humble, kind, c, seed, first ? foot : y0, corners); else masonry(n, s, y0, y1, c, seed, first);
+  };
+  const windowIn = (n: MeshBuilder, s: Seg, u: number, wide: number, from: number, to: number, v: number): void => {
+    if (humble) { if (to - from > 0.24) chapelWindow(n, s, u, from, to, humble, kind); } else tallWindow(n, s, u, wide, from, to, v, desert);
+  };
+  const entry = (n: MeshBuilder, s: Seg, u: number, ground: number, wide: number, high: number): void => {
+    if (humble) chapelDoor(n, s, u, base, ground, (b.aisles > 0 ? AISLES[b.aisles][0]! : 1) * H, humble, kind, c, roof); else portal(n, s, u, base, ground, wide, high, desert, art);
+  };
   const shares = AISLES[b.aisles];
   const eaves = [...shares.map((s) => s * H), H];
   const slope = desert ? 0 : 0.42;
@@ -183,6 +206,10 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
   const outEnd = (d: number): V3 => (along === 0 ? [d, 0, 0] : [0, 0, d]);
   const ground = (x: number, y: number, d: number): number => { const [dx, dy] = SIDES[d]!; return w.ground(x + 0.5 + dx * 0.55, y + 0.5 + dy * 0.55); };
   const variant = Math.floor(hash(unit, 56) * 3);
+  if (sahel) {
+    sahelBody();
+    return;
+  }
 
   // Podélné zdi lodí s okny.
   for (const side of [0, 1] as const) {
@@ -196,8 +223,8 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
       const y0 = i === 0 ? low : base + rise(i - 1);
       const top = base + eaves[i]!;
       onWall(m, P(frontLine, line), P(end, line), out, (n, s, u) => {
-        masonry(n, s, y0, top, c, hash(unit, side, i) * 1000, i === 0);
-        block(n, s, 0, s.len, 0, 0.035, top - 0.06, top, tint(c, 1.12));
+        wall(n, s, y0, top, hash(unit, side, i) * 1000, i === 0, !apse);
+        if (!humble) block(n, s, 0, s.len, 0, 0.035, top - 0.06, top, tint(c, 1.12));
         for (let a = a0; a <= a1; a++) {
           const [x, y] = cell(a, side === 0 ? k0 : k1);
           const v = u(P(a + 0.5, line));
@@ -206,13 +233,24 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
           let from = i === 0 ? base + 0.32 : y0 + 0.1;
           if (i === 0) {
             const exit = exits(x, y).find((e) => e.d === d);
-            if (exit) { plainDoor(n, s, v, exit.h, true, desert); continue; }
-            if (main && main.x === x && main.y === y && main.d === d) { portal(n, s, v, base, ground(x, y, d), 0.36, 0.72, desert, art); from = base + 1.15; }
+            if (exit) { plainDoor(n, s, v, exit.h, !humble, desert); continue; }
+            if (main && main.x === x && main.y === y && main.d === d) { entry(n, s, v, ground(x, y, d), 0.36, 0.72); from = base + (humble ? 0.85 : 1.15); }
             if (plan.court(x, y, d) && rule.arcades) from = Math.max(from, base + rule.floorHeight + 0.12);
             if (own(x + nx, y + ny)) from = Math.max(from, base + w.structureAt(x + nx, y + ny)!.house!.floors.length * rule.floorHeight + (desert ? 0.2 : 0.75));
           }
           const to = crest;
-          if (to - from > 0.34) tallWindow(n, s, v, i === 0 ? 0.24 : 0.2, from, to, variant, desert);
+          if (to - from > (humble ? 0.24 : 0.34)) windowIn(n, s, v, i === 0 ? 0.24 : 0.2, from, to, variant);
+        }
+        if (humble) {
+          // Mezi okny visí krucifix, hliněnou zeď drží nízké opěráky.
+          if (i === 0) for (let a = a0 + 1; a <= a1; a++) {
+            const near = [a - 1, a].map((q) => cell(q, side === 0 ? k0 : k1));
+            const v = u(P(a, line));
+            if (v < 0.2 || v > s.len - 0.2 || near.some(([x, y]) => own(x + nx, y + ny) || exits(x, y).length > 0 || (plan.court(x, y, d) && rule.arcades))) continue;
+            if (humble === 'mud') { block(n, s, v - 0.07, v + 0.07, 0, 0.12, low, base + (top - base) * 0.4, c); block(n, s, v - 0.07, v + 0.07, 0, 0.07, base + (top - base) * 0.4, base + (top - base) * 0.68, c); }
+            else if (hash(unit, a, side, 162) < 0.4 && !near.some(([x, y]) => main && main.x === x && main.y === y && main.d === d)) crucifix(n, s, v, Math.max(foot, base) + 0.12);
+          }
+          return;
         }
         if (desert) {
           if (top - y0 > 0.9) tileFrieze(n, s, 0.02, s.len - 0.02, top - 0.27, top - 0.1, art.band, tint(c, 1.18));
@@ -252,6 +290,7 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
       face([at(e0, o, yo), at(e1, o, yo), at(e1, inner, yb), at(e0, inner, yb)], roof);
       face([at(e0, o, yo - 0.04), at(e1, o, yo - 0.04), at(e1, o, yo), at(e0, o, yo)], under, along === 0 ? [0, 0, sign] : [sign, 0, 0]);
       face([at(e0, o, yo - 0.04), at(e1, o, yo - 0.04), at(e1, line, ya - 0.04), at(e0, line, ya - 0.04)], under, [0, -1, 0]);
+      if (humble) continue;
       // Opěrné oblouky nesou tlak klenby přes boční loď.
       for (let a = a0 + 1; a <= a1; a++) {
         if ((a - endA) * far > 0) continue;
@@ -275,13 +314,13 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
       const [ka, kb] = [lines[side]![i]!, lines[side]![i + 1]!];
       const [ya, yb] = [base + eaves[i]!, base + rise(i)];
       onWall(m, P(line, ka), P(line, kb), out, (n, s, u) => {
-        masonry(n, s, low, ya, c, hash(unit, side, i, isFront ? 1 : 2) * 1000, true);
+        wall(n, s, low, ya, hash(unit, side, i, isFront ? 1 : 2) * 1000, true);
         const [x, y] = cell(isFront === far > 0 ? a0 : a1, side === 0 ? k0 + i : k1 - i);
         const exit = exits(x, y).find((e) => e.d === d);
         const covered = own(x + dx, y + dy) ? base + w.structureAt(x + dx, y + dy)!.house!.floors.length * rule.floorHeight : base;
-        if (exit) plainDoor(n, s, s.len / 2, exit.h, true, desert);
-        else if (main && main.x === x && main.y === y && main.d === d) portal(n, s, s.len / 2, base, ground(x, y, d), 0.36, 0.72, desert, art);
-        else if (covered < ya - 0.6) tallWindow(n, s, s.len / 2, 0.24, Math.max(base + 0.35, covered + 0.1), ya - (desert ? 0.36 : 0.12), variant, desert);
+        if (exit) plainDoor(n, s, s.len / 2, exit.h, !humble, desert);
+        else if (main && main.x === x && main.y === y && main.d === d) entry(n, s, s.len / 2, ground(x, y, d), 0.36, 0.72);
+        else if (covered < ya - 0.6) windowIn(n, s, s.len / 2, 0.24, Math.max(base + 0.35, covered + 0.1), ya - (desert ? 0.36 : 0.12), variant);
         if (desert && ya - covered > 0.9) tileFrieze(n, s, 0.02, s.len - 0.02, ya - 0.27, ya - 0.1, art.band, tint(c, 1.18));
         if (desert) { rail(n, s, true, true, ya, c, 'desert', 'battlement'); return; }
         // Šikmý vršek pod pultovou střechou.
@@ -292,20 +331,21 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
     }
     if (!isFront && apse) continue;
     onWall(m, P(isFront ? frontLine : endC, C0), P(isFront ? frontLine : endC, C1), out, (n, s, u) => {
-      masonry(n, s, low, base + H, c, hash(unit, isFront ? 3 : 4) * 1000, true);
-      if (!desert) n.tri(spot(s, 0, base + H), spot(s, s.len, base + H), spot(s, s.len / 2, base + H + crown), c);
+      wall(n, s, low, base + H, hash(unit, isFront ? 3 : 4) * 1000, true);
+      if (humble) chapelGable(n, s, base + H, crown, humble, kind, c); else if (!desert) n.tri(spot(s, 0, base + H), spot(s, s.len, base + H), spot(s, s.len / 2, base + H + crown), c);
       const rowTiles = Array.from({ length: k1 - k0 + 1 }, (_, i) => cell(isFront === far > 0 ? a0 : a1, k0 + i)).slice(b.aisles, k1 - k0 + 1 - b.aisles);
       let covered = base;
       let door = false;
       for (const [x, y] of rowTiles) {
         if (own(x + dx, y + dy)) covered = Math.max(covered, base + w.structureAt(x + dx, y + dy)!.house!.floors.length * rule.floorHeight);
         const exit = exits(x, y).find((e) => e.d === d);
-        if (exit) plainDoor(n, s, u([x + 0.5, y + 0.5]), exit.h, true, desert);
+        if (exit) plainDoor(n, s, u([x + 0.5, y + 0.5]), exit.h, !humble, desert);
         if (main && main.x === x && main.y === y && main.d === d) door = true;
       }
       const v = s.len / 2;
       const [fx, fy] = rowTiles[Math.floor(rowTiles.length / 2)]!;
-      if (door) portal(n, s, v, base, ground(fx, fy, d), Math.min(0.62, s.len * 0.5), desert ? Math.min(H * 0.72, 1.9) : 1, desert, art);
+      if (door) entry(n, s, v, ground(fx, fy, d), Math.min(0.62, s.len * 0.5), desert ? Math.min(H * 0.72, 1.9) : 1);
+      if (humble) { if (covered === base) chapelFront(n, s, door); return; }
       if (covered === base) {
         const r = Math.min(0.3, s.len * 0.3);
         if (!desert && door) {
@@ -326,6 +366,104 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
       if (desert) { rail(n, s, true, true, base + H, c, 'desert', 'battlement'); return; }
       if (isFront && covered === base) for (const e of [0.05, s.len - 0.05]) { block(n, s, e - 0.06, e + 0.06, 0, 0.1, low, base + H * 0.92, tint(c, 0.95)); }
     });
+  }
+
+  /** Průčelí kaple nad vchodem a zeď bez vchodu. */
+  function chapelFront(n: MeshBuilder, s: Seg, door: boolean): void {
+    const v = s.len / 2;
+    if (!door) { if (H > 0.6) crucifix(n, s, v, base + H * 0.42); return; }
+    const y = base + 1.12;
+    if (y + 0.14 < base + H) roundWindow(n, s, v, y, 0.1);
+    if (s.len > 1.1) for (const e of [-1, 1]) windowIn(n, s, v + e * s.len * 0.32, 0.2, Math.max(foot, base) + 0.2, Math.min(base + H, base + 1.4) - 0.08, variant);
+  }
+
+  /** Hliněná mešita: plochá sloupová síň s opěráky, trámy a třemi věžemi v průčelí. */
+  function sahelBody(): void {
+    const kind = sahelKind(unit);
+    const top = base + H;
+    const rows = Math.min(4, Math.max(1, Math.round((H - 0.35) / 0.55)));
+    const sides: [P2, P2, P2, number, (t: number) => [number, number], number, number][] = [
+      [P(L0, K0), P(L1, K0), P(0, -1), along === 0 ? 3 : 2, (t) => cell(t, k0), a0, a1],
+      [P(L0, K1), P(L1, K1), P(0, 1), along === 0 ? 1 : 0, (t) => cell(t, k1), a0, a1],
+      [P(L0, K0), P(L0, K1), P(-1, 0), along === 0 ? 2 : 3, (t) => cell(a0, t), k0, k1],
+      [P(L1, K0), P(L1, K1), P(1, 0), along === 0 ? 0 : 1, (t) => cell(a1, t), k0, k1],
+    ];
+    for (const [p, q, out, d, tile, t0, t1] of sides) {
+      const [dx, dy] = SIDES[d]!;
+      const long = p[0] !== q[0] ? 0 : 1;
+      const isFront = d === front;
+      const free = (t: number): boolean => { const [x, y] = tile(t); return t >= t0 && t <= t1 && !own(x + dx, y + dy); };
+      onWall(m, p, q, out, (n, s, u) => {
+        panel(n, s, 0, s.len, low, top + 0.12, 0, c);
+        block(n, s, 0, s.len, -0.065, -0.002, top - 0.02, top + 0.11, c);
+        block(n, s, -0.012, s.len + 0.012, -0.07, 0.014, top + 0.1, top + 0.13, tint(c, 1.08));
+        for (let t = t0; t <= t1; t++) {
+          const [x, y] = tile(t);
+          const v = Math.min(s.len - 0.14, Math.max(0.14, u(long === 0 ? [x + 0.5, p[1]] : [p[0], y + 0.5])));
+          const exit = exits(x, y).find((e) => e.d === d);
+          if (exit) { plainDoor(n, s, v, exit.h, true, true); continue; }
+          if (!free(t)) continue;
+          const court = plan.court(x, y, d) && rule.arcades;
+          const door = main !== null && main.x === x && main.y === y && main.d === d;
+          const above = base + (court ? rule.floorHeight + 0.1 : door ? 0.86 : 0.34);
+          if (door) {
+            const g = ground(x, y, d);
+            for (const [r, o] of [[0.2, 0.06], [0.155, 0.075]] as const) arched(n, s, v, r * 2, base - 0.02, base + 0.42, o - 0.05, tint(c, r > 0.18 ? 1.12 : 0.9), 'round');
+            arched(n, s, v, 0.23, base, base + 0.4, 0.03, TIMBER, 'round');
+            panel(n, s, v - 0.006, v + 0.006, base, base + 0.5, 0.034, DARK);
+            n.mark('vchod_mesity');
+            const k = Math.min(8, Math.max(1, Math.ceil((base - g) / 0.08)));
+            for (let i = 0; i < k; i++) block(n, s, v - 0.18, v + 0.18, 0, 0.05 * (k - i) + 0.04, g - 0.2, g + ((base - g) * (i + 1)) / k, tint(c, 0.92));
+          }
+          for (let r = 0; r < rows; r++) {
+            const y0 = base + 0.42 + ((r + 0.5) * (H - 0.5)) / rows;
+            if (y0 < above + 0.05 || y0 > top - 0.05) continue;
+            if (kind !== 2 || r === rows - 1) toron(n, s, Math.max(0.1, v - 0.4), Math.min(s.len - 0.1, v + 0.4), y0, kind === 1 ? 0.13 : 0.18);
+            else if (isFront || (t + r) % 2 === 0) { n.mark('relief'); for (const e of [-0.2, 0, 0.2]) { panel(n, s, v + e - 0.05, v + e + 0.05, y0 - 0.12, y0 + 0.08, 0.006, tint(c, 0.8)); n.tri(spot(s, v + e - 0.05, y0 - 0.12, 0.009), spot(s, v + e + 0.05, y0 - 0.12, 0.009), spot(s, v + e, y0 + 0.02, 0.009), tint(c, 1.16)); } }
+          }
+          if (!door && !court) { const y0 = base + Math.min(0.4, H * 0.45); sahelWindow(n, s, v + (rows > 1 ? 0 : 0.2), y0, c, kind === 1); if (H > 1.5) sahelWindow(n, s, v, base + H - 0.42, c, kind !== 0); }
+        }
+      });
+      // Opěráky na hranicích čtverců, vytažené nad atiku.
+      for (let t = t0; t <= t1 + 1; t++) {
+        const inner = t > t0 && t <= t1;
+        if (!inner && t !== t0 && t !== t1 + 1) continue;
+        if (inner ? !free(t) || !free(t - 1) : !free(Math.min(t1, Math.max(t0, t)))) continue;
+        const [x, y] = tile(Math.min(t1, t));
+        if (inner && [tile(t - 1), tile(t)].some(([i, j]) => exits(i, j).some((e) => e.d === d) || (plan.court(i, j, d) && rule.arcades))) continue;
+        const lo = long === 0 ? Math.min(p[0], q[0]) : Math.min(p[1], q[1]);
+        const hi = long === 0 ? Math.max(p[0], q[0]) : Math.max(p[1], q[1]);
+        const at = Math.min(hi - 0.02, Math.max(lo + 0.02, long === 0 ? (inner ? x : t) : inner ? y : t));
+        const [px, pz] = long === 0 ? [at, p[1]] : [p[0], at];
+        sahelPillar(m, px, pz, inner ? 0.055 : 0.08, low, top + 0.1, inner ? 0.24 : 0.36, c, !inner);
+      }
+    }
+    // Průčelí a zeď k Mekce mají věže; prostřední kryje výklenek, proto stojí jen tam, kde nevadí dveřím.
+    const wide = K1 - K0;
+    const r = Math.min(0.2, 0.1 + wide * 0.03);
+    for (const isFront of [true, false]) {
+      const line = isFront ? frontLine : backLine;
+      const out = isFront ? -far : far;
+      const near = (k: number): boolean => { const [x, y] = cell(isFront === far > 0 ? a0 : a1, Math.min(k1, Math.max(k0, Math.floor(k)))); const [dx, dy] = SIDES[isFront ? front : (front + 2) % 4]!; return own(x + dx, y + dy) || exits(x, y).length > 0 || (plan.court(x, y, isFront ? front : (front + 2) % 4) && rule.arcades); };
+      const door = isFront && main !== null && main.d === front && inBody(b, main.x, main.y) ? (along === 0 ? main.y : main.x) + 0.5 : null;
+      const spots = isFront ? (wide > 1.5 ? [mid - wide * 0.3, mid, mid + wide * 0.3] : [mid - wide * 0.36, mid + wide * 0.36]) : [mid];
+      for (const k of spots) {
+        if (near(k) || (door !== null && Math.abs(k - door) < r + 0.2)) continue;
+        const [x, z] = P(line + out * 0.02, k);
+        const size = isFront ? (wide > 1.5 ? r : 0.12) : r;
+        sahelTower(m, x, z, size, low, top + (k === mid ? 0.55 : 0.32) + 0.1 * (b.n - 1), c, kind === 2 ? 1 : rows, kind === 2 ? top - 0.35 : base + 0.35);
+      }
+    }
+    face([at(L0, K0, top), at(L1, K0, top), at(L1, K1, top), at(L0, K1, top)], tint(c, 1.04));
+    // Větrací otvory ve střeše přikrývají hliněné poklice.
+    for (let a = a0; a <= a1; a++) for (let k = k0; k <= k1; k++) {
+      if (hash(unit, a, k, 163) < 0.35) continue;
+      const [x, z] = P(a + 0.5, k + 0.5);
+      m.prism(x, z, 7, 0.06, 0.05, top, top + 0.05, () => tint(c, 0.9));
+      m.prism(x, z, 7, 0.075, 0.02, top + 0.05, top + 0.1, () => EARTHEN);
+    }
+    // U dlouhé síně schodišťová věžička, kudy se chodí svolávat k modlitbě.
+    if (a1 - a0 >= 2) { const [x, z] = P(backLine - far * 0.55, K0 + 0.3); m.box(x, z, 0.34, 0.34, top, top + 0.36, c); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) sahelPillar(m, x + i * 0.16, z + j * 0.16, 0.035, top, top + 0.36, 0.14, c); }
   }
 
   if (desert) {
@@ -365,7 +503,8 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
       const centre = P(endC, mid);
       const out: P2 = [(p[0] + q[0]) / 2 - centre[0], (p[1] + q[1]) / 2 - centre[1]];
       onWall(m, p, q, out, (n, s) => {
-        masonry(n, s, low, base + H, c, i * 7 + unit, true);
+        wall(n, s, low, base + H, i * 7 + unit, true, false);
+        if (humble) { if (s.len > 0.28) windowIn(n, s, s.len / 2, 0, Math.max(foot, base) + 0.2, base + H - 0.1, variant); return; }
         tallWindow(n, s, s.len / 2, Math.min(0.22, s.len * 0.45), base + 0.35, base + H - 0.14, variant, false);
         block(n, s, -0.045, 0.045, -0.02, 0.1, low, base + H * 0.85, tint(c, 0.93));
         block(n, s, 0, s.len, 0, 0.035, base + H - 0.06, base + H, tint(c, 1.12));
@@ -377,6 +516,14 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
     }
   }
   const [cx, cz] = P(endC, mid);
+  if (humble) {
+    const [ox, oz] = P(-far, 0);
+    const steepled = tiles.some(([x, y]) => plan.partAt(x, y)!.tower);
+    const blocked = own(...cell(far > 0 ? a0 - 1 : a1 + 1, Math.floor(mid)));
+    if (!steepled || kind === 2 || a1 - a0 >= 3) chapelRidge(m, { at: (t) => P(frontLine + (endC - frontLine) * t, mid), y: yr, alongX: along === 0, half, long: Math.abs(endC - frontLine), out: [ox, oz], blocked: blocked || steepled, pitch: rule.roof.pitch }, humble, kind, c, roof);
+    if (!(humble === 'wood' && kind === 2)) chapelCross(m, cx, cz, yr - 0.03, along === 0, humble === 'wood');
+    return;
+  }
   cross(m, cx, cz, yr - 0.03, along === 0);
   if (!own(...cell(far > 0 ? a0 - 1 : a1 + 1, Math.floor(mid)))) { const [x, z] = P(frontLine, mid); cross(m, x, z, yr - 0.03, along === 0); }
   if (a1 - a0 >= 3) {
@@ -390,9 +537,24 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
 }
 
 /** Vršek církevní věže: gotická jehla s fiálami a ochozem, nebo minaret. */
-export function steeple(m: MeshBuilder, plan: HousePlan, x: number, z: number, y0: number, half: number, wall: THREE.Color): void {
-  m.mark('jehlan');
+export function steeple(m: MeshBuilder, w: World, plan: HousePlan, x: number, z: number, y0: number, half: number, wall: THREE.Color): void {
   const { rule, unit } = plan;
+  const tile = plan.parts.find((p) => p.tower && p.tiles[0]![0] === Math.floor(x) && p.tiles[0]![1] === Math.floor(z))!;
+  const stuff = stuffOf(materialAt(w, ...tile.tiles[0]!, tile.n - 1));
+  if (rule.look === 'desert' && stuff === 'mud') {
+    // Hliněný minaret: nároží z opěráků a nad nimi stupňovitá věž s řadami trámů.
+    const c = wall;
+    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) sahelPillar(m, x + i * half * 0.94, z + j * half * 0.94, 0.07, plan.base - 0.1, y0 + 0.1, 0.28, c, true);
+    m.box(x, z, half * 2.1, half * 2.1, y0 - 0.03, y0 + 0.08, tint(c, 1.05));
+    sahelTower(m, x, z, half * 0.8, y0 + 0.05, y0 + 1 + 0.6 * hash(unit, 164), c, 3);
+    return;
+  }
+  if (rule.look !== 'desert' && stuff !== 'stone') {
+    const roof = paint(new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.95), Surface.Roof);
+    chapelSteeple(m, x, z, y0, half, stuff, chapelKind(unit), wall, chapelRoof(stuff, unit, roof));
+    return;
+  }
+  m.mark('jehlan');
   if (rule.look === 'desert') {
     const color = new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!);
     m.box(x, z, half * 2.3, half * 2.3, y0 - 0.06, y0 + 0.02, tint(wall, 1.15));
@@ -411,7 +573,7 @@ export function steeple(m: MeshBuilder, plan: HousePlan, x: number, z: number, y
     dome(m, x, z, r * 0.68, y0 + 1.5, 0, color, wall);
     return;
   }
-  const roof = hash(unit, 77) < 0.4 ? COPPER : tint(new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!), 0.95);
+  const roof = hash(unit, 77) < 0.4 ? COPPER : paint(new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.95), Surface.Roof);
   m.box(x, z, half * 2 + 0.12, half * 2 + 0.12, y0 - 0.05, y0 + 0.02, tint(wall, 1.12));
   for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
     pinnacle(m, x + i * half * 0.94, z + j * half * 0.94, 0.06, y0, y0 + 0.24, 0.42, tint(wall, 1.05));

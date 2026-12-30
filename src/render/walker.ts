@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { onClimb } from '../sim/climbs';
 import type { World } from '../sim/world';
 import { plantHeight } from './treeModels';
 
@@ -104,7 +105,7 @@ export class Walker {
   private seen = '';
 
   /** solid vrátí trojúhelníky všech staveb tak, jak jsou vidět. */
-  constructor(private readonly world: World, private readonly solid: () => ArrayLike<number>) {}
+  constructor(private readonly world: World, private readonly solid: () => ArrayLike<number>, private readonly naSchodech: (x: number, z: number) => boolean = (x, z) => onClimb(world, x, z)) {}
 
   /** Postaví hráče na nejvyšší místo v daném bodě. */
   place(x: number, z: number, yaw: number): void {
@@ -228,7 +229,8 @@ export class Walker {
     const { pos, vel } = this;
     const hit = { roof: false };
     const c = new THREE.Vector3();
-    for (const y of [STEP + GIRTH, (STEP + TALL) / 2, TALL - GIRTH]) {
+    // Schody na hradbu jsou strmé: nohy zvedá přes několik stupňů naráz, naráží jen hlavou a rameny.
+    for (const y of this.naSchodech(pos.x, pos.z) ? [TALL - GIRTH] : [STEP + GIRTH, (STEP + TALL) / 2, TALL - GIRTH]) {
       c.set(pos.x, pos.y + y, pos.z);
       this.solids.push(c, hit);
       pos.set(c.x, c.y - y, c.z);

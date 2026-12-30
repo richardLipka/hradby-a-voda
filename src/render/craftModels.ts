@@ -3,8 +3,8 @@ import { windmillAt } from '../sim/crafts';
 import { SIDES } from '../sim/houses';
 import type { World } from '../sim/world';
 import { arched, type ArchShape, bar, block, CLOTH, DARK, FRAME, hallGlass, panel, type Seg, spot, STONE, TILE, TIMBER, tint } from './houseParts';
-import type { HousePlan } from './housePlan';
-import { hash, type MeshBuilder, type V3 } from './meshBuilder';
+import type { HousePlan } from '../sim/housePlan';
+import { hash, type MeshBuilder, type V3, wood } from './meshBuilder';
 import { FLAME } from './snow';
 
 /** Co dům dostane podle řemesla: vybavení u zdi, těleso větrného mlýna, vývěsní štít; a nárožní arkýř a vchod z vody. */
@@ -12,7 +12,7 @@ import { FLAME } from './snow';
 const IRON = new THREE.Color('#3b3f44');
 const GOLD = new THREE.Color('#d8b04a');
 const CLAY = new THREE.Color('#b8694a');
-const PLANK = new THREE.Color('#8a6643');
+const PLANK = wood('#8a6643');
 const HAY = new THREE.Color('#cdb25e');
 const HIDE = new THREE.Color('#c79a6b');
 const DYES = ['#3f5fa8', '#b8402f', '#d09a2c', '#4f8a5a'].map((c) => new THREE.Color(c));
@@ -35,6 +35,8 @@ export function workWall(w: World, plan: HousePlan, segs: Seg[]): Seg | null {
 }
 
 function canopy(m: MeshBuilder, w: World, s: Seg, base: number, h: number, c: THREE.Color): void {
+  // V lodžii je střechou patro.
+  if (s.floor !== undefined) return;
   const [u0, u1, D] = [s.mid - 0.33, s.mid + 0.33, 0.4];
   const [hi, lo] = [base + Math.min(h - 0.06, 0.54), base + 0.42];
   for (const u of [u0 + 0.03, u1 - 0.03]) { const p = spot(s, u, 0, D - 0.03); m.box(p[0], p[2], 0.035, 0.035, w.ground(p[0], p[2]) - 0.05, lo, TIMBER); }
@@ -43,7 +45,7 @@ function canopy(m: MeshBuilder, w: World, s: Seg, base: number, h: number, c: TH
   m.quad(a, b, d, e, c);
   m.quad(e, d, b, a, tint(c, 0.6));
 }
-const at = (w: World, s: Seg, u: number, off: number): V3 => { const p = spot(s, u, 0, off); return [p[0], w.ground(p[0], p[2]), p[2]]; };
+const at = (w: World, s: Seg, u: number, off: number): V3 => { const p = spot(s, u, 0, off); return [p[0], s.floor ?? w.ground(p[0], p[2]), p[2]]; };
 function barrel(m: MeshBuilder, p: V3, r: number, high: number): void {
   m.prism(p[0], p[2], 8, r * 0.82, r, p[1] - 0.02, p[1] + high / 2, () => PLANK);
   m.prism(p[0], p[2], 8, r, r * 0.82, p[1] + high / 2, p[1] + high, () => tint(PLANK, 1.06));
@@ -70,9 +72,11 @@ export function craftYard(m: MeshBuilder, w: World, plan: HousePlan, s: Seg, cra
     block(m, s, s.mid - 0.33, s.mid - 0.09, 0, 0.2, g - 0.05, base + 0.2, tint(STONE, 0.72));
     block(m, s, s.mid - 0.29, s.mid - 0.13, 0.04, 0.18, base + 0.2, base + 0.215, DARK);
     block(m, s, s.mid - 0.26, s.mid - 0.16, 0.07, 0.15, base + 0.215, base + 0.245, FLAME);
-    block(m, s, s.mid - 0.3, s.mid - 0.12, 0, 0.11, base + 0.34, base + h + 0.05, tint(STONE, 0.68));
+    block(m, s, s.mid - 0.3, s.mid - 0.12, 0, 0.11, base + 0.34, base + h + (s.floor === undefined ? 0.05 : -0.01), tint(STONE, 0.68));
+    if (s.floor === undefined) {
     block(m, s, s.mid - 0.28, s.mid - 0.14, -0.03, 0.09, base + h + 0.05, base + h + 0.75, tint(STONE, 0.62));
     block(m, s, s.mid - 0.295, s.mid - 0.125, -0.045, 0.105, base + h + 0.75, base + h + 0.79, tint(STONE, 0.5));
+    }
     const a = at(w, s, s.mid + 0.1, 0.24);
     m.prism(a[0], a[2], 7, 0.055, 0.05, a[1] - 0.03, a[1] + 0.12, () => TIMBER);
     block(m, s, s.mid + 0.07, s.mid + 0.13, 0.22, 0.26, a[1] + 0.12, a[1] + 0.15, IRON);

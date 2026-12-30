@@ -2,14 +2,14 @@ import * as THREE from 'three';
 import type { WaterStyle } from '../sim/crafts';
 import { alt, barrel, crate, type Draw, IRON, type Pool, sack } from './clutterParts';
 import { STONE, TILE, TIMBER, tint } from './houseParts';
-import { hash, MeshBuilder, type V3 } from './meshBuilder';
+import { hash, MeshBuilder, type V3, wood } from './meshBuilder';
 import { FLAME } from './snow';
 
 /** Lodě, kůly a mola. Hladina je v y = 0, loď leží podél osy x; stejné modely kreslí domy u vody i vybavení. */
 
 const c = (hex: string): THREE.Color => new THREE.Color(hex);
-const PLANK = c('#8a6643');
-const WET = c('#54402c');
+const PLANK = wood('#8a6643');
+const WET = wood('#54402c');
 const CLOTH = c('#e9e0cb');
 const WHITE = c('#efece2');
 const TAN = c('#a8532f');

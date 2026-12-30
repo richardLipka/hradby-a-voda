@@ -35,6 +35,8 @@ describe('výběr a mazání věcí', () => {
       if (r.cut === 'gap') continue;
       const w = custom(16, () => 3);
       const t = w.tile(8, 8);
+      // Schodiště na hradbu bez ochozu nemá tvar.
+      if (r.climb) w.apply({ type: 'build', structure: 'wall', tiles: [7, 8, 9].map((x) => w.tile(x, 8)), free: true, spec: { thick: 0, high: 1, gallery: true } });
       let thing: Thing;
       if (r.place === 'edge') { thing = { type: 'fence', edge: edgeKey(w, 8, 8, 1), kind }; w.fences.set(thing.edge, kind); } else {
         thing = { type: 'clutter', key: t * SLOTS + (r.place === 'center' ? 4 : 1), kind };

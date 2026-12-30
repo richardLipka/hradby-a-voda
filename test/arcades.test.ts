@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { structuresGeometry } from '../src/render/structureModels';
-import { waterfront } from '../src/render/waterfront';
+import { waterfront } from '../src/sim/waterfront';
 import { unitBase, unitTiles } from '../src/sim/houses';
 import type { World } from '../src/sim/world';
 import { custom, run } from './helpers';

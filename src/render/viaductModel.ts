@@ -4,19 +4,21 @@ import { type BridgeTower, type Pier, pierHalf, piersOf, towerRoof, segments, sp
 import { crestMiddle, riseOf } from '../sim/walls';
 import { houseHeight, unitBase } from '../sim/houses';
 import type { World } from '../sim/world';
+import { hatch } from './battlement';
 import { endPlace, looseEnd } from './bridgeEnds';
-import { hash, MeshBuilder, type MeshPart, type V3 } from './meshBuilder';
+import { hash, MeshBuilder, type MeshPart, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
+import { surfaceFor } from './surfaces';
 
 /** Mosty přes údolí. Pilíře stojí přesně tam, kde překážejí vodě a chůzi (viz sim/viaducts.ts). */
 
-const WOOD = new THREE.Color('#7d5a38');
-const BEAM = new THREE.Color('#5a3f2b');
+const WOOD = wood('#7d5a38');
+const BEAM = wood('#5a3f2b');
 const IRON = new THREE.Color('#3f4348');
 const GLOOM = new THREE.Color('#2c241c');
-const SLATE = new THREE.Color('#4f5a66');
-const TILE = new THREE.Color('#8b4a35');
-const SHINGLE = new THREE.Color('#6b5140');
-export const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => c.clone().multiplyScalar(1 - vary * 0.55 + vary * hash(...seed));
+const SLATE = paint(new THREE.Color('#4f5a66'), Surface.Roof);
+const TILE = paint(new THREE.Color('#8b4a35'), Surface.Roof);
+const SHINGLE = paint(new THREE.Color('#6b5140'), Surface.Roof);
+export const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => paint(c.clone().multiplyScalar(1 - vary * 0.55 + vary * hash(...seed)), surfaceOf(c));
 
 export interface Frame {
   m: MeshBuilder; w: World; v: Viaduct; rule: SpanRule;
@@ -78,7 +80,7 @@ export function post(f: Frame, s: number, o: number, y0: number, y1: number, siz
 
 function stone(f: Frame, seg: [number, number]): void {
   const { rule, v, deck, low } = f;
-  const base = new THREE.Color(rule.color);
+  const base = paint(new THREE.Color(rule.color), surfaceFor(rule.material));
   const grand = rule.tiles === 3;
   const road = tierHalf(rule, v, 0);
   const piers = piersOf(v, seg);
@@ -241,7 +243,7 @@ function arch(f: Frame, a: number, b: number, half: number, top: (s: number) => 
   // Dílky podle úhlu, aby byl oblouk hladký i u paty.
   const point = (i: number): number => mid - r * Math.cos((i / n) * Math.PI);
   const ring = Math.min(0.09, r * 0.25);
-  const dark = base.clone().multiplyScalar(0.82);
+  const dark = paint(base.clone().multiplyScalar(0.82), surfaceOf(base));
   for (let i = 0; i < n; i++) {
     const [s0, s1] = [point(i), point(i + 1)];
     const [y0, y1] = [curve(s0), curve(s1)];
@@ -265,7 +267,7 @@ function arch(f: Frame, a: number, b: number, half: number, top: (s: number) => 
 // ---------------------------------------------------------------- dřevo
 
 function planks(f: Frame, s0: number, s1: number, half: number, seed: number): void {
-  const wood = new THREE.Color(f.rule.material === 'wood' ? f.rule.color : WOOD);
+  const wood = f.rule.material === 'wood' ? paint(new THREE.Color(f.rule.color), Surface.Wood) : WOOD;
   const n = Math.max(1, Math.round((s1 - s0) / 0.125));
   for (let i = 0; i < n; i++) {
     const a = s0 + ((s1 - s0) * i) / n;
@@ -280,12 +282,13 @@ function timber(f: Frame, [a, b]: [number, number]): void {
   const thick = cart ? 0.09 : 0.055;
   planks(f, a, b, rule.half, v.x * 64 + v.y);
   const legs = rule.half - thick / 2;
+  cover(f, a, b);
   for (const o of [-legs, legs]) bar(f, a, b, o - thick / 2, o + thick / 2, deck(a) - 0.035 - thick, deck(b) - 0.035 - thick, deck(a) - 0.034, deck(b) - 0.034, tone(BEAM, 0.2, a, o));
   for (let s = a; s <= b + 1e-6; s++) {
     const p = Math.min(b - thick / 2, Math.max(a + thick / 2, s));
     const g = low(p);
     const h = deck(p);
-    for (const o of [-legs, legs]) if (!occupied(f, Math.min(b - 1, s)) && !bare(v, s) && !(v.end?.look === 'molo' && v.end.at === 1 && s === v.len)) post(f, p, o, h - 0.03, h + 0.24, cart ? 0.06 : 0.04, tone(BEAM, 0.2, s, o, 1));
+    for (const o of [-legs, legs]) if (!rule.roof && !occupied(f, Math.min(b - 1, s)) && !bare(v, s) && !(v.end?.look === 'molo' && v.end.at === 1 && s === v.len)) post(f, p, o, h - 0.03, h + 0.24, cart ? 0.06 : 0.04, tone(BEAM, 0.2, s, o, 1));
     if (g > h - 0.1) continue;
     for (const o of [-legs, legs]) post(f, p, o, g - 0.15, h - 0.035, thick, tone(BEAM, 0.24, s, o));
     if (h - g < 0.55) continue;
@@ -294,7 +297,69 @@ function timber(f: Frame, [a, b]: [number, number]): void {
     if (cart) for (const o of [-legs, legs]) for (const t of [-1, 1]) if (p + t * 0.4 > a && p + t * 0.4 < b) m.branch(at(p, o, h - 0.45), at(p + t * 0.4, o, h - 0.09), 0.025, 0.025, BEAM);
   }
   for (let s = a; s < b - 1e-6; s++) {
-    for (const o of [-legs, legs]) if (!occupied(f, s) && !bare(v, s)) for (const rail of cart ? [0.13, 0.22] : [0.2]) bar(f, s, s + 1, o - 0.014, o + 0.014, deck(s) + rail, deck(s + 1) + rail, deck(s) + rail + 0.028, deck(s + 1) + rail + 0.028, tone(WOOD, 0.24, s, o, rail));
+    if (!rule.roof) for (const o of [-legs, legs]) if (!occupied(f, s) && !bare(v, s)) for (const rail of cart ? [0.13, 0.22] : [0.2]) bar(f, s, s + 1, o - 0.014, o + 0.014, deck(s) + rail, deck(s + 1) + rail, deck(s) + rail + 0.028, deck(s + 1) + rail + 0.028, tone(WOOD, 0.24, s, o, rail));
+  }
+}
+
+/** Výška okapu krytého mostu nad mostovkou. */
+const EAVE = 0.64;
+/** Krytý most: bednění do pasu, nad ním příhrada, kterou jde světlo, a šindelová střecha. Věž a volný konec mola zůstanou bez ní. */
+function cover(f: Frame, a: number, b: number): void {
+  const { rule, v, deck, m, at } = f;
+  if (!rule.roof) return;
+  const shingle = paint(new THREE.Color(rule.roof), Surface.Roof);
+  // Stěny jsou skoro pořád ve stínu střechy, proto světlejší než mostovka.
+  const boards = paint(new THREE.Color(rule.color).multiplyScalar(1.9), Surface.WoodWall);
+  const half = rule.half - 0.025;
+  const out = rule.half + 0.12;
+  const rise = out * 0.8;
+  const open = (s: number): boolean => occupied(f, s) || bare(v, s);
+  for (let from = a; from < b; from++) {
+    if (open(from)) continue;
+    let to = from + 1;
+    while (to < b && !open(to)) to++;
+    // Štít přesahuje jen na volném konci, u věže by zajel do její stěny.
+    const [s0, s1] = [from === a ? from - 0.12 : from + 0.01, to === b ? to + 0.12 : to - 0.01];
+    const height = (s: number): number => deck(Math.min(v.len, Math.max(0, s)));
+    const n = (to - from) * 2;
+    for (const side of [-1, 1]) {
+      const o = side * half;
+      for (let i = 0; i <= n; i++) {
+        const s = Math.min(to - 0.03, Math.max(from + 0.03, from + i / 2));
+        post(f, s, o, deck(s) - 0.03, deck(s) + EAVE, 0.055, tone(BEAM, 0.2, s, side, 4));
+        // Krátké vzpěry do vazného trámu drží střechu v pravém úhlu.
+        m.branch(at(s, o, deck(s) + EAVE - 0.13), at(s, o - side * 0.11, deck(s) + EAVE - 0.01), 0.014, 0.014, BEAM);
+        if (i === n) continue;
+        const e = Math.min(to - 0.03, from + (i + 1) / 2);
+        for (let k = 0; k < 4; k++) { const [p, q] = [s + ((e - s) * k) / 4, s + ((e - s) * (k + 0.94)) / 4]; bar(f, p, q, o - 0.012, o + 0.012, deck(p) - 0.03, deck(q) - 0.03, deck(p) + 0.25, deck(q) + 0.25, tone(boards, 0.24, s, k, side)); }
+        m.branch(at(s, o, deck(s) + 0.27), at(e, o, deck(e) + EAVE - 0.04), 0.016, 0.016, BEAM, 4);
+        m.branch(at(s, o, deck(s) + EAVE - 0.04), at(e, o, deck(e) + 0.27), 0.016, 0.016, BEAM, 4);
+      }
+      bar(f, from, to, o - 0.028, o + 0.028, deck(from) + 0.25, deck(to) + 0.25, deck(from) + 0.28, deck(to) + 0.28, BEAM);
+      bar(f, s0, s1, o - 0.03, o + 0.03, height(s0) + EAVE - 0.03, height(s1) + EAVE - 0.03, height(s0) + EAVE + 0.025, height(s1) + EAVE + 0.025, BEAM);
+    }
+    for (let i = 0; i <= n; i++) { const s = Math.min(to - 0.03, Math.max(from + 0.03, from + i / 2)); bar(f, s - 0.02, s + 0.02, -half, half, deck(s) + EAVE - 0.02, deck(s) + EAVE - 0.02, deck(s) + EAVE + 0.02, deck(s) + EAVE + 0.02, BEAM); }
+    // Střecha: dvě roviny s podbitím.
+    const [low, top] = [EAVE - 0.03, EAVE - 0.03 + rise];
+    for (let i = 0; i < to - from; i++) {
+      const [p, q] = [i === 0 ? s0 : from + i, i === to - from - 1 ? s1 : from + i + 1];
+      const [hp, hq] = [height(p), height(q)];
+      const c = tone(shingle, 0.1, p, 8);
+      m.quad(at(p, 0, hp + top), at(p, out, hp + low), at(q, out, hq + low), at(q, 0, hq + top), c);
+      m.quad(at(p, -out, hp + low), at(p, 0, hp + top), at(q, 0, hq + top), at(q, -out, hq + low), c);
+      m.quad(at(q, 0, hq + top - 0.03), at(q, out, hq + low - 0.03), at(p, out, hp + low - 0.03), at(p, 0, hp + top - 0.03), WOOD);
+      m.quad(at(q, -out, hq + low - 0.03), at(q, 0, hq + top - 0.03), at(p, 0, hp + top - 0.03), at(p, -out, hp + low - 0.03), WOOD);
+      for (const side of [-1, 1]) bar(f, p, q, Math.min(side * out, side * (out - 0.015)), Math.max(side * out, side * (out - 0.015)), hp + low - 0.035, hq + low - 0.035, hp + low + 0.004, hq + low + 0.004, BEAM);
+      bar(f, p, q, -0.025, 0.025, hp + top - 0.02, hq + top - 0.02, hp + top + 0.02, hq + top + 0.02, tone(shingle, 0.1, p, 9).multiplyScalar(0.86));
+    }
+    for (const [s, edge] of [[from + 0.03, s0], [to - 0.03, s1]] as const) {
+      const h = deck(s) + EAVE;
+      const w = half + 0.03;
+      const peak = deck(s) + low + rise - 0.035;
+      for (const t of [s - 0.012, s + 0.012]) { m.tri(at(t, -w, h), at(t, w, h), at(t, 0, peak), boards); m.tri(at(t, w, h), at(t, -w, h), at(t, 0, peak), boards); }
+      for (const side of [-1, 1]) m.branch(at(edge, side * out, height(edge) + low - 0.012), at(edge, 0, height(edge) + top - 0.012), 0.022, 0.022, BEAM, 4);
+    }
+    from = to;
   }
 }
 
@@ -362,16 +427,16 @@ function hipped(f: Frame, c: number, ls: number, lo: number, eave: number, ridge
   const { m, at } = f;
   const [a, b] = [at(c, -ridge, top), at(c, ridge, top)];
   m.quad(a, b, at(c + ls, lo, eave), at(c + ls, -lo, eave), color);
-  m.quad(b, a, at(c - ls, -lo, eave), at(c - ls, lo, eave), color.clone().multiplyScalar(0.93));
-  m.tri(b, at(c - ls, lo, eave), at(c + ls, lo, eave), color.clone().multiplyScalar(0.88));
-  m.tri(a, at(c + ls, -lo, eave), at(c - ls, -lo, eave), color.clone().multiplyScalar(0.88));
+  m.quad(b, a, at(c - ls, -lo, eave), at(c - ls, lo, eave), paint(color.clone().multiplyScalar(0.93), surfaceOf(color)));
+  m.tri(b, at(c - ls, lo, eave), at(c + ls, lo, eave), paint(color.clone().multiplyScalar(0.88), surfaceOf(color)));
+  m.tri(a, at(c + ls, -lo, eave), at(c - ls, -lo, eave), paint(color.clone().multiplyScalar(0.88), surfaceOf(color)));
   m.quad(at(c - ls, lo, eave), at(c - ls, -lo, eave), at(c + ls, -lo, eave), at(c + ls, lo, eave), BEAM);
 }
 
 /** Kamenná věž s klenutým průjezdem. U velkého mostu má nárožní věžičky a zdobnější patro. */
 function stoneTower(f: Frame, t: BridgeTower): void {
   const { rule, v, at, m } = f;
-  const base = new THREE.Color(rule.color);
+  const base = paint(new THREE.Color(rule.color), surfaceFor(rule.material));
   const grand = rule.tiles === 3;
   const z = towerFrame(f, t);
   const { c, half, opening } = z;
@@ -391,7 +456,7 @@ function stoneTower(f: Frame, t: BridgeTower): void {
   // Oblouk je stejný jako pod mostem, jen otočený napříč.
   arch({ ...f, at: (s, o, h) => at(c - o, s, h) }, -opening, opening, DEPTH, () => lintel, lintel - z.base, base, 900 + t.i);
   stack(0, half * 2, DEPTH * 2, lintel, z.top);
-  const ledge = base.clone().multiplyScalar(1.09);
+  const ledge = paint(base.clone().multiplyScalar(1.09), surfaceOf(base));
   block(f, c, 0, DEPTH * 2 + 0.05, half * 2 + 0.05, lintel, lintel + 0.05, ledge);
   leaves(f, t, z);
   // Okna v patrech nad průjezdem, u velkého mostu po dvou.
@@ -402,6 +467,7 @@ function stoneTower(f: Frame, t: BridgeTower): void {
   block(f, c, 0, DEPTH * 2 + 0.07, half * 2 + 0.07, z.top, z.top + 0.06, ledge);
   const y = z.top + 0.06;
   const roofed = towerRoof(rule, t);
+  const lid = (h: number): void => { const [px, , pz] = at(c - DEPTH * 0.35, -half * 0.35, 0); hatch(m, px, pz, h, Math.min(0.2, half * 0.55), f.angle); };
   if (grand) {
     // Nárožní věžičky se špičkou a mezi nimi vysoká střecha.
     const r = Math.min(0.13, half * 0.22);
@@ -412,11 +478,12 @@ function stoneTower(f: Frame, t: BridgeTower): void {
       if (roofed) m.prism(px, pz, 8, r * 1.2, 0, y + 0.24, y + 0.24 + r * 3.6, () => SLATE);
       else for (let q = 0; q < 4; q++) { const g = f.angle + (q * Math.PI) / 2; m.box(px + Math.cos(g) * r * 0.75, pz + Math.sin(g) * r * 0.75, r * 0.4, r * 0.7, y + 0.24, y + 0.32, tone(base, 0.16, a, b, q), g); }
     }
-    if (!roofed) { merlons(f, c, half, y, base); return; }
+    if (!roofed) { merlons(f, c, half, y, base); lid(y); return; }
     const rise = t.high ? 0.85 : 0.5;
     hipped(f, c, DEPTH - 0.1, half - 0.1, y, Math.max(0, half - DEPTH) * 0.8 + 0.08, y + rise * Math.min(1, half * 1.6), SLATE);
   } else {
     merlons(f, c, half, y, base);
+    if (!roofed) lid(y);
     if (roofed) hipped(f, c, DEPTH - 0.1, half - 0.1, y + 0.02, 0.06, y + 0.62, TILE);
   }
 }
@@ -437,7 +504,7 @@ function timberTower(f: Frame, t: BridgeTower): void {
   const { c, half, opening } = z;
   const road = tierHalf(rule, v, 0);
   const thick = cart ? 0.1 : 0.065;
-  const wood = new THREE.Color(rule.color);
+  const wood = paint(new THREE.Color(rule.color), Surface.Wood);
   const low = Math.min(f.deck(t.i), f.deck(t.i + 1));
   const post = half - thick / 2;
   const end = DEPTH - thick / 2;
@@ -494,6 +561,7 @@ function timberTower(f: Frame, t: BridgeTower): void {
       block(f, c, side * post, DEPTH * 2, 0.03, walls + h, walls + h + 0.035, tone(WOOD, 0.2, side, h));
       block(f, c + side * end, 0, 0.03, half * 2, walls + h, walls + h + 0.035, tone(WOOD, 0.2, side, h, 1));
     }
+    if (!roofed) { const [px, , pz] = at(c - DEPTH * 0.35, -half * 0.35, 0); hatch(m, px, pz, walls + 0.05, Math.min(0.2, half * 0.55), f.angle); }
   }
   if (roofed) hipped(f, c, DEPTH + 0.05, half + 0.08, z.top, cart ? 0.2 : 0.1, z.top + (cart ? 0.42 : 0.3), SHINGLE);
 }

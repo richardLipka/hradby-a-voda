@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editor křivostí a terénu</title>
+<style>
+  :root { --papir: #fbf6ea; --inkoust: #3a3026; --linka: #d9cdb4; --tlum: #7a6c58; --akcent: #b5532f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 340px 1fr; font: 14px/1.4 system-ui, sans-serif; color: var(--inkoust); background: var(--papir); }
+  aside { overflow-y: auto; padding: 14px 16px 24px; border-right: 1px solid var(--linka); }
+  .hrat { display: block; padding: 9px 12px; border-radius: 6px; background: var(--akcent); color: #fff; font-weight: 600; text-align: center; text-decoration: none; }
+  .hrat:hover { background: #9c4423; } .hrat + .napoveda { margin-bottom: 12px; }
+  .zpet { display: inline-block; margin-bottom: 8px; color: var(--akcent); }
+  h1 { font-size: 18px; margin: 0 0 2px; } aside > p { margin: 0 0 12px; color: var(--tlum); font-size: 13px; }
+  details { border-top: 1px solid var(--linka); padding: 8px 0; } summary { font-weight: 600; cursor: pointer; padding: 2px 0; }
+  .predvolby { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+  .predvolby button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 3px; font-size: 11.5px; line-height: 1.2; }
+  .predvolby canvas { width: 80px; height: 80px; }
+  button, select, input[type=text] { font: inherit; color: inherit; background: #fff; border: 1px solid var(--linka); border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  button:hover { border-color: var(--akcent); } button.je { border-color: var(--akcent); box-shadow: inset 0 0 0 1px var(--akcent); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  :focus-visible { outline: 2px solid var(--akcent); outline-offset: 1px; }
+  .radek { display: grid; grid-template-columns: 120px 1fr 42px; gap: 8px; align-items: center; margin-top: 7px; } .radek > select { grid-column: 2 / 4; }
+  .radek output { text-align: right; font-variant-numeric: tabular-nums; color: var(--tlum); } input[type=range] { width: 100%; accent-color: var(--akcent); }
+  .tlacitka { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .napoveda { color: var(--tlum); font-size: 12.5px; margin: 6px 0 0; }
+  main { position: relative; min-width: 0; min-height: 0; } main > canvas { display: block; touch-action: none; }
+  .lista { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .lista label, .lista button { background: #fffc; } .lista label { border: 1px solid var(--linka); border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+  .nastroje, .karty { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; } .nastroje button { padding: 7px 4px; } .karty { grid-template-columns: repeat(3, 1fr); margin: 12px 0; } .karty button { font-weight: 600; }
+  h2 { font-size: 14px; margin: 14px 0 4px; }
+  #hlaska { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: 60%; padding: 8px 14px; border-radius: 8px; background: #3a3026ee; color: #fff; }
+  #mereni { position: absolute; right: 12px; bottom: 12px; background: #fffbf1ee; border: 1px solid var(--linka); border-radius: 8px; padding: 10px 12px; width: 250px; }
+  #mereni dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; } #mereni dt { color: var(--tlum); } #mereni dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; } #mereni .pozor { color: #b3261e; font-weight: 600; }
+  #zprava { min-height: 1.4em; } .volba { display: block; margin-top: 8px; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: 55vh 1fr; } main { order: -1; } aside { border-right: 0; } #mereni { width: auto; font-size: 12px; } }
+</style>
+</head>
+<body>
+<aside id="panel"></aside>
+<main id="scena"><div class="lista" id="lista"></div><div id="hlaska" role="status" hidden></div><div id="mereni" aria-live="polite"></div></main>
+<script type="module" src="/src/sit/editor.ts"></script>
+</body>
+</html>

@@ -5,38 +5,33 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Hradby a voda</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏰</text></svg>" />
-    <link rel="stylesheet" href="/src/ui/style.css" />
+    <script>
+      // Starší odkazy na mapu (?mapa=hraz) vedou rovnou do hry.
+      if (new URLSearchParams(location.search).has('mapa')) location.replace('hra.html' + location.search);
+    </script>
+    <link rel="stylesheet" href="/src/uvod/uvod.css" />
   </head>
   <body>
-    <canvas id="view"></canvas>
-    <header id="top" class="panel">
-      <span class="seg">
-        <select id="map" aria-label="Mapa" title="Vybrat mapu"></select>
-        <button id="about" title="O téhle mapě" aria-label="O téhle mapě">ℹ</button>
-        <button id="reset" title="Začít mapu znovu (R)">↺ Znovu</button>
-      </span>
-      <span class="seg supply">
-        <span id="stock"></span>
-        <label class="switch" title="Stavby a přestavby nic nestojí"><input id="free" type="checkbox" /> Stavět zdarma</label>
-      </span>
-      <span id="speed" class="seg" role="group" aria-label="Rychlost"></span>
-      <span class="seg">
-        <button id="walk" title="Projít se po mapě z pohledu očí (V)">🚶 Projít se</button>
-        <button id="files" title="Uložit a načíst hru nebo mapu">💾 Uložit</button>
-        <button id="help" title="Ovládání a rady" aria-label="Ovládání a rady">?</button>
-      </span>
-    </header>
-    <nav id="tools" class="panel" aria-label="Nástroje"></nav>
-    <section id="options" class="panel" aria-label="Nastavení nástroje"></section>
-    <div id="right">
-      <details id="sky" class="panel" open><summary>Počasí <span id="skyNow"></span></summary><div id="weather"></div></details>
-      <details id="water" class="panel"><summary>Voda <span id="waterNow"></span></summary></details>
-    </div>
-    <div id="hint" class="panel"><span id="hintText"></span><button id="hintClose" title="Zavřít" aria-label="Zavřít popis mapy">✕</button></div>
-    <div id="cross" hidden></div>
-    <div id="walkbar" class="panel" hidden></div>
-    <div id="toasts" aria-live="polite"></div>
-    <dialog id="dialog"></dialog>
-    <script type="module" src="/src/main.ts"></script>
+    <main>
+      <h1>Hradby a voda</h1>
+      <p>Stav středověká města, hradby a mosty v krajině, kde voda teče jako doopravdy.</p>
+      <nav aria-label="Co spustit">
+        <a class="volba" href="./hra.html">
+          <img src="/src/uvod/mapa.jpg" alt="" width="900" height="600" />
+          <h2>Klasická mapa</h2>
+          <p>Hra na čtvercové mřížce. Mapu si vybereš nahoře ve hře, uložené hry najdeš pod tlačítkem Uložit.</p>
+        </a>
+        <a class="volba" href="./sit.html">
+          <img src="/src/uvod/editor.jpg" alt="" width="900" height="600" />
+          <h2>Editor křivostí a terénu</h2>
+          <p>Vymysli tvar sítě, vytvaruj kopce a údolí, napusť jezera a řeky. Na hotové mapě pak postavíš město.</p>
+        </a>
+        <a class="volba" href="./mesto.html">
+          <img src="/src/uvod/mesto.jpg" alt="" width="900" height="600" />
+          <h2>Město na křivé síti</h2>
+          <p>Domy, ulice, hradby, věže a brány v krajině s kopci a vodou na libovolné křivé síti.</p>
+        </a>
+      </nav>
+    </main>
   </body>
 </html>

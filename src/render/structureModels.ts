@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import { unitTiles } from '../sim/houses';
+import { climbKind } from '../sim/climbs';
 import type { World } from '../sim/world';
 import { houseKey, houseModel } from './houseModel';
-import { joinParts, joinTiles, MeshBuilder, type MeshPart } from './meshBuilder';
+import { joinParts, joinTiles, MeshBuilder, type MeshPart, paint, Surface, wood } from './meshBuilder';
 import { laundryAt, laundryModel } from './laundry';
 import { bridgeModel } from './bridgeModel';
 import { viaductKey, viaductModel } from './viaductModel';
 import { wallModel } from './wallModels';
 
-const TIMBER = new THREE.Color('#5a3f2b');
+const TIMBER = wood('#5a3f2b');
 
 /** Na jak vzdálených sousedech může vzhled čtverce záviset. */
 const REACH = 3;
@@ -23,7 +24,7 @@ function fingerprint(world: World, x: number, y: number): string {
     for (let i = Math.max(0, x - REACH); i <= Math.min(world.w - 1, x + REACH); i++) {
       const s = world.structureAt(i, j);
       key += `${world.corners(i, j)[0]}${world.viaductAt(i, j) ? 'm' : ''}`;
-      key += s ? `${s.type}${s.house && world.rules.houses.styles[s.house.style]!.exits ? s.house.floors.length + 'u' + s.house.unit : ''}${s.kind},${s.thick}${s.high}${s.size}${s.dir}${s.at}${s.open ? 'o' : ''}${s.culvert ? 'p' : ''}${s.ruined ? 'r' : ''}${s.round ? 'k' : ''}${s.walkway ? 'l' : ''}${s.roof ?? ''}${s.door};` : ';';
+      key += s ? `${s.type}${s.house && world.rules.houses.styles[s.house.style]!.exits ? s.house.floors.length + 'u' + s.house.unit : ''}${s.kind},${s.thick}${s.high}${s.size}${s.dir}${s.at}${s.open ? 'o' : ''}${s.culvert ? 'p' : ''}${s.ruined ? 'r' : ''}${s.round ? 'k' : ''}${s.walkway ? 'l' : ''}${s.gallery ? 'g' : ''}${s.inner ?? ''}${s.crenel ? 'z' : ''}${s.loops ? 's' : ''}${s.merlon ?? ''}${s.type === 'wall' ? [0, 1, 2, 3].map((d) => (climbKind(world, i, j, d) ? d : '')).join('') : ''}${s.roof ?? ''}${s.door};` : ';';
     }
   }
   return key;
@@ -84,9 +85,9 @@ export function structuresMeshes(world: World): { solid: THREE.BufferGeometry; t
 
 export function rockGeometry(): THREE.BufferGeometry {
   const m = new MeshBuilder();
-  m.blob(-0.08, 0.12, 0.02, 0.27, 0.27, 0.24, 0.24, 3, new THREE.Color('#8d8f92'));
-  m.blob(0.2, 0.06, 0.16, 0.16, 0.15, 0.17, 0.25, 8, new THREE.Color('#7d8084'));
-  m.blob(0.14, 0.05, -0.2, 0.14, 0.12, 0.13, 0.25, 12, new THREE.Color('#999ba0'), 0);
+  m.blob(-0.08, 0.12, 0.02, 0.27, 0.27, 0.24, 0.24, 3, paint(new THREE.Color('#8d8f92'), Surface.Rock));
+  m.blob(0.2, 0.06, 0.16, 0.16, 0.15, 0.17, 0.25, 8, paint(new THREE.Color('#7d8084'), Surface.Rock));
+  m.blob(0.14, 0.05, -0.2, 0.14, 0.12, 0.13, 0.25, 12, paint(new THREE.Color('#999ba0'), Surface.Rock), 0);
   return m.build();
 }
 

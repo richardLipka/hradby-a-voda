@@ -52,6 +52,12 @@ const SHAPES: Record<ToolId, string> = {
   gully: p('M2 28 12 6 18 13 22 9 30 28Z', EARTH) + line('M2 28 12 6 18 13 22 9 30 28', GRASS, 2.2) + line('M13 9Q17 13 13.5 16.5T17 22 14.5 29', DARK, 5.8) + line('M13 9Q17 13 13.5 16.5T17 22 14.5 29', WATER, 3.8),
   // Stupně podepřené zdí
   terrace: p('M2 29V23H11V15H20V7H30V29Z', EARTH) + p('M10 15H13.5V23H10ZM19 7H22.5V15H19Z', STONE) + p('M2 23H4.5V29H2Z', STONE) + line('M4 22.5H10M13 14.5H19M22 6.5H30', GRASS, 3),
+  // Oblý hřbet místo schodů
+  smooth: p('M2 28V22Q8 21 11 15T22 8H30V28Z', EARTH) + line('M2 22Q8 21 11 15T22 8H30', GRASS, 3) + line('M4 14H8V10H13V5H18', SHADE, 1.8),
+  // Kotlina s vodou
+  lake: p('M2 12H8Q9 24 16 24T24 12H30V29H2Z', EARTH) + p('M8.2 14H23.8Q22.5 23.5 16 23.5T8.2 14Z', WATER) + line('M2 11.5H8M24 11.5H30', GRASS, 3) + line('M12 17.5H16M16 20H20', '#d9eef7', 1.3),
+  // Kapka se škrtnutím
+  drain: p('M15 3Q24 14 24 20A9 9 0 0 1 6 20Q6 14 15 3Z', WATER) + line('M10 20Q10.5 24.5 15 25', '#d9eef7', 1.8) + line('M5 27 27 6', DARK, 6) + line('M5 27 27 6', RED, 3.4),
   // Řez půdou
   soil: p('M4 9H28V29H4Z', EARTH) + p('M4 16Q10 13 16 16T28 16V22Q22 19 16 22T4 22Z', '#e0c582') + p('M4 22Q10 25 16 22T28 22V29H4Z', SHADE) + p('M4 5H28V11Q26 14 24 11 22 14 20 11 18 14 16 11 14 14 12 11 10 14 8 11 6 14 4 11Z', GRASS),
   // Listnatý a jehličnatý strom

@@ -11,7 +11,7 @@ import { flumes } from '../src/render/works';
 import { MeshBuilder } from '../src/render/meshBuilder';
 import { bankAt, craftOf, craftsOf, craftText, isBuilt, matches, type Race, raceTo, raceWet, waterStyle } from '../src/sim/crafts';
 import { readFileSync } from 'node:fs';
-import { frontKey, waterfront } from '../src/render/waterfront';
+import { frontKey, waterfront } from '../src/sim/waterfront';
 import { unitTiles } from '../src/sim/houses';
 import { type MapFile, World } from '../src/sim/world';
 import { custom, loadMap, rules, run } from './helpers';
@@ -353,5 +353,39 @@ describe('okna u nároží', () => {
     const w = flat(block('vesnicka', [H], 4, 5, 6, 5));
     const segs = outline(w, [[4, 5], [5, 5], [6, 5]], 0, 0.17);
     expect(segs.filter((s) => s.d === 1).map((s) => [outerCorner(segs, s, true), outerCorner(segs, s, false)])).toEqual([[true, false], [false, false], [false, true]]);
+  });
+});
+
+describe('řemeslo v podloubí a v přízemní lodžii', () => {
+  const town = Object.entries(rules.houses.crafts).filter(([, c]) => c.rank === 'town').map(([id]) => id);
+  const yard = ['kovarna', 'hrncir', 'kolar', 'bednar', 'kozeluh', 'barvir'];
+  const house = (style: string, f: string[], craft: string | undefined, cuts: [number, number][], x1 = 7): World => {
+    const w = custom(16, () => 1, { structures: block(style, f, 5, 5, x1, 6, { unit: 900, ...(craft ? { craft } : {}) }) });
+    for (const [x, y] of cuts) w.apply({ type: 'cut', tile: w.tile(x, y), floor: 0, on: true, extras: [] });
+    return w;
+  };
+  const points = (w: World): [number, number, number][] => { const p = structuresGeometry(w).getAttribute('position').array; expect([...p].every(Number.isFinite)).toBe(true); return Array.from({ length: p.length / 3 }, (_, i) => [p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!]); };
+  const inBox = (w: World, x0: number, x1: number, z0: number, z1: number): number => points(w).filter(([x, y, z]) => x > x0 && x < x1 && z > z0 && z < z1 && y > w.ground(6.5, 6.5) + 0.07 && y < w.ground(6.5, 6.5) + 0.55).length;
+
+  it.each([...town.map((c) => ['mestska', c]), ...town.map((c) => ['poustni', c]), ...yard.map((c) => ['vesnicka', c]), ...yard.map((c) => ['poustni_vesnice', c])])('%s, %s: pracuje se uvnitř lodžie a ne venku', (style, craft) => {
+    const plain = house(style, [K, K], 'zadne', [[6, 6]]);
+    const w = house(style, [K, K], craft, [[6, 6]]);
+    expect(craftOf(w, 6, 6)).toBe(craft);
+    expect(inBox(w, 6.1, 6.9, 6.06, 6.8)).toBeGreaterThan(inBox(plain, 6.1, 6.9, 6.06, 6.8) + 20);
+    // Před domem ani vedle něj nic nepřibylo; štít visí výš, sušené kůže a látky v patře taky.
+    for (const box of [[4, 8.9, 7.05, 8], [4, 8.9, 4, 4.95], [3.9, 4.95, 4, 8], [8.05, 9, 4, 8]] as const) if (craft !== 'barvir') expect(inBox(w, box[0], box[1], box[2], box[3])).toBeLessThanOrEqual(inBox(plain, box[0], box[1], box[2], box[3]));
+  });
+  it('dům celý na sloupech má v lodžii dílnu i dveře', () => {
+    const w = house('mestska', [K, H], 'svec', [[5, 6], [6, 6], [7, 6], [5, 5], [7, 5]]);
+    expect(points(w).length).toBeGreaterThan(0);
+    expect(inBox(w, 5.1, 7.9, 5.1, 6.9)).toBeGreaterThan(inBox(house('mestska', [K, H], 'zadne', [[5, 6], [6, 6], [7, 6], [5, 5], [7, 5]]), 5.1, 7.9, 5.1, 6.9));
+  });
+  it.each(town)('%s: v podloubí je ve výklenku, průchod i náměstí před pilíři zůstanou volné', (craft) => {
+    const make = (c: string): World => { const w = house('mestska', [K, H], c, []); w.apply({ type: 'road', tiles: Array.from({ length: 20 }, (_, i) => w.tile(4 + (i % 5), 7 + Math.floor(i / 5))), road: 'kocici' }); return w; };
+    const [w, plain] = [make(craft), make('zadne')];
+    expect(inBox(w, 5, 8, 6.28, 6.58)).toBeGreaterThan(inBox(plain, 5, 8, 6.28, 6.58) + 20);
+    expect(inBox(w, 4, 9, 7.02, 8)).toBeLessThanOrEqual(inBox(plain, 4, 9, 7.02, 8));
+    // Průchod: pás podél pilířů, kterým se chodí.
+    expect(inBox(w, 5.1, 7.9, 6.72, 6.85)).toBeLessThanOrEqual(inBox(plain, 5.1, 7.9, 6.72, 6.85));
   });
 });

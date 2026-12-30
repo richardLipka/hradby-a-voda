@@ -1,23 +1,51 @@
 import * as THREE from 'three';
+import { hash } from '../sim/hash';
+
+export { hash };
 
 export type V3 = [number, number, number];
 
 /** Pseudonáhodné číslo 0–1 ze semínka. */
-export function hash(...n: number[]): number {
-  let h = 2166136261;
-  for (const v of n) {
-    h = Math.imul(h ^ Math.round(v * 1000), 0x9e3779b1);
-    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-    h ^= h >>> 13;
-  }
-  return (h >>> 0) / 4294967296;
+/** Co se na plochu kreslí; vzory jsou v surfaces.ts. */
+export const enum Surface {
+  Plain, Roof, Plaster, Blocks, Grass, Brick, Wood, Rock, Sand, Clay, Packed, Cyclopean,
+  /** Dřevo s léty svisle, na vodorovné ploše od severu k jihu. Rozhoduje o něm delší strana trámu nebo prkna. */
+  WoodUp,
+  /** Dřevěná stěna složená z krátkých kusů: léta vždy vodorovně. */
+  WoodWall,
+  /** Vymodelovaný kámen nebo cihla ve zdi; když je zeď nakreslená, schová se. */
+  Patch,
+}
+
+/** Barva, která ví, jaký povrch se na ni má nakreslit (viz surfaces.ts). */
+type Painted = THREE.Color & { surface?: number };
+export const surfaceOf = (c: THREE.Color): number => (c as Painted).surface ?? 0;
+/** Přidělí barvě povrch. clone() ho zahodí, tint() zachová. */
+export const paint = (c: THREE.Color, surface: number): THREE.Color => { (c as Painted).surface = surface; return c; };
+
+export const wood = (hex: string): THREE.Color => paint(new THREE.Color(hex), Surface.Wood);
+
+/** Léta běží podél trámu: druhá nejdelší strana trojúhelníku je delší strana prkna, nejdelší je úhlopříčka. */
+function grain(a: V3, b: V3, c: V3): Surface {
+  const sides = [[a, b], [b, c], [c, a]].map(([p, q]) => { const [x, y, z] = [q![0] - p![0], q![1] - p![1], q![2] - p![2]]; return { x, y, z, long: x * x + y * y + z * z }; });
+  const s = [...sides].sort((p, q) => q.long - p.long)[1]!;
+  const [p, q] = [sides[0]!, sides[1]!];
+  const n = [p.y * q.z - p.z * q.y, p.z * q.x - p.x * q.z, p.x * q.y - p.y * q.x] as const;
+  const ny = n[1] / (Math.hypot(...n) || 1);
+  return (Math.abs(ny) > 0.7 ? Math.abs(s.z) > Math.abs(s.x) : (s.y * s.y) / (1 - ny * ny) > s.long / 2) ? Surface.WoodUp : Surface.Wood;
 }
 
 /** Obklady mozaikou: vlastní síť, protože místo barvy mají souřadnice ve vzoru a číslo vrstvy. */
 export interface TilePart { position: Float32Array; normal: Float32Array; aMosaic: Float32Array }
-export interface MeshPart { position: Float32Array; color: Float32Array; normal: Float32Array; tiles?: TilePart }
+export interface MeshPart { position: Float32Array; color: Float32Array; normal: Float32Array; /** Povrch každého vrcholu. */ surface: Uint8Array; tiles?: TilePart }
 
-export const joinParts = (parts: MeshPart[]): THREE.BufferGeometry => join(parts, ['position', 'color', 'normal']);
+export function joinParts(parts: MeshPart[]): THREE.BufferGeometry {
+  const g = join(parts, ['position', 'color', 'normal']);
+  const all = new Uint8Array(g.getAttribute('position').count);
+  let at = 0;
+  for (const p of parts) { all.set(p.surface, at); at += p.surface.length; }
+  return g.setAttribute('aSurface', new THREE.BufferAttribute(all, 1));
+}
 export const joinTiles = (parts: MeshPart[]): THREE.BufferGeometry => join(parts.flatMap((p) => p.tiles ?? []), ['position', 'normal', 'aMosaic']);
 function join<K extends string>(parts: Record<K | 'position', Float32Array>[], names: K[]): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -43,6 +71,8 @@ function ball(detail: number): THREE.BufferAttribute | THREE.InterleavedBufferAt
 export class MeshBuilder {
   private readonly p: number[] = [];
   private readonly c: number[] = [];
+  /** Povrch každého trojúhelníku. */
+  private readonly s: number[] = [];
   /** Obklady mozaikou: body a souřadnice ve vzoru. */
   private readonly q: number[] = [];
   private readonly uv: number[] = [];
@@ -53,6 +83,8 @@ export class MeshBuilder {
   tri(a: V3, b: V3, c: V3, color: THREE.Color): void {
     this.p.push(...a, ...b, ...c);
     for (let i = 0; i < 3; i++) this.c.push(color.r, color.g, color.b);
+    const surface = surfaceOf(color);
+    this.s.push(surface === Surface.Wood ? grain(a, b, c) : surface === Surface.WoodWall ? Surface.Wood : surface);
   }
 
   /** Vypuklý mnohoúhelník obložený mozaikou; uv jsou souřadnice v opakujícím se obdélníku vzoru. */
@@ -124,7 +156,8 @@ export class MeshBuilder {
     for (let i = 0; i < pos.count; i += 3) {
       const [a, b, c] = [at(i), at(i + 1), at(i + 2)];
       const light = 0.86 + 0.2 * hash(i, seed) + 0.12 * ((a[1] + b[1] + c[1]) / 3 - cy) / ry;
-      this.tri(a, b, c, (color instanceof THREE.Color ? color : color(i / 3)).clone().multiplyScalar(light));
+      const own = color instanceof THREE.Color ? color : color(i / 3);
+      this.tri(a, b, c, paint(own.clone().multiplyScalar(light), surfaceOf(own)));
     }
   }
 
@@ -162,6 +195,7 @@ export class MeshBuilder {
       this.p.push(px, y + o.p[i + 1]! * scale + (lift ? lift(px, pz) : 0), pz);
     }
     for (const c of o.c) this.c.push(c);
+    for (const s of o.s) this.s.push(s);
     for (let i = 0; i < o.q.length; i += 3) {
       const [px, pz] = [x + o.q[i]! * co - o.q[i + 2]! * si, z + o.q[i]! * si + o.q[i + 2]! * co];
       this.q.push(px, y + o.q[i + 1]! * scale + (lift ? lift(px, pz) : 0), pz);
@@ -173,7 +207,9 @@ export class MeshBuilder {
   part(): MeshPart {
     const g = this.build();
     const of = (name: string): Float32Array => g.getAttribute(name).array as Float32Array;
-    const part: MeshPart = { position: of('position'), color: of('color'), normal: of('normal') };
+    const surface = new Uint8Array(this.s.length * 3);
+    for (let i = 0; i < this.s.length; i++) surface.fill(this.s[i]!, i * 3, i * 3 + 3);
+    const part: MeshPart = { position: of('position'), color: of('color'), normal: of('normal'), surface };
     if (this.q.length === 0) return part;
     const t = new THREE.BufferGeometry();
     t.setAttribute('position', new THREE.Float32BufferAttribute(this.q, 3));

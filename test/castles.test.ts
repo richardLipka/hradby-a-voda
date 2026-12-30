@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { churchBody, doorOf, exitsOf, passages, unitTiles } from '../src/sim/houses';
-import { housePlan } from '../src/render/housePlan';
+import { housePlan } from '../src/sim/housePlan';
 import { structuresGeometry } from '../src/render/structureModels';
 import { World } from '../src/sim/world';
 import { custom, loadMap, rules, run } from './helpers';

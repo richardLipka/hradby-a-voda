@@ -173,6 +173,7 @@ const RANK = { stone: 3, brick: 2, wood: 1 } as const;
 export function wallOnSpan(rule: SpanRule, v: Viaduct, x: number, y: number, wall: WallRule, thick: number): string | null {
   if (!isMiddle(rule, v, x, y)) return 'Hradba vede prostředkem mostu.';
   if (towerAt(v, x, y)) return 'Tady stojí mostní věž.';
+  if (rule.roof) return 'Krytý most má střechu, hradba se do něj nevejde.';
   if (sliceOf(v, x, y) === v.draw) return 'Na padacím dílu mostu hradba stát nemůže.';
   if (RANK[wall.style] > RANK[rule.material]) return 'Tenhle most hradbu z takového materiálu neunese.';
   if (thick > Math.min(rule.maxWall, tierHalf(rule, v, 0) < 0.3 ? 1 : 2)) return 'Na tak úzkou cestu se hradba pro povoz nevejde.';

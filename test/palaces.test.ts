@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { poolsOf } from '../src/render/clutterView';
-import { housePlan } from '../src/render/housePlan';
+import { housePlan } from '../src/sim/housePlan';
 import { structuresGeometry } from '../src/render/structureModels';
 import { CENTER } from '../src/sim/clutter';
 import { clock, skyAt } from '../src/sim/day';

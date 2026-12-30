@@ -2,5 +2,6 @@
   "house": { "name": "Dům", "ruinHeight": 0.18, "floodDepth": 0.12, "floodSeconds": 1.5 },
   "tower": { "name": "Věž", "ruinHeight": 0.6, "floodDepth": 1.2, "floodSeconds": 4 },
   "bridge": { "name": "Padací most", "cost": { "wood": 10 } },
+  "gallery": { "name": "Dřevěný ochoz na tenké hradbě", "cost": { "wood": 1 } },
   "walkway": { "name": "Lávka na vodních vratech", "cost": { "wood": 3 } }
 }

@@ -17,6 +17,8 @@ import type { World } from '../sim/world';
 /** Tenčí vrstva se nekreslí (jen mokrá zem). */
 export const VISIBLE = 0.004;
 /** O kolik stěna hradby přesahuje řadu svých buněk; vodopád přes hradbu musí téct před ní. */
+/** Jak hluboko pod zeď sahá hladina; polovina nejtenčí zdi i na šikmo ji zakryje. */
+const UNDER = 0.06;
 const FACE = 0.1;
 /** Hrana bloku v buňkách. */
 const B = 10;
@@ -67,7 +69,11 @@ export class WaterSurface {
   /** Výška nábřeží, na kterém buňka leží; mimo nábřeží −∞. */
   private readonly deck: Float64Array;
 
-  constructor(private readonly world: World) {
+  /**
+   * zem = jen to ze světa, co hladina potřebuje, takže ji umí nakreslit i křivá síť.
+   * Ta mřížku posune a zdi pozná po buňkách, protože v nich leží šikmo; hladina pod ně pak musí zajet hlouběji.
+   */
+  constructor(private readonly world: World, private readonly sit?: { x0: number; z0: number; pod: number; jeZed: (i: number) => boolean }) {
     this.nx = world.water.nx;
     this.ny = world.water.ny;
     const n = world.water.n;
@@ -204,6 +210,7 @@ export class WaterSurface {
       this.each(block, (i, x, y) => {
         if (kind[i] === 1) this.cell(x, y, NaN);
         else if (kind[i] === 3) this.overflow(x, y, i);
+        else if (kind[i] === 2) this.underWall(x, y);
         else if (kind[i] === 0) {
           const level = this.neighbourLevel(x, y);
           if (level > -1e8) this.cell(x, y, level);
@@ -332,6 +339,26 @@ export class WaterSurface {
     }
   }
 
+  /** Tenká zeď je užší než buňka, proto se hladina protáhne kousek pod ni z každé strany, kde stojí voda. */
+  private underWall(x: number, y: number): void {
+    if (this.sit ? !this.sit.jeZed(y * this.nx + x) : this.world.structureAt(Math.floor(x * DX + 1e-6), Math.floor(y * DX + 1e-6))?.type !== 'wall') return;
+    const under = this.sit?.pod ?? UNDER;
+    for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
+      if (!this.wetAt(x + dx, y + dy) || this.at >= this.limit) continue;
+      const q = this.at++;
+      for (let k = 0; k < 4; k++) {
+        const [cx, cy] = [k === 1 || k === 2 ? 1 : 0, k > 1 ? 1 : 0];
+        // Roh hrany, od které se hladina protahuje; druhé dva jsou posunuté pod zeď ve stejné výšce.
+        const [ex, ey] = [dx === 0 ? cx : dx > 0 ? 1 : 0, dy === 0 ? cy : dy > 0 ? 1 : 0];
+        const h = this.cornerHeight(x + dx, y + dy, x + ex, y + ey);
+        // Pruhy ze dvou sousedních stran se v rohu nesmějí překrýt, průhledná voda by tam byla dvojitá.
+        const px = dx === 0 ? (x + cx) * DX + (cx === 1 ? (this.wetAt(x + 1, y) ? -under : 0) : this.wetAt(x - 1, y) ? under : 0) : (x + ex) * DX - (cx === ex ? 0 : dx * under);
+        const py = dy === 0 ? (y + cy) * DX : (y + ey) * DX - (cy === ey ? 0 : dy * under);
+        this.vertex(q * 4 + k, px, h, py, this.cDepth, this.cU, this.cV);
+      }
+    }
+  }
+
   /** Voda přetékající přes vršek hradby a vodopád po její stěně. */
   private overflow(x: number, y: number, i: number): void {
     const { bed, depth } = this.world.water;
@@ -373,9 +400,9 @@ export class WaterSurface {
   }
 
   private vertex(k: number, x: number, h: number, z: number, depth: number, u: number, v: number): void {
-    this.pos[k * 3] = x;
+    this.pos[k * 3] = this.sit ? x + this.sit.x0 : x;
     this.pos[k * 3 + 1] = h;
-    this.pos[k * 3 + 2] = z;
+    this.pos[k * 3 + 2] = this.sit ? z + this.sit.z0 : z;
     this.data[k * 4] = depth;
     this.data[k * 4 + 1] = Math.sqrt(u * u + v * v);
     this.data[k * 4 + 2] = u;

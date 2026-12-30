@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { structuresGeometry } from '../src/render/structureModels';
 import { LOOPS, type LoopKind, windowKind, WINDOWS, type WindowKind } from '../src/render/houseParts';
-import { roofShape } from '../src/render/housePlan';
+import { roofShape } from '../src/sim/housePlan';
 import { type HouseTile, isMasonry, unitBase, unitTiles } from '../src/sim/houses';
 import { ROOF_SHAPES, type RoofShape, validateRules } from '../src/sim/rules';
 import { type MapFile, World } from '../src/sim/world';

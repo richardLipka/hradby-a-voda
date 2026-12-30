@@ -1,10 +1,14 @@
 import { expect, it } from 'vitest';
 import { iconSvg } from '../src/ui/icons';
-import { TOOL_GROUPS, TOOLS } from '../src/ui/tools';
+import { TOOL_GROUPS, TOOLS, toolsFor } from '../src/ui/tools';
 
 it('každý nástroj je v panelu právě jednou a má vlastní klávesu', () => {
   expect(TOOL_GROUPS.flatMap((g) => g.tools).sort()).toEqual(TOOLS.map((t) => t.id).sort());
-  expect(new Set(TOOLS.map((t) => t.key)).size).toBe(TOOLS.length);
+  const keys = TOOLS.filter((t) => !t.net).map((t) => t.key);
+  expect(new Set(keys).size).toBe(keys.length);
+  // Nástroje křivé sítě se v klasické hře neukážou, naopak na síti je vidět všechno.
+  expect(TOOL_GROUPS.flatMap((g) => toolsFor(g.tools, false)).some((id) => ['smooth', 'lake', 'drain'].includes(id))).toBe(false);
+  expect(TOOL_GROUPS.flatMap((g) => toolsFor(g.tools, true)).length).toBe(TOOLS.length);
 });
 
 it('každý nástroj má vlastní obrázek', () => {

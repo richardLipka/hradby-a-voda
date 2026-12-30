@@ -8,14 +8,14 @@ import type { World } from './world';
 
 /**
  * Cesty vedou středem čtverce a navazují na sousedy jako hradby, dlažba náměstí vyplní celý čtverec.
- * Dlažba zůstává uložená i pod stavbou; vidět a započítaná je jen tam, kde nad ní nic nestojí nebo jde projít branou.
+ * Dlažba zůstává uložená i pod stavbou; vidět a započítaná je jen tam, kde nad ní nic nestojí, kde jde projít branou a pod padacím mostem.
  */
 export function roadAt(w: World, x: number, y: number): RoadRule | null {
   const k = w.isLand(x, y) ? w.roads[w.tile(x, y)]! : 0;
   if (k === 0) return null;
   // Stavba na mostě cestu pod ním nezakryje.
   const s = w.viaductAt(x, y) ? null : w.structureAt(x, y);
-  return s && !isPassage(s) ? null : w.rules.roads[w.roadIds[k - 1]!]!;
+  return s && s.type !== 'bridge' && !isPassage(s) ? null : w.rules.roads[w.roadIds[k - 1]!]!;
 }
 
 /** Cesta nebo podlaha z prken. */
@@ -29,7 +29,7 @@ export function roadJoins(w: World, x: number, y: number): boolean[] {
   return DIRS.map(([dx, dy]) => {
     const o = roadAt(w, x + dx, y + dy);
     if (!o) return false;
-    return dx === 0 || dy === 0 || (o.half !== null && !roadAt(w, x + dx, y) && !roadAt(w, x, y + dy));
+    return dx === 0 || dy === 0 || (o.half !== null && !w.net?.seams.has((y + (dy > 0 ? 1 : 0)) * (w.w + 1) + x + (dx > 0 ? 1 : 0)) && !roadAt(w, x + dx, y) && !roadAt(w, x, y + dy));
   });
 }
 
@@ -57,6 +57,8 @@ export function roadAims(w: World, x: number, y: number): boolean {
 
 export interface Frontage { /** Vchody domů a věží: čtverec stavby × 4 + strana v SIDES. */ doors: Set<number>; /** Řadové domy do ulice: čtverec domu × 4 + strana, kam cesta dojde po celé délce zdi. */ rows: Set<number> }
 const fronts = new WeakMap<World, { key: string; map: Frontage }>();
+/** Vchody a průčelí rozvinutého kusu sítě; o dveřích se rozhoduje u každého domu zvlášť. */
+export function setFrontage(w: World, map: Frontage): void { fronts.set(w, { key: `${w.rev.structures},${w.rev.terrain},${w.rev.roads}`, map }); }
 /** Kde se cesty dotahují ke stavbám: k samostatnému domu a k věži jen ke dveřím, k řadovému domu ve městě po celém průčelí, ve dvoře jen ke dvířkům. */
 export function frontage(w: World): Frontage {
   const key = `${w.rev.structures},${w.rev.terrain},${w.rev.roads}`;
@@ -136,6 +138,8 @@ export const SQUARE = 2;
 export const SQUARE_MIN = 3;
 
 const known = new WeakMap<World, { roads: number; structures: number; map: Uint8Array }>();
+/** Ulice a náměstí rozvinutého kusu sítě. */
+export function setGround(w: World, map: Uint8Array): void { known.set(w, { roads: w.rev.roads, structures: w.rev.structures, map }); }
 /** Pro každý čtverec: nic, ulice, nebo náměstí. */
 export function townGround(w: World): Uint8Array {
   const old = known.get(w);
@@ -146,7 +150,7 @@ export function townGround(w: World): Uint8Array {
   for (let y = 1; y < w.h - SQUARE_MIN; y++) {
     for (let x = 1; x < w.w - SQUARE_MIN; x++) {
       const block = Array.from({ length: SQUARE_MIN * SQUARE_MIN }, (_, i) => w.tile(x + (i % SQUARE_MIN), y + Math.floor(i / SQUARE_MIN)));
-      if (block.every((t) => map[t] !== NOTHING && !w.structures[t])) wide.push(...block);
+      if (block.every((t) => map[t] !== NOTHING && (!w.structures[t] || w.structures[t]!.type === 'bridge'))) wide.push(...block);
     }
   }
   for (const t of wide) map[t] = SQUARE;

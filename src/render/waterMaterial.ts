@@ -11,9 +11,15 @@ export function waterMaterial(sun: THREE.Vector3): THREE.ShaderMaterial {
       attribute vec4 data;
       varying vec4 vData;
       varying vec3 vPos;
+      #include <logdepthbuf_pars_vertex>
       void main() {
         vData = data;
         vPos = position;
+        #ifdef KRIVKA
+          if (krivPlati()) { mat2 J; vec2 q = krivBod(position.xz, J); vPos.xz = q; vData.zw = J * data.zw; }
+          gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
+          return;
+        #endif
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: /* glsl */ `

@@ -1,13 +1,15 @@
 import * as THREE from 'three';
+import { roofedTower } from '../sim/housePlan';
 import { dome } from './houseRoof';
+import { hatch } from './battlement';
 import { GOLD } from './church';
 import { DARK, STONE, TIMBER, tint } from './houseParts';
-import type { HousePlan, Part } from './housePlan';
-import { hash, type MeshBuilder } from './meshBuilder';
+import type { HousePlan, Part } from '../sim/housePlan';
+import { hash, type MeshBuilder, wood } from './meshBuilder';
 
 /** Věže domů: malá věžička na vesnickém statku a čtvercová věž města, v Evropě ve slohu renesanční Itálie, v poušti islámská. */
 
-const BOARDS = new THREE.Color('#8f6c46');
+const BOARDS = wood('#8f6c46');
 const BELL = new THREE.Color('#a8843c');
 const FOUR = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
 const HALF = Math.SQRT2;
@@ -81,8 +83,6 @@ export function turret(m: MeshBuilder, x: number, z: number, ridge: number, y0: 
 /** Římsa kolem celé věže. */
 const course = (m: MeshBuilder, x: number, z: number, half: number, y0: number, y1: number, out: number, c: THREE.Color): void => m.box(x, z, (half + out) * 2, (half + out) * 2, y0, y1, c);
 
-/** Má věž střechu? Bez ní je nahoře plošina. */
-export const roofedTower = (plan: HousePlan): boolean => plan.roofed ?? hash(plan.unit, 134) < 0.65;
 
 /** Pás obrázků po obvodu: count kousků na každou stranu ve vzdálenosti e od osy. */
 function around(count: number, span: number, put: (u: number, side: number, axis: 0 | 1) => void): void {
@@ -139,7 +139,7 @@ function arabCrown(m: MeshBuilder, x: number, z: number, half: number, y0: numbe
     around(8, e * 2 - 0.16, (u, side, axis) => onSide(m, x, z, u, e - 0.02, side, axis, 0.026, 0.026, floor + 0.03, floor + 0.12, wall));
     for (const [i, j] of FOUR) { m.box(x + i * (e - 0.03), z + j * (e - 0.03), 0.075, 0.075, floor, floor + 0.2, wall); m.blob(x + i * (e - 0.03), floor + 0.225, z + j * (e - 0.03), 0.035, 0.035, 0.035, 0, 1, pale, 0); }
   };
-  if (!roofed) { if (kind === 0) merlons(); else balustrade(); return; }
+  if (!roofed) { if (kind === 0) merlons(); else balustrade(); hatch(m, x - half * 0.36, z - half * 0.36, floor, 0.2); return; }
   if (kind === 0) {
     // Otevřený kiosk s podkovovitými oblouky a kupolí uprostřed ochozu.
     balustrade();
@@ -165,6 +165,7 @@ function italianCrown(m: MeshBuilder, x: number, z: number, half: number, y0: nu
   const kind = roofed ? Math.floor(hash(unit, 133) * 3) : hash(unit, 135) < 0.6 ? 1 : 3;
   if (kind === 3) {
     // Terasa s kuželkovou balustrádou a vázami na nárožích.
+    hatch(m, x - half * 0.36, z - half * 0.36, y0 + 0.025, 0.2);
     course(m, x, z, half, y0 - 0.06, y0 - 0.02, 0.035, pale);
     course(m, x, z, half, y0 - 0.02, y0 + 0.025, 0.07, pale);
     const e = half + 0.02;
@@ -222,7 +223,7 @@ function italianCrown(m: MeshBuilder, x: number, z: number, half: number, y0: nu
     if (!roofed) {
       // Vlaštovčí ocasy: zuby se nahoře rozeklávají. Uprostřed plošiny je jen poklop.
       around(5, e * 2 - 0.03, (u, side, axis) => { for (const v of [-0.03, 0.03]) onSide(m, x, z, u + v, e, side, axis, 0.025, 0.06, y0 + 0.235, y0 + 0.275, wall); });
-      m.box(x + half * 0.3, z, 0.2, 0.24, y0 + 0.02, y0 + 0.05, TIMBER);
+      hatch(m, x - half * 0.36, z - half * 0.36, y0 + 0.02, 0.2);
       return;
     }
     const r = half * 0.52;

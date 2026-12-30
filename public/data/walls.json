@@ -1,14 +1,18 @@
 {
   "drevo": {
     "name": "Dřevo", "style": "wood", "color": "#83613f", "accent": "#6d4a30", "strength": 40, "cost": { "wood": 2 }, "culvertFlow": 1, "gateLeak": 0.15,
-    "widths": [0.24, 0.36, 0.64], "heights": [1, 2], "towers": [3.2, 4.6, 6.4], "parapet": "rail", "top": "roof"
+    "widths": [0.24, 0.36, 0.64], "heights": [1, 2, 3], "towers": [3.2, 4.6, 6.4], "parapet": "rail", "top": "roof"
   },
   "kamen": {
     "name": "Kámen", "style": "stone", "color": "#a39c90", "accent": "#8b4a35", "strength": 100, "cost": { "stone": 2 }, "culvertFlow": 1, "gateLeak": 0.15,
-    "widths": [0.24, 0.36, 0.64], "heights": [1, 2], "towers": [3.4, 5, 7], "parapet": "merlons", "top": "merlons"
+    "widths": [0.16, 0.36, 0.64], "heights": [1, 2, 3], "towers": [3.4, 5, 7], "parapet": "merlons", "top": "merlons"
   },
   "cihla": {
     "name": "Cihla", "style": "brick", "color": "#ad5c45", "accent": "#55606c", "strength": 80, "cost": { "stone": 1, "wood": 1 }, "culvertFlow": 1, "gateLeak": 0.15,
-    "widths": [0.24, 0.36, 0.64], "heights": [1, 2], "towers": [3.4, 5, 7], "parapet": "merlons", "top": "roof"
+    "widths": [0.16, 0.36, 0.64], "heights": [1, 2, 3], "towers": [3.4, 5, 7], "parapet": "merlons", "top": "roof"
+  },
+  "piskovec": {
+    "name": "Pouštní pískovec", "style": "stone", "color": "#d9b277", "accent": "#3f8f8c", "strength": 90, "cost": { "stone": 2 }, "culvertFlow": 1, "gateLeak": 0.15,
+    "widths": [0.16, 0.36, 0.64], "heights": [1, 2, 3], "towers": [3.4, 5, 7], "parapet": "merlons", "merlon": "islamske", "top": "merlons"
   }
 }

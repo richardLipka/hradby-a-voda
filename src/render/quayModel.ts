@@ -74,10 +74,12 @@ function beam(m: MeshBuilder, at: (u: number, off: number, y: number) => V3, h: 
   }
 }
 
-export function quayModel(w: World): MeshBuilder {
+/** own = jen některé čtverce. */
+export function quayModel(w: World, own?: ReadonlySet<number>): MeshBuilder {
   const m = new MeshBuilder();
   const colorAt = (x: number, y: number): THREE.Color => (landAt(w, x, y) === 'poust' ? SAND : STONE);
   w.quays.forEach((_, t) => {
+    if (own && !own.has(t)) return;
     const [x, y] = [t % w.w, Math.floor(t / w.w)];
     const bevel = w.bevels[t]!;
     if (bevel) {

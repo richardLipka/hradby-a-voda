@@ -1,13 +1,18 @@
-import { roofedTower } from './towers';
+import { climbKind } from '../sim/climbs';
+import { roofedTower } from '../sim/housePlan';
 import { hasClutter, slotKey } from '../sim/clutter';
 import { waterStyle } from '../sim/crafts';
 import { type CutExtra, CUT_EXTRAS, CUT_LOOKS, cutAt, houseCovers, inBody, leanOf, NO_PLASTER, unitTiles } from '../sim/houses';
 import type { RoofShape } from '../sim/rules';
 import { spanHeight, spanTiles, tierHalf, TOWER_HEIGHTS, towerSizeOf } from '../sim/viaducts';
-import { BIG_R, footprint, GATES, gateSize, hasRoof, HEIGHTS, isPassage, isRound, isWaterGate, links, riseOf, strengthOf, THICKNESS, TOWER_R, towerHeight, TOWERS } from '../sim/walls';
+import { noDoor } from '../sim/houses';
+import { postsAt } from '../sim/posts';
+import { hasMerlons, MERLONS, merlonOf, BIG_R, footprint, GATES, gateSize, hasRoof, HEIGHTS, isPassage, isRound, isWaterGate, links, riseOf, strengthOf, THICKNESS, TOWER_R, towerHeight, towerTop, groupBase, TALL, TOWERS } from '../sim/walls';
 import type { World } from '../sim/world';
 import { houseModel, insetsOf } from './houseModel';
-import { housePlan, materialAt } from './housePlan';
+import { housePlan, materialAt } from '../sim/housePlan';
+import { CHAPELS, chapelKind } from './chapel';
+import { SAHEL, sahelKind } from './sahel';
 import { extrasOf, lookOf } from './loggia';
 import { MeshBuilder } from './meshBuilder';
 import { PORCH_DEEP } from './porch';
@@ -30,13 +35,17 @@ export interface Survey {
 
 const ROOFS: Record<RoofShape, string> = { gable: 'sedlová', halfhip: 'polovalbová', hip: 'valbová', stepped: 'sedlová se stupňovitým štítem', parapet: 'za atikou', battlement: 'plochá s cimbuřím', terrace: 'plochá terasa', dome: 'kupole', cupolas: 'malé kupole' };
 const WINDOWS: Record<string, string> = {
+  kaple: 'malá kapličková', sahel: 'malá v hliněné zdi',
+  mriz: 'velká s kovanou mříží', hruba: 's hrubou vnější mříží', dvojice: 'zamřížovaná po dvou', oblouk: 'velká obloukovitá s mříží', late: 'široká s laťovou mříží', okenice: 'široká s prkennými okenicemi', masrabija: 's vysazenou mašrabíjí', podkova: 'velká podkovovitá s mříží',
   shutters: 's okenicemi', double: 'dvojitá', arch: 'obloukovitá', cross: 's kamenným křížem', paired: 'sdružená', gothic: 'gotická', small: 'malá', horseshoe: 'podkovovitá', lattice: 's mříží', vent: 'větrací otvory', ajimez: 'sdružená s podkovovitými oblouky', bifora: 'sdružená s půlkruhovými oblouky', sash: 'vysoká bílá',
   slit: 'štěrbinové střílny', crosslet: 'křížové střílny', keyhole: 'klíčové střílny', level: 'vodorovné střílny',
 };
 /** Co se pozná až při kreslení. U věcí s true má smysl i počet. */
 const DRAWN: [string, string, boolean][] = [
+  ['zvon', 'Zvon', true], ['svetec', 'Socha světce', true], ['krucifix', 'Krucifix', true], ['stupne_strech', 'Stupňovité střechy s dračími hlavami', false], ['zvonovy_stit', 'Zvonový štít', false], ['toron', 'Trámy v omítce (toron)', false], ['kuzel', 'Hliněné kužely', false], ['relief', 'Hliněné reliéfy', false],
+  ['prizemi:nika', 'Slepý oblouk v přízemí', true], ['prizemi:pult', 'Kupecké okno s pultem', true], ['prizemi:sklep', 'Sklepní okénko', true], ['prizemi:operak', 'Opěrák v přízemí', true], ['prizemi:lavice', 'Lavice u zdi', true], ['prizemi:polena', 'Narovnané dříví', true],
   ['arkyr', 'Arkýř', true], ['arkyr_vez', 'Nárožní věžička', true], ['balkon', 'Balkon', true], ['rizalit', 'Rizalit v průčelí', false], ['arkada', 'Arkády', false], ['arkada_voda', 'Arkáda nad vodou', false],
-  ['sal', 'Benátský sál nad vodou', false], ['vodni_vchod', 'Vchod z vody', true], ['jerab', 'Nákladní jeřáb', true], ['kram', 'Krámek', true], ['vysoka', 'Vysoká okna přes dvě patra', false], ['narozi', 'Nárožní kameny', false],
+  ['sal', 'Benátský sál nad vodou', false], ['vodni_vchod', 'Vchod z vody', true], ['jerab', 'Nákladní jeřáb', true], ['kram', 'Krámek', true], ['dilna_lodzie', 'Dílna v lodžii', false], ['dilna_podloubi', 'Dílna v podloubí', false], ['vysoka', 'Vysoká okna přes dvě patra', false], ['narozi', 'Nárožní kameny', false],
   ['presah', 'Patro přečnívá přes přízemí', false], ['operak', 'Opěráky', false], ['pas', 'Zdobený pás pod cimbuřím', false], ['mozaika', 'Mozaiky na stěnách', false], ['previs', 'Převislá střecha na krakorcích nebo trámech', false], ['vezicka', 'Věžička na střeše', false], ['renesance', 'Věž v renesančním slohu', false], ['arabska_vez', 'Věž v islámském slohu', false], ['plosina', 'Věž nahoře s plošinou', false], ['badgir', 'Větrná věž', true], ['kupole', 'Kupole', true], ['jehlan', 'Zvonice nebo minaret', true], ['vikyr', 'Vikýř', true], ['komin', 'Komín', true],
 ];
 const WATER = { benatky: 'benátský', sever: 'severský', arab: 'arabský', prosty: 'prostý' } as const;
@@ -46,6 +55,7 @@ const meters = (v: number): string => `${number(v * METERS, 1)} m`;
 const area = (v: number): string => `${number(v * METERS ** 2)} m²`;
 const tilesText = (n: number): string => `${n} ${n === 1 ? 'čtverec' : n < 5 ? 'čtverce' : 'čtverců'}`;
 const list = (words: Iterable<string>): string => [...new Set(words)].join(', ');
+const capital = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 const lower = (s: string): string => s[0]!.toLowerCase() + s.slice(1);
 /** Orientační objem: tři platné číslice stačí, model je zjednodušený. */
 export const cubic = (v: number): string => { const k = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, v))) - 2); return `${number(Math.round(v / k) * k)} m³`; };
@@ -150,7 +160,7 @@ function surveyHouse(w: World, x0: number, y0: number): Survey {
 
   const { features } = base0;
   const craft = plan.craft ? crafts[plan.craft] : undefined;
-  if (body) base0.title = rule.look === 'desert' ? 'Mešita' : 'Kostel';
+  if (body) base0.title = rule.look === 'desert' ? (body.stuff === 'mud' ? 'Hliněná mešita' : 'Mešita') : body.stuff === 'stone' ? 'Kostel' : 'Kaple';
   else if (plan.shed) base0.title = 'Kůlna';
   else if (plan.palazzo) base0.title = `${rule.look === 'desert' ? 'Islámská' : 'Renesanční'} věž${craft ? `, ${lower(craft.name)}` : ''}`;
   else if (craft) base0.title = craft.name;
@@ -171,7 +181,9 @@ function surveyHouse(w: World, x0: number, y0: number): Survey {
 
   // Zvláštnosti, od těch, které dům určují.
   if (craft) features.push(`Řemeslo: ${lower(craft.name)} (${craft.look})`);
-  if (body) features.push(['Jednolodní', 'Trojlodní', 'Pětilodní'][body.aisles]!);
+  if (body?.stuff === 'mud' && rule.look === 'desert') features.push(`Sahelský sloh: ${SAHEL[sahelKind(plan.unit)]}`);
+  else if (body && body.stuff !== 'stone') features.push(capital(CHAPELS[body.stuff][chapelKind(plan.unit)]), ...(body.aisles > 0 ? [['', 'Trojlodní', 'Pětilodní'][body.aisles]!] : []));
+  else if (body) features.push(['Jednolodní', 'Trojlodní', 'Pětilodní'][body.aisles]!);
   if (plan.shed) features.push('Prkenné stěny, vrata a žádná okna');
   if (lean) features.push('Opírá se o hradbu nebo vyšší dům');
   if (w.viaductAt(x0, y0)) features.push('Stojí na mostě');
@@ -191,15 +203,16 @@ function surveyHouse(w: World, x0: number, y0: number): Survey {
     features.push(`Lodžie, bloků ${cuts.length}: ${list(cuts.map(({ look }) => lower(CUT_LOOKS[look])))}${extras.size > 0 ? `; ${list([...extras].map((e) => (e === 'balkon' ? 'balkon' : lower(CUT_EXTRAS[e]))))}` : ''}`);
   }
   for (const [id, name, counted] of DRAWN) { const n = m.marks.get(id) ?? 0; if (n > 0) features.push(counted && n > 1 ? `${name}: ${n}` : name); }
-  const made = tiles.reduce((n, [x, y]) => n + (w.structureAt(x, y)!.house!.doors?.filter((d) => d.kind !== 'zadne').length ?? 0), 0);
+  const made = tiles.reduce((n, [x, y]) => n + (w.structureAt(x, y)!.house!.doors?.filter((d) => !noDoor(d.kind)).length ?? 0), 0);
   if (made > 0) features.push(`Ručně umístěné dveře: ${made}`);
   return base0;
 }
 
 /** Ohně na ochozech čtverců. */
 function fires(w: World, tiles: [number, number][]): string[] {
-  const n = tiles.filter(([x, y]) => hasClutter(w, w.tile(x, y))).reduce((k, [x, y]) => k + [0, 1, 2, 3].filter((d) => { const kind = w.clutter.get(slotKey(w, x, y, d)); return kind !== undefined && w.rules.clutter.items[kind]?.rampart; }).length, 0);
-  return n > 0 ? [`Ohně na ochozu: ${n}`] : [];
+  const n = tiles.filter(([x, y]) => hasClutter(w, w.tile(x, y))).reduce((k, [x, y]) => k + [0, 1, 2, 3].filter((d) => { const kind = w.clutter.get(slotKey(w, x, y, d)); const r = kind === undefined ? undefined : w.rules.clutter.items[kind]; return r?.rampart && !r.climb; }).length, 0);
+  const stairs = tiles.reduce((k, [x, y]) => k + [0, 1, 2, 3].filter((d) => climbKind(w, x, y, d)).length, 0);
+  return [...(stairs > 0 ? [`Schodiště na ochoz: ${stairs}`] : []), ...(n > 0 ? [`Ohně na ochozu: ${n}`] : [])];
 }
 
 function surveyFort(w: World, x0: number, y0: number): Survey {
@@ -220,7 +233,7 @@ function surveyFort(w: World, x0: number, y0: number): Survey {
       on.forEach((l, d) => {
         const [i, j] = [x + [1, 1, 0, -1, -1, -1, 0, 1][d]!, y + [0, 1, 1, 1, 0, -1, -1, -1][d]!];
         const o = l ? w.structureAt(i, j) : null;
-        if (o?.type !== 'wall' || o.kind !== s.kind || o.thick !== s.thick || o.high !== s.high || o.ruined !== s.ruined || seen.has(w.tile(i, j))) return;
+        if (o?.type !== 'wall' || o.kind !== s.kind || o.thick !== s.thick || o.high !== s.high || !o.gallery !== !s.gallery || (o.inner === undefined) !== (s.inner === undefined) || !o.crenel !== !s.crenel || !o.loops !== !s.loops || o.merlon !== s.merlon || o.ruined !== s.ruined || seen.has(w.tile(i, j))) return;
         seen.add(w.tile(i, j));
         tiles.push([i, j]);
       });
@@ -231,7 +244,7 @@ function surveyFort(w: World, x0: number, y0: number): Survey {
       title: s.ruined ? 'Trosky hradby' : 'Úsek hradby', tiles: [...seen],
       size: [['Délka', meters(length)], ['Výška', meters(high)], ['Tloušťka', meters(rule.widths[s.thick]!)], strength],
       style: [...style, ['Provedení', `${HEIGHTS[s.high]}, ${THICKNESS[s.thick]}`]],
-      features: [...(s.thick > 0 && !s.ruined ? ['Ochoz'] : []), ...(culverts > 0 ? [`Propustky: ${culverts}`] : []), ...fires(w, tiles)],
+      features: [...(s.ruined ? [] : [...(s.inner !== undefined ? ['Dřevěný ochoz za zdí'] : s.gallery ? ['Dřevěný ochoz na konzolách'] : s.thick > 0 ? ['Ochoz'] : []), ...(postsAt(w, ...tiles[0]!) ? [`Na čtverci ochozu místo pro ${postsAt(w, ...tiles[0]!)!.length}`] : []), ...(hasMerlons(rule, s) ? [`Cimbuří ${MERLONS[merlonOf(rule, s)]}`] : s.crenel ? ['Cimbuří'] : []), ...(s.loops ? ['Střílny'] : [])]), ...(culverts > 0 ? [`Propustky: ${culverts}`] : []), ...fires(w, tiles)],
       volume: s.ruined ? null : solid(length * high * rule.widths[s.thick]!),
     };
   }
@@ -241,12 +254,12 @@ function surveyFort(w: World, x0: number, y0: number): Survey {
   const disc = (r: number): number => (round ? Math.PI * r ** 2 : (2 * r) ** 2);
   const roofed = hasRoof(rule, s);
   if (s.type === 'tower') {
-    const high = towerHeight(rule, s.size);
+    const high = s.ruined ? towerHeight(rule, s.size) : towerTop(w, x0, y0) - groupBase(w, x0, y0);
     const r = s.size === 2 ? BIG_R : TOWER_R;
     return {
       title: s.ruined ? 'Trosky věže' : 'Věž', tiles: own, size: [['Půdorys', tilesText(own.length)], ['Výška', meters(high)], [round ? 'Průměr' : 'Šířka', meters(2 * r)], strength],
       style: [...style, ['Provedení', `${TOWERS[s.size]}, ${round ? 'kulatá' : 'hranatá'}`], ['Střecha', roofed ? 'má' : 'plošina bez střechy']],
-      features: s.ruined ? [] : fires(w, tiles), volume: s.ruined ? null : solid(disc(r) * high),
+      features: s.ruined ? [] : [...(hasMerlons(rule, s) ? [`Cimbuří ${MERLONS[merlonOf(rule, s)]}`] : []), ...(roofed ? [] : ['Dřevěný poklop na plošině']), ...fires(w, tiles)], volume: s.ruined ? null : solid(disc(r) * high),
     };
   }
   const g = gateSize(rule, s);
@@ -258,7 +271,7 @@ function surveyFort(w: World, x0: number, y0: number): Survey {
     title: 'Brána', tiles: own, size: [['Půdorys', tilesText(own.length)], ['Výška', meters(g.top)], ['Šířka průjezdu', meters(2 * g.opening)], ['Výška průjezdu', meters(g.clear)], strength],
     style: [...style, ['Provedení', GATES[s.size]!], ...(s.size === 1 || s.size === 2 ? [['Střecha', roofed ? 'má' : 'nemá'] as [string, string]] : [])],
     features: [lead?.open ? 'Otevřená' : 'Zavřená', ...(towers > 0 ? [`Věže po stranách: ${towers}`] : []), ...(water && s.walkway ? ['Lávka na vratech'] : []), ...fires(w, tiles)],
-    volume: solid(2 * g.depth * (bodyTiles * g.top - 2 * g.opening * g.clear) + towers * disc(TOWER_R) * towerHeight(rule, 0)),
+    volume: solid(2 * g.depth * (bodyTiles * g.top - 2 * g.opening * g.clear) + towers * disc(TOWER_R) * towerHeight(rule, 0, s.high === TALL)),
   };
 }
 
@@ -277,7 +290,7 @@ export function survey(w: World, x: number, y: number): Survey | null {
     title: v.end ? (v.end.look === 'molo' ? 'Molo' : 'Nedokončený most') : 'Most', tiles: spanTiles(rule, v).filter(([i, j]) => w.isLand(i, j)).map(([i, j]) => w.tile(i, j)),
     size: [['Délka', meters(v.len)], ['Šířka cesty', meters(2 * tierHalf(rule, v, 0))], ['Výška nad terénem', meters(spanHeight(w, rule, v))], ...(Math.abs(v.ha - v.hb) > 0.01 ? [['Stoupání', meters(Math.abs(v.ha - v.hb))] as [string, string]] : [])],
     style: [['Druh', rule.name], ...(rule.material === 'stone' ? [['Patra oblouků', `${v.tiers}`] as [string, string]] : [])],
-    features: [...(v.draw >= 0 ? [`Padací díl, ${v.open ? 'spuštěný' : 'zvednutý'}`] : []), ...v.towers.map((t) => `Mostní věž, ${TOWER_HEIGHTS[t.high]}, ${meters(towerSizeOf(rule, v, t.high).top)}`), ...(houses > 0 ? [`Domy na mostě: ${houses}`] : [])],
+    features: [...(rule.roof ? ['Krytý šindelovou střechou'] : []), ...(v.draw >= 0 ? [`Padací díl, ${v.open ? 'spuštěný' : 'zvednutý'}`] : []), ...v.towers.map((t) => `Mostní věž, ${TOWER_HEIGHTS[t.high]}, ${meters(towerSizeOf(rule, v, t.high).top)}`), ...(houses > 0 ? [`Domy na mostě: ${houses}`] : [])],
     volume: null,
   };
 }

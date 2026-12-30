@@ -1,16 +1,19 @@
 import type { Paint } from './mosaicAtlas';
 import type { ArcadeEnds } from './arcades';
 import * as THREE from 'three';
+import { ARCADE_DEPTH } from '../sim/housePlan';
 import { isMasonry, SIDES, stepOf } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import type { World } from '../sim/world';
-import { hash, type MeshBuilder, type V3 } from './meshBuilder';
+import { hash, type MeshBuilder, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
 import { PANES } from './snow';
 
 /** Katalog oken, střílen a dveří. Všechno jsou ploché dílky kousek před lícem zdi. */
 
 export const PLINTH = new THREE.Color('#857e74');
-export const TIMBER = new THREE.Color('#5a3f2b');
+/** Podezdívka domu; schody a nájezdy zůstávají z hladkého kamene (PLINTH). */
+export const FOUNDATION = paint(new THREE.Color('#857e74'), Surface.Cyclopean);
+export const TIMBER = wood('#5a3f2b');
 export const FRAME = new THREE.Color('#d8ccb0');
 export const STONE = new THREE.Color('#c2b9a8');
 /** Sklo právě kresleného okna; barva rozhoduje, jestli se za ním v noci svítí. */
@@ -20,10 +23,10 @@ export const DARK = new THREE.Color('#33291f');
 export const CLOTH = ['#a8433a', '#3f6b58', '#c08a3a', '#4a6488'].map((c) => new THREE.Color(c));
 
 export const TILE = new THREE.Color('#2f7f86');
-const PLANKS = new THREE.Color('#7a5230');
+const PLANKS = wood('#7a5230');
 const BLOOM = ['#c8463e', '#e0b03c', '#d77fa0'].map((c) => new THREE.Color(c));
 
-export const tint = (c: THREE.Color, k: number): THREE.Color => c.clone().multiplyScalar(k);
+export const tint = (c: THREE.Color, k: number): THREE.Color => paint(c.clone().multiplyScalar(k), surfaceOf(c));
 
 /** Rovný kus zdi v jednom čtverci. */
 export interface Seg {
@@ -40,6 +43,8 @@ export interface Seg {
   party: boolean;
   /** Zeď vlastního domu, za kterou je vyříznutá lodžie. */
   cut?: boolean;
+  /** Výška podlahy před zdí, když před ní není terén: dílna v lodžii a ve výklenku. */
+  floor?: number;
   /** Končí zeď vlevo a vpravo rohem, nebo pokračuje na dalším čtverci? */
   ends: [boolean, boolean];
 }
@@ -167,6 +172,7 @@ export const variantOf = (seed: number, k: number): number => Math.floor(hash(se
 export function windowKind(rule: HouseStyleRule, mat: HouseMaterialRule, k: number, n: number, seed: number): WindowKind | LoopKind {
   const masonry = isMasonry(mat);
   const r = hash(seed, 54);
+  if (rule.rank === 'church' && mat.style === 'mud') return rule.look === 'desert' ? 'vent' : 'small';
   if (rule.rank === 'church') return rule.look === 'desert' ? (masonry ? 'horseshoe' : 'lattice') : masonry ? (k === 0 && n > 1 ? 'arch' : r < 0.5 ? 'gothic' : 'paired') : 'double';
   if (rule.rank === 'castle' && k === 0) return masonry ? LOOPS[Math.floor(hash(seed, 51) * LOOPS.length)]! : 'level';
   if (rule.rank === 'village' && rule.look === 'desert') return k === 0 && n > 1 ? 'vent' : r < 0.7 ? 'lattice' : 'horseshoe';
@@ -201,6 +207,9 @@ export function windows(m: MeshBuilder, s: Seg, look: WindowStyle, y0: number, d
 
 /** Barva skla vysokého okna; v sále se svítí častěji než v obyčejném pokoji. */
 export const hallGlass = (s: Seg, y: number): THREE.Color => { lamp(s, y, true); return GLASS; };
+
+/** Sklo obyčejného pokoje. */
+export const roomGlass = (s: Seg, y: number): THREE.Color => { lamp(s, y); return GLASS; };
 
 /** Vysoké gotické (v poušti podkovové) okno; hi je vrchol oblouku. */
 export function tallWindow(m: MeshBuilder, s: Seg, u: number, w: number, lo: number, hi: number, variant: number, desert: boolean): void {
@@ -445,7 +454,7 @@ export function doorway(m: MeshBuilder, w: World, s: Seg, rule: HouseStyleRule, 
   if (rule.look === 'desert') {
     // Kachlové ostění a dveře pod podkovou.
     const spring = base + high - wide * 2.1;
-    panel(m, s, u - wide - 0.06, u + wide + 0.06, base, base + high + 0.03, 0.024, masonry && rule.rank !== 'village' ? TILE : PLANKS);
+    panel(m, s, u - wide - 0.06, u + wide + 0.06, base, base + high + 0.03, 0.024, masonry && rule.rank !== 'village' && !(rule.rank === 'church' && mat.style === 'mud') ? TILE : PLANKS);
     arched(m, s, u, wide * 2 + 0.035, base, spring, 0.028, FRAME, 'horseshoe');
     arched(m, s, u, wide * 2 - 0.02, base, spring, 0.032, PLANKS, 'horseshoe');
   } else if (masonry && rule.look !== 'village') {
@@ -535,7 +544,7 @@ export function bayAt(u0: number, u1: number, u: number): number {
 }
 
 /** Jak daleko před zeď arkáda sahá. */
-export const ARCADE_DEPTH = 0.21;
+export { ARCADE_DEPTH };
 /** Vodorovná nebo šikmá deska arkády, na rozích seříznutá po úhlopříčce; off = kam až sahá. */
 export function arcadePlate(m: MeshBuilder, s: Seg, e: ArcadeEnds, off: number, front: number, back: number, c: THREE.Color, up = true): void {
   const at = (i: 0 | 1, off: number): number => e.back[i] + ((e.edge[i] - e.back[i]) * off) / ARCADE_DEPTH;

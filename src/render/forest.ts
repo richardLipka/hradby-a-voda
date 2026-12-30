@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ven } from './krivka';
 import type { Season } from '../sim/rules';
 import type { TreeState, World } from '../sim/world';
 import { hash } from './meshBuilder';
@@ -51,7 +52,8 @@ export class Forest {
   private seenScale = 0;
   private seenAt = 0;
 
-  constructor(private readonly world: World, private readonly mat: THREE.Material) { this.group.add(this.near, this.shade); }
+  /** depth = rostliny už mají místo v obraze a ohyb se jich netýká; stín pak kreslí tenhle materiál. */
+  constructor(private readonly world: World, private readonly mat: THREE.Material, private readonly depth?: THREE.Material) { this.group.add(this.near, this.shade); }
 
   /** Znovu přečte rostliny ze světa. */
   rebuild(): void {
@@ -92,6 +94,8 @@ export class Forest {
           look: name(tree.seed % VARIANTS), far: name(0), matrix: new Float32Array(m.elements),
           tint: new THREE.Color(l * (0.95 + 0.12 * hash(tree.seed, 5)), l, l * 0.96), x, y: y + tall / 2, z, r: tall * 0.75 + 0.15, tall, lod: 0,
         };
+        // Viditelnost a podrobnost se posuzují podle místa v obraze.
+        if (!this.depth) [item.x, item.z] = ven(x, z);
         this.items.push(item);
         const g = shadows.get(item.look);
         if (g) g.push(item); else shadows.set(item.look, [item]);
@@ -165,6 +169,7 @@ export class Forest {
     mesh.frustumCulled = false;
     if (shadow) {
       mesh.castShadow = true;
+      if (this.depth) mesh.customDepthMaterial = this.depth;
       // V obraze není vidět, kreslí se jen do stínové mapy.
       mesh.onBeforeRender = () => { mesh.count = 0; };
       mesh.onBeforeShadow = () => { mesh.count = mesh.userData.total as number; };

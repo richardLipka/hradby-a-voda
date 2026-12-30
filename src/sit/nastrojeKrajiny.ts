@@ -1,0 +1,194 @@
+import { LEVEL_H, MAX_LEVEL, MIN_LEVEL } from '../sim/constants';
+import type { MoundForm } from '../sim/shaping';
+import type { Rules } from '../sim/rules';
+import type { Mrizka } from './generator';
+import { type Krajina, MEZE_PRAMENE, OKOLI, type Teren, uroven } from './krajina';
+import { cislo, el, napoveda, posuvnik, tlacitko, vyber, zaskrtni } from './prvky';
+import type { Scena } from './scena';
+import type { Bod } from './sit';
+import { cestaUzlu, koryto, pridejKopec, sousedniUzly, uzlyKolem, vyhlad } from './tvarovani';
+import type { VodaScena } from './vodaScena';
+
+/** Nástroje terénu a vody, společné editoru křivostí a stavění města. */
+export const NASTROJE_TERENU = { zvednout: 'Zvednout', snizit: 'Snížit', srovnat: 'Srovnat', vyhladit: 'Vyhladit', kopec: 'Kopec', koryto: 'Koryto', povrch: 'Povrch' } as const;
+export const NASTROJE_VODY = { jezero: 'Jezero', pramen: 'Pramen', vysusit: 'Vysušit' } as const;
+export type NastrojKrajiny = keyof typeof NASTROJE_TERENU | keyof typeof NASTROJE_VODY;
+export const jeKrajina = (n: string): n is NastrojKrajiny => n in NASTROJE_TERENU || n in NASTROJE_VODY;
+
+export interface Hostitel {
+  readonly S: Scena; readonly voda: VodaScena; readonly rules: Rules;
+  readonly g: Mrizka; readonly teren: Teren; readonly krajina: Krajina;
+  /** Těsně před změnou, kvůli kroku zpět. */ pred(): void;
+  /** Po změně; hotovo = false během tažení. */ po(co: 'zem' | 'voda', hotovo: boolean): void;
+  hlas(text: string): void; panel(): void;
+}
+const FORMY: [MoundForm, string][] = [['dome', 'oblý'], ['cone', 'rovné svahy'], ['peak', 'špičatý']];
+const RYCHLOSTI: [number, string][] = [[0, 'stojí'], [1, 'běžná'], [2, 'dvojnásobná'], [4, 'čtyřnásobná']];
+const TAZENI = 'Kamera se s tímhle nástrojem otáčí pravým tlačítkem.';
+const metry = (n: number): string => cislo(n * LEVEL_H, 1);
+
+export class NastrojeKrajiny {
+  // Nastavení; ve městě ho vyplňuje společné menu.
+  stetec = 1.2;
+  /** O kolik úrovní mění zem Zvednout a Snížit. */ krok = 1;
+  /** Cílová úroveň nástroje Srovnat; null = podle začátku tahu. */ cil: number | null = null;
+  kopec = { radius: 5, height: 4, flat: 0.2, form: 'dome' as MoundForm };
+  koryto = { hloubka: 2, siroke: false };
+  puda = '';
+  jezero = { zpusob: 'okraj' as 'okraj' | 'hladina' | 'vyhloubit', hladina: 1, polomer: 3, hloubka: 3 };
+  vydatnost = 0.6;
+  // Právě probíhající tah.
+  private tah: { zaklad: Int8Array; hotove: Set<number>; kopec: Map<number, number>; uroven: number; start: number; cesta: number[]; puda: Map<number, string> } | null = null;
+  private okoli: { g: Mrizka; l: number[][] } | null = null;
+  private pod = -2;
+
+  constructor(private readonly h: Hostitel) {}
+
+  /** Začne tah; false = myš na zem nemíří. */
+  dolu(n: NastrojKrajiny, e: PointerEvent): boolean {
+    const { h } = this;
+    const m = h.S.zem(e);
+    if (!m) return false;
+    if (n in NASTROJE_VODY) { if (m.bunka >= 0) this.klik(n as keyof typeof NASTROJE_VODY, m.bunka, e.altKey); return true; }
+    h.pred();
+    const u = uzlyKolem(h.g, m.bod, 0)[0]!;
+    this.tah = { zaklad: h.teren.urovne.slice(), hotove: new Set(), kopec: new Map(), uroven: h.teren.urovne[u]!, start: u, cesta: [u], puda: new Map(h.teren.pudy) };
+    this.tahni(n, m.bod, e.altKey);
+    return true;
+  }
+  posun(n: NastrojKrajiny, e: PointerEvent): void {
+    const m = this.h.S.zem(e);
+    if (this.tah) { if (m) this.tahni(n, m.bod, e.altKey); return; }
+    this.nahled(n, m);
+  }
+  nahoru(): void { if (!this.tah) return; this.tah = null; this.h.po('zem', true); }
+  get tahne(): boolean { return this.tah !== null; }
+
+  private nahled(n: NastrojKrajiny, m: { bunka: number; bod: Bod } | null): void {
+    const { S, g, krajina } = this.h;
+    if (!m) { this.pod = -2; S.ukaz(g, []); return; }
+    if (n === 'jezero' && this.jezero.zpusob !== 'vyhloubit') {
+      if (m.bunka === this.pod) return;
+      this.pod = m.bunka;
+      const r = m.bunka < 0 ? 'mimo' : krajina.zkusNapustit(m.bunka, this.jezero.zpusob === 'hladina' ? this.jezero.hladina : null);
+      if (typeof r === 'string') S.ukaz(g, m.bunka < 0 ? [] : [m.bunka], false); else S.ukaz(g, r.bunky, true, r.hladina);
+      return;
+    }
+    this.pod = -2;
+    if (n === 'pramen' || n === 'vysusit') { S.ukaz(g, m.bunka < 0 ? [] : [m.bunka]); return; }
+    const r = n === 'kopec' ? this.kopec.radius : n === 'jezero' ? this.jezero.polomer : n === 'koryto' ? 0.5 : Math.max(0.35, this.stetec);
+    S.ukazKruh(m.bod, r, (x, z) => krajina.vyskaMista(x, z));
+  }
+
+  private tahni(n: NastrojKrajiny, bod: Bod, alt: boolean): void {
+    const { h } = this;
+    const t = this.tah!;
+    const { urovne, pudy } = h.teren;
+    const kolem = (): number[] => uzlyKolem(h.g, bod, this.stetec).filter((i) => !t.hotove.has(i));
+    if (n === 'zvednout' || n === 'snizit') for (const i of kolem()) { t.hotove.add(i); urovne[i] = uroven(t.zaklad[i]! + ((n === 'zvednout') !== alt ? this.krok : -this.krok)); }
+    else if (n === 'srovnat') for (const i of kolem()) { t.hotove.add(i); urovne[i] = this.cil ?? t.uroven; }
+    else if (n === 'vyhladit') { const l = kolem(); for (const i of l) t.hotove.add(i); vyhlad(h.g, urovne, l); }
+    else if (n === 'kopec') { pridejKopec(h.g, t.kopec, { ...this.kopec, height: alt ? -this.kopec.height : this.kopec.height }, bod); for (const [i, l] of t.kopec) urovne[i] = uroven(t.zaklad[i]! + Math.round(l)); }
+    else if (n === 'koryto') {
+      const c = uzlyKolem(h.g, bod, 0)[0]!;
+      if (this.okoli?.g !== h.g) this.okoli = { g: h.g, l: sousedniUzly(h.g) };
+      const konec = t.cesta[t.cesta.length - 1]!;
+      if (c === konec && t.cesta.length > 1) return;
+      if (c !== konec) t.cesta.push(...cestaUzlu(h.g, this.okoli.l, konec, c).slice(1));
+      urovne.set(t.zaklad);
+      koryto(h.g, urovne, t.cesta, this.koryto.hloubka, this.koryto.siroke);
+    } else if (n === 'povrch') {
+      const prvni = Object.keys(h.rules.soils)[0]!;
+      const id = alt || this.puda === '' ? prvni : this.puda;
+      h.g.quads.forEach((q, b) => { const [x, z] = [0, 1].map((c) => q.reduce((s, p) => s + h.g.P[p]![c]!, 0) / 4) as Bod; if (Math.hypot(x - bod[0], z - bod[1]) <= Math.max(0.6, this.stetec)) { if (id === prvni) pudy.delete(b); else pudy.set(b, id); } });
+    }
+    h.po('zem', false);
+  }
+
+  private klik(n: keyof typeof NASTROJE_VODY, b: number, alt: boolean): void {
+    const { h } = this;
+    const { teren, krajina } = h;
+    this.pod = -2;
+    if (n === 'vysusit' || alt) {
+      h.pred();
+      if (teren.prameny.delete(b)) { h.po('voda', true); h.hlas('Pramen je pryč.'); return; }
+      const v = krajina.vysus(b);
+      h.po('voda', true);
+      h.hlas(v > 0.001 ? `Vypuštěno ${cislo(v, 1)} krychlí vody.` : 'Tady voda není.');
+      return;
+    }
+    if (n === 'pramen') {
+      h.pred();
+      if (teren.prameny.get(b) === this.vydatnost) teren.prameny.delete(b); else teren.prameny.set(b, this.vydatnost);
+      h.po('voda', true);
+      return;
+    }
+    h.pred();
+    const { zpusob, hladina, polomer, hloubka } = this.jezero;
+    if (zpusob === 'vyhloubit') {
+      const [x, z] = [0, 1].map((c) => h.g.quads[b]!.reduce((s, p) => s + h.g.P[p]![c]!, 0) / 4) as Bod;
+      const dul = new Map<number, number>();
+      pridejKopec(h.g, dul, { radius: polomer, height: -hloubka, flat: 0.45, form: 'dome' }, [x, z]);
+      // Na svahu se dno měří od nejnižšího břehu, jinak by voda vytekla dolů.
+      const breh = Math.min(...uzlyKolem(h.g, [x, z], polomer + 1.2).filter((i) => !dul.has(i)).map((i) => teren.urovne[i]!), teren.urovne[uzlyKolem(h.g, [x, z], 0)[0]!]!);
+      for (const [i, l] of dul) if (Math.round(l) < 0) teren.urovne[i] = uroven(Math.min(teren.urovne[i]!, breh + Math.round(l)));
+      h.po('zem', true);
+    }
+    const r = h.krajina.napust(b, zpusob === 'hladina' ? hladina : null);
+    h.po('voda', true);
+    h.hlas(typeof r === 'string' ? r : `Jezero má ${cislo(r.objem, 1)} krychlí vody a hladinu ve výšce ${cislo(r.hladina, 1)}.${r.snizeno ? ' Výš ji břeh neudrží.' : ''}`);
+  }
+
+  // ---------------------------------------------------------------- panel
+
+  volby(n: NastrojKrajiny): HTMLElement[] {
+    const { h, kopec, jezero } = this;
+    const stetec = posuvnik('Velikost štětce', [0, 6, 0.4], this.stetec, (x) => { this.stetec = x; }, (x) => (x < 0.3 ? 'bod' : cislo(x, 1)));
+    switch (n) {
+      case 'zvednout': return [stetec, napoveda(`Klik nebo tah zvedne zem o jednu úroveň, s klávesou Alt ji sníží. ${TAZENI}`)];
+      case 'snizit': return [stetec, napoveda(`Klik nebo tah sníží zem o jednu úroveň, s klávesou Alt ji zvedne. ${TAZENI}`)];
+      case 'srovnat': return [stetec, napoveda(`Zem dostane výšku místa, kde tah začal. ${TAZENI}`)];
+      case 'vyhladit': return [stetec, napoveda(`Uhladí schody a ostré hrany. ${TAZENI}`)];
+      case 'kopec': return [
+        vyber('Směr', [[1, 'kopec'], [-1, 'údolí']], kopec.height > 0 ? 1 : -1, (s) => { kopec.height = s * Math.abs(kopec.height); }), vyber('Tvar', FORMY, kopec.form, (f) => { kopec.form = f; }),
+        posuvnik('Poloměr', [2, 12, 0.5], kopec.radius, (x) => { kopec.radius = x; }), posuvnik('Výška', [1, 12, 1], Math.abs(kopec.height), (x) => { kopec.height = Math.sign(kopec.height) * x; }, metry), posuvnik('Rovný vršek', [0, 0.9, 0.1], kopec.flat, (x) => { kopec.flat = x; }, (x) => `${Math.round(x * 100)} %`),
+        napoveda(`Klik udělá kopec, tažením vznikne hřeben. Alt směr obrátí. ${TAZENI}`)];
+      case 'koryto': return [posuvnik('Hloubka', [1, 6, 1], this.koryto.hloubka, (x) => { this.koryto.hloubka = x; }, metry), zaskrtni('Široké', this.koryto.siroke, (on) => { this.koryto.siroke = on; }), napoveda(`Táhni krajinou. Dno klesá od vyššího konce k nižšímu, takže jím voda odteče. ${TAZENI}`)];
+      case 'povrch': { const l = Object.entries(h.rules.soils).map(([id, s]): [string, string] => [id, s.name]); return [vyber('Povrch', l, this.puda || l[0]![0], (id) => { this.puda = id; }), stetec, napoveda(`Písek vodu rychle vsákne, ubitý jíl a skála ji drží. Projeví se se zapnutým vsakováním. ${TAZENI}`)]; }
+      case 'jezero': return [
+        vyber('Jak', [['okraj', 'naplnit po okraj'], ['hladina', 'naplnit do výšky'], ['vyhloubit', 'vyhloubit a naplnit']], jezero.zpusob, (z) => { jezero.zpusob = z; h.panel(); }),
+        ...(jezero.zpusob === 'hladina' ? [posuvnik('Hladina', [MIN_LEVEL * LEVEL_H, MAX_LEVEL * LEVEL_H, 0.1], jezero.hladina, (x) => { jezero.hladina = x; this.pod = -2; })] : []),
+        ...(jezero.zpusob === 'vyhloubit' ? [posuvnik('Poloměr', [1.5, 8, 0.5], jezero.polomer, (x) => { jezero.polomer = x; }), posuvnik('Hloubka', [1, 8, 1], jezero.hloubka, (x) => { jezero.hloubka = x; }, metry)] : []),
+        napoveda(jezero.zpusob === 'vyhloubit' ? 'Klik vyhloubí jezero a hned ho napustí.' : 'Klikni do prohlubně. Bílý obrys ukazuje, kam voda sahá, červený, že tu stát nemůže. Alt + klik jezero vypustí.')];
+      case 'pramen': return [posuvnik('Vydatnost', MEZE_PRAMENE, this.vydatnost, (x) => { this.vydatnost = x; }), napoveda('Pramen přidává vodu pořád, i když hladina stoupá. Druhý klik se stejnou vydatností ho odstraní.')];
+      case 'vysusit': return [napoveda('Klik na vodu vypustí celé souvislé jezero, klik na pramen ho odstraní.')];
+    }
+  }
+
+  /** Nastavení vody a počasí s bilancí. */
+  nastaveniVody(): HTMLElement[] {
+    const { h } = this;
+    const { teren, rules, voda } = h;
+    const zmen = (f: () => void, zem = false): void => { h.pred(); f(); h.po(zem ? 'zem' : 'voda', true); h.panel(); };
+    const dest = rules.weather.rain;
+    const nej = dest.reduce((b, r, i) => (Math.abs(r.rate - teren.dest) < Math.abs(dest[b]!.rate - teren.dest) ? i : b), 0);
+    return [
+      vyber('Kolem mapy', Object.entries(OKOLI) as [Teren['okoli'], string][], teren.okoli, (o) => zmen(() => { teren.okoli = o; }, true)),
+      vyber('Rychlost vody', RYCHLOSTI, voda.rychlost, (r) => { voda.rychlost = r; h.S.draw(); }),
+      vyber('Déšť', dest.map((r, i): [number, string] => [i, r.name]), nej, (i) => zmen(() => { teren.dest = dest[i]!.rate; })),
+      zaskrtni('Voda se vsakuje', teren.vsak, (on) => zmen(() => { teren.vsak = on; })),
+      zaskrtni('Voda se odpařuje', teren.vypar, (on) => zmen(() => { teren.vypar = on; })),
+      ...(teren.vypar ? [posuvnik('Teplota', [-20, 40, 1], teren.teplota, (t) => { teren.teplota = t; }, (t) => `${t} °C`)] : []),
+      el('div', { className: 'tlacitka' },
+        tlacitko('Naplnit jezera znovu', () => { h.krajina.obnovVodu(); h.po('voda', true); }),
+        tlacitko('Posunout o 20 sekund', () => { voda.napred(20); h.po('voda', true); }),
+        tlacitko('Vypustit všechno', () => zmen(() => { teren.jezera.clear(); h.krajina.obnovVodu(); }))),
+      napoveda('S mapou se ukládají jezera a prameny. Po načtení jsou jezera plná a prameny začnou téct.'),
+    ];
+  }
+  /** Řádky bilance vody. */
+  bilance(): [string, number][] {
+    const w = this.h.krajina.water;
+    return [['Vody na povrchu', w.volume()], ...(w.added > 0.05 ? [['Přiteklo', w.added] as [string, number]] : []), ...(w.rained > 0.05 ? [['Napršelo', w.rained] as [string, number]] : []), ...(w.drained > 0.05 ? [['Odteklo', w.drained] as [string, number]] : []), ...(this.h.teren.vsak ? [['Vsáklo do země', w.soilVolume() + w.percolated] as [string, number]] : []), ...(this.h.teren.vypar ? [['Vypařilo se', w.evaporated] as [string, number]] : [])];
+  }
+}

@@ -91,6 +91,8 @@
     "vatra": { "name": "Vatra", "group": "tabor", "place": "center", "lands": ["evropa", "poust"], "tags": ["vesnice", "bezne", "evropa", "islam"], "slow": 8 },
     "kos_ohen": { "name": "Ohnivý koš", "group": "tabor", "place": "side", "lands": ["evropa", "poust"], "tags": ["mesto", "bezne", "evropa", "islam"], "slow": 0 },
     "pochoden": { "name": "Pochodeň", "group": "tabor", "place": "side", "lands": ["evropa", "poust"], "tags": ["vesnice", "mesto", "bezne", "evropa", "islam"], "slow": 0 },
+    "schody_hradba_drevo": { "name": "Dřevěné schodiště na hradbu", "group": "hradby", "place": "side", "rampart": true, "climb": true, "lands": ["evropa", "poust"], "tags": ["vesnice", "mesto", "bezne", "evropa", "islam"], "slow": 0 },
+    "schody_hradba_kamen": { "name": "Kamenné schodiště na hradbu", "group": "hradby", "place": "side", "rampart": true, "climb": true, "lands": ["evropa", "poust"], "tags": ["mesto", "bezne", "evropa", "islam"], "slow": 0 },
     "pochoden_hradba": { "name": "Pochodeň na hradbu", "group": "hradby", "place": "side", "rampart": true, "lands": ["evropa", "poust"], "tags": ["mesto", "bezne", "evropa", "islam"], "slow": 0 },
     "kos_hradba": { "name": "Ohnivý koš se šípy na hradbu", "group": "hradby", "place": "side", "rampart": true, "lands": ["evropa", "poust"], "tags": ["mesto", "bezne", "evropa", "islam"], "slow": 0 },
     "stan_gotika": { "name": "Šlechtický stan (3 × 3 dají pavilon)", "group": "tabor", "place": "center", "joins": true, "lands": ["evropa"], "tags": ["drahe", "evropa"], "slow": 8 },

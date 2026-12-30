@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rovne } from '../render/krivka';
 import { cropModel } from '../render/clutterModels';
 import { modelOf } from '../render/clutterView';
 import { MeshBuilder } from '../render/meshBuilder';
@@ -48,7 +49,7 @@ function draw(rules: Rules, season: Season): void {
     const far = Math.max(0.42, box.getSize(size).length() / 2) / Math.sin((camera.fov * Math.PI) / 360);
     camera.position.set(mid.x + far * 0.5, mid.y + far * 0.42, mid.z + far * 0.76);
     camera.lookAt(mid);
-    renderer.render(scene, camera);
+    rovne(() => renderer.render(scene, camera));
     pictures.set(id + season, renderer.domElement.toDataURL());
   }
   mesh.geometry.dispose();

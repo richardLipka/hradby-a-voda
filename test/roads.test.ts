@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { roadGeometry } from '../src/render/roadModel';
 import { structuresGeometry } from '../src/render/structureModels';
 import { Walker } from '../src/render/walker';
-import { housePlan, planKey } from '../src/render/housePlan';
+import { housePlan, planKey } from '../src/sim/housePlan';
 import { unitTiles } from '../src/sim/houses';
 import { roadAt, roadLinks, SQUARE, STREET, townGround } from '../src/sim/roads';
 import { validateRules } from '../src/sim/rules';
@@ -50,6 +50,31 @@ describe('cesty', () => {
     expect(roadAt(w, 6, 6)).toBeNull();
     lay(w, null, [6, 5]);
     expect(roadAt(w, 6, 5)).toBeNull();
+  });
+
+  it('padací most jde postavit nad cestou i dlažbou a cesta pod ním vede dál', () => {
+    for (const road of ['vozova', 'cihlova', 'kocici']) for (const size of [0, 1]) {
+      const w = flat();
+      const way = area(6, 3, 6, 9);
+      lay(w, road, ...way);
+      if (size === 1) { w.apply({ type: 'build', structure: 'tower', tiles: [w.tile(5, 6)], free: true, spec: { size: 1 } }); w.apply({ type: 'build', structure: 'wall', tiles: [w.tile(7, 6)], free: true }); }
+      w.apply({ type: 'build', structure: 'bridge', tiles: [w.tile(6, 6)], free: true, spec: { size, dir: 0 } });
+      expect(w.structureAt(6, 6)).toMatchObject({ type: 'bridge', size });
+      for (const open of [true, false]) {
+        w.apply({ type: 'gate', tile: w.tile(6, 6), open });
+        for (const [x, y] of way) expect(roadAt(w, x, y), `${road} ${size} ${y}`).toBe(rules.roads[road]);
+        if (rules.roads[road]!.half !== null) expect(on(w, 6, 6)).toEqual([2, 6]);
+      }
+      // Dlažbu jde vyměnit i pod stojícím mostem a po jeho zbourání zůstane.
+      lay(w, 'kamenna', [6, 6]);
+      w.apply({ type: 'erase', tiles: [w.tile(6, 6)] });
+      expect(w.structureAt(6, 6)).toBeNull();
+      expect(roadAt(w, 6, 6)).toBe(rules.roads.kamenna);
+    }
+    const w = flat();
+    lay(w, 'kocici', ...area(4, 4, 8, 8));
+    w.apply({ type: 'build', structure: 'bridge', tiles: [w.tile(6, 6)], free: true, spec: { size: 0 } });
+    expect(townGround(w)[w.tile(6, 6)]).toBe(SQUARE);
   });
 
   it('uloží se do hry i do mapy a neznámou cestu nebo moře ignorují', () => {

@@ -3,11 +3,11 @@ import { isMasonry, SIDES, stepOf, type Way } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import type { World } from '../sim/world';
 import { archAt, arched, archPlate, type ArchShape, bar, block, DARK, FRAME, panel, PLINTH, type Seg, shifted, spot, STONE, TILE, TIMBER, tint } from './houseParts';
-import { hash, type MeshBuilder, type V3 } from './meshBuilder';
+import { hash, type MeshBuilder, type V3, wood } from './meshBuilder';
 
 /** Vrata velkých domů a kůlen, průjezdy na nádvoří hradů, nárožní kameny a prkenné stěny. */
 
-const PLANK = new THREE.Color('#7a5230');
+const PLANK = wood('#7a5230');
 /** Půlka šířky průjezdu; od spodku oblouku nahoru je klenba. */
 const HALF = 0.24;
 /** Dlažba průjezdu leží na soklu. */

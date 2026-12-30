@@ -5,6 +5,8 @@ import { rampartProblem, rampartSpot } from '../sim/ramparts';
 import { roadAt } from '../sim/roads';
 import { courtyards, houseStyle, SIDES } from '../sim/houses';
 import { type Stair, stairOf } from '../sim/stairs';
+import { climbOf } from '../sim/climbs';
+import { climbModel } from './climbModel';
 import type { World } from '../sim/world';
 import { CLUTTER, cropModel, type Look } from './clutterModels';
 import { FIRES, flames } from './camp';
@@ -71,10 +73,9 @@ export class ClutterView {
   private kindle(): void {
     const { world: w } = this;
     this.fires.clear();
-    for (const [key, kind] of w.clutter) for (const [x, y, z, k] of FIRES[kind] ?? []) {
-      const { at, turn } = standOf(w, key, kind, this.levels.get(Math.floor(key / SLOTS)));
+    for (const [key, kind] of w.clutter) for (const [x, y, z, k] of firesOf(w, key, kind, this.levels.get(Math.floor(key / SLOTS)))) {
       const mesh = new THREE.Mesh(this.flame, this.mat);
-      mesh.position.set(at[0] + x * Math.cos(turn) + z * Math.sin(turn), at[1] + y, at[2] - x * Math.sin(turn) + z * Math.cos(turn));
+      mesh.position.set(x, y, z);
       mesh.userData.size = k;
       this.fires.add(mesh);
     }
@@ -113,7 +114,7 @@ export class ClutterView {
       for (let y = cy - 1; y <= cy + CHUNK; y++) for (let x = cx - 1; x <= cx + CHUNK; x++) {
         if (!w.isLand(x, y)) continue;
         const s = w.structureAt(x, y);
-        near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof].join()) : '');
+        near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof, s.gallery, s.inner].join()) : '');
       }
       const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (w.rules.clutter.items[kind]?.cut ? JSON.stringify(w.stairs.get(Math.floor(i / SLOTS))) : pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${along[t]}`).join()}`;
       const old = this.chunks.get(k);
@@ -137,6 +138,31 @@ export class ClutterView {
       this.chunks.set(k, { key: sign, mesh, solid: part });
     }
   }
+}
+
+/** Kde hoří ohně věcí: místo a velikost. */
+function firesOf(w: World, key: number, kind: string, level?: number): [number, number, number, number][] {
+  return (FIRES[kind] ?? []).map(([x, y, z, k]) => { const { at, turn } = standOf(w, key, kind, level); return [at[0] + x * Math.cos(turn) - z * Math.sin(turn), at[1] + y, at[2] + x * Math.sin(turn) + z * Math.cos(turn), k]; });
+}
+
+/**
+ * Jen vybrané věci, ploty a pole; tak kreslí vybavení křivá síť (src/sit/obecModel.ts), která mapu skládá z kusů.
+ * levels = poslední známá hladina na čtverci; doplní se do ní, co se nakreslilo.
+ */
+export function piecesOf(w: World, o: { items: readonly [number, string][]; fences: readonly [number, string][]; fields: readonly number[] }, levels: Map<number, number>): { solid: MeshBuilder; soft: MeshBuilder; fires: [number, number, number, number][] } {
+  const [solid, soft] = [new MeshBuilder(), new MeshBuilder()];
+  for (const [k, kind] of o.items) if (w.rules.clutter.items[kind]?.water) { const t = Math.floor(k / SLOTS); const stands = isPier(w, kind) || isPile(kind); levels.set(t, waterTop(w, t % w.w, Math.floor(t / w.w), levels.get(t), stands)); }
+  const levelOf = (t: number): number => levels.get(t) ?? waterTop(w, t % w.w, Math.floor(t / w.w));
+  const pools = poolsOf(w, w.clutter, levelOf);
+  for (const [k, kind] of o.items) placeItem(solid, w, k, kind, pools.get(k), levelOf(Math.floor(k / SLOTS)), true);
+  for (const [e, kind] of o.fences) placeFence(solid, w, e, kind);
+  const along = o.fields.length > 0 ? furrows(w) : null;
+  for (const t of o.fields) {
+    const one = new MeshBuilder();
+    cropModel(one, w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!, w.climate.season, t);
+    soft.stamp(one, (t % w.w) + 0.5, 0, Math.floor(t / w.w) + 0.5, along![t] ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
+  }
+  return { solid, soft, fires: o.items.flatMap(([k, kind]) => firesOf(w, k, kind, levels.get(Math.floor(k / SLOTS)))) };
 }
 
 /** Brázdy vedou podél delší strany pole. */
@@ -241,7 +267,7 @@ function standOf(w: World, key: number, kind: string, level?: number): { at: [nu
   const [x, y] = [t % w.w, Math.floor(t / w.w)];
   if (slot >= CENTER) return { at: [x + 0.5, w.ground(x + 0.5, y + 0.5), y + 0.5], turn: ((slot - CENTER) * Math.PI) / 2 };
   const [dx, dy] = SIDES[slot]!;
-  if (w.rules.clutter.items[kind]?.rampart && w.structureAt(x, y) && rampartProblem(w, x, y, slot) === null) { const p = rampartSpot(w, x, y, slot); return { at: [p.x, p.h, p.z], turn: TURN[slot]! }; }
+  if (w.rules.clutter.items[kind]?.rampart && w.structureAt(x, y) && rampartProblem(w, x, y, slot, kind) === null) { const p = rampartSpot(w, x, y, slot); return { at: [p.x, p.h, p.z], turn: TURN[slot]! }; }
   const rule = w.rules.clutter.items[kind];
   if (rule?.water) {
     const e = edgeAbove(w, x, y, slot);
@@ -265,6 +291,13 @@ function placeItem(m: MeshBuilder, w: World, key: number, kind: string, pool: Po
     if (!s) return;
     const [ox, oy] = SIDES[d]!;
     m.stamp(modelOf(kind, { seed: key % 9973, season: w.climate.season, quay: landAt(w, x, y) === 'poust' ? 'sand' : 'stone', foot: s.foot - s.top, flip: s.flip }), x + 0.5 + ox / 2, s.top, y + 0.5 + oy / 2, Math.atan2(ox, -oy));
+    return;
+  }
+  if (w.rules.clutter.items[kind]?.climb) {
+    const t = Math.floor(key / SLOTS);
+    const [x, y, d] = [t % w.w, Math.floor(t / w.w), key % SLOTS];
+    // Náhled na nevhodném místě schodiště neukáže, červený rámeček stačí.
+    if (d < CENTER && rampartProblem(w, x, y, d, kind) === null) climbModel(m, x + 0.5, y + 0.5, SIDES[d]!, climbOf(w, x, y, d), kind.endsWith('kamen'), key % 9973);
     return;
   }
   const { at, turn, edge } = standOf(w, key, kind, level);

@@ -3,11 +3,14 @@ import type { Thing } from '../render/things';
 import { CENTER, clutterProblem, isWicket, SLOTS } from '../sim/clutter';
 import { LEVEL_H, MAX_LEVEL } from '../sim/constants';
 import { NO_CRAFT } from '../sim/crafts';
-import { canEaves, housePlan } from '../render/housePlan';
+import { canEaves, housePlan } from '../sim/housePlan';
 import { canTurret, type Eaves, EAVES, isCityTower, towerRise, NO_PLASTER, SIDES, unitTiles } from '../sim/houses';
 import { canQuay, isQuay, NO_QUAY } from '../sim/quays';
 import { hasForestShape } from '../sim/rules';
-import { HEIGHTS, THICKNESS } from '../sim/walls';
+import { homeAt, peopleIn, SPOTS, spotOf } from '../sim/homes';
+import { INNER_AUTO } from '../sim/innerWalk';
+import { WALKS } from './tools';
+import { type Merlon, MERLONS, hasMerlons, merlonOf, canCrenel, canGallery, canLoops, HEIGHTS, THICKNESS, WALL_HEIGHTS } from '../sim/walls';
 import type { Command, World } from '../sim/world';
 import { el } from './dom';
 import { check, chips, type Items, range, segments, select } from './fields';
@@ -29,6 +32,8 @@ export interface SelectionOptions {
   again: (next?: Thing) => void;
   toggleGate: (tile: number) => void;
   send: (x: number, y: number) => void;
+  /** Od téhle chvíle poslouchá příkazy tahle postava. */
+  pickUnit: (id: number) => void;
 }
 
 const num = (v: number, n = 1): string => v.toLocaleString('cs-CZ', { maximumFractionDigits: n });
@@ -88,7 +93,12 @@ export function selectionPanel(o: SelectionOptions): HTMLElement[] {
       const tile = w.tile(t.x, t.y);
       return [el('h3', {}, 'Skála'), range((v) => `Zbývá kamene: ${Math.round(v)}`, w.rocks[tile]!, 10, 300, 10, (amount) => o.command({ type: 'rock', tile, amount })), ...gone('Odstranit skálu')];
     }
-    case 'unit': return [el('h3', {}, 'Dělník'), el('p', {}, 'Pravým tlačítkem ho pošleš na místo, ke stromu nebo ke skále.')];
+    case 'unit': {
+      const u = w.units.find((v) => v.id === t.id);
+      const spot = u?.home ? spotOf(w, u.home) : null;
+      return [el('h3', {}, 'Dělník'), ...(u?.home ? [el('p', {}, `Je v domě${spot ? ` ${SPOTS[spot.kind]}` : ''}.`), button('Vyjít z domu', () => run({ type: 'leave', unit: u.id }))] : []),
+        button('Dávat mu příkazy', () => o.pickUnit(t.id)), el('p', {}, 'Klikni pak na místo, na strom, na skálu nebo na dům, do kterého má vejít.')];
+    }
     case 'clutter': return clutterPanel(o, t, gone);
     case 'fence': {
       const wicket = isWicket(w.rules.clutter.items[t.kind]!);
@@ -118,7 +128,7 @@ function clutterPanel(o: SelectionOptions, t: Extract<Thing, { type: 'clutter' }
   const first = slot >= CENTER ? CENTER : 0;
   // Věc ke straně se přestaví jen tam, kde je pro ni volno.
   const free = rule.joins ? undefined : [1, 2, 3].map((k) => first + ((slot - first + k) % 4)).find((s) => slot >= CENTER || (!w.clutter.has(tile * SLOTS + s) && clutterProblem(w, t.kind, x, y, s) === null));
-  const same = Object.entries(w.rules.clutter.items).filter(([, r]) => r.group === rule.group && r.place === rule.place && r.water === rule.water && !r.joins === !rule.joins && !r.rampart === !rule.rampart).filter(([id]) => id === t.kind || clutterProblem(w, id, x, y, slot) === null);
+  const same = Object.entries(w.rules.clutter.items).filter(([, r]) => r.group === rule.group && r.place === rule.place && r.water === rule.water && !r.joins === !rule.joins && !r.rampart === !rule.rampart && !r.climb === !rule.climb).filter(([id]) => id === t.kind || clutterProblem(w, id, x, y, slot) === null);
   const put = (kind: string, to: number): void => {
     o.command({ type: 'clutter', tile, slot, kind: null });
     o.command({ type: 'clutter', tile, slot: to, kind });
@@ -165,14 +175,21 @@ function buildingPanel(o: SelectionOptions, t: { type: string; x: number; y: num
   const s = w.structures[tile];
   const run = (c: Command): void => { o.command(c); o.again(); };
   const out: HTMLElement[] = [el('h3', {}, info.title)];
-  if (s?.type === 'house' && !s.ruined) out.push(...housePanel(o, tile));
+  if (s?.type === 'house' && !s.ruined) out.push(...housePanel(o, tile), ...peoplePanel(o, t.x, t.y));
   else if (s?.type === 'wall' && !s.ruined) {
     const tiles = o.whole ? info.tiles : [tile];
-    const build = (spec: { kind?: string; thick?: number }): void => run({ type: 'build', structure: 'wall', tiles, free: o.free(), spec: { kind: s.kind, thick: s.thick, high: s.high, ...spec } });
+    const build = (spec: { kind?: string; thick?: number }): void => run({ type: 'build', structure: 'wall', tiles, free: o.free(), spec: { kind: s.kind, thick: s.thick, high: s.high, gallery: s.gallery ?? false, ...(s.inner === undefined ? {} : { inner: INNER_AUTO }), loops: s.loops ?? false, crenel: s.crenel ?? false, ...(s.merlon ? { merlon: s.merlon } : {}), ...spec } });
     out.push(scope(o, 'celý úsek', 'tento díl'),
       chips('Materiál', s.kind, Object.entries(w.rules.walls).map(([id, r]) => [id, r.name, r.color] as const), (kind) => build({ kind })),
       segments('Tloušťka', s.thick, THICKNESS.map((n, i) => [i, n] as const), (thick) => build({ thick })),
-      segments('Výška', s.high, [...HEIGHTS.map((n, i) => [i, n] as const)].sort((a, b) => (a[0] === 2 ? -1 : b[0] === 2 ? 1 : a[0] - b[0])), (high) => run({ type: 'wallHigh', tiles, high })),
+      segments('Výška', s.high, WALL_HEIGHTS.map((i) => [i as number, HEIGHTS[i]] as const), (high) => run({ type: 'wallHigh', tiles, high })),
+      ...(canGallery(s) ? [
+        segments('Dřevěný ochoz', !s.gallery ? 'none' : s.inner === undefined ? 'both' : 'inner', WALKS.filter(([id]) => id !== 'both' || w.rules.walls[s.kind]!.style !== 'wood'), (walk) => run({ type: 'wallExtras', tiles, gallery: walk !== 'none', inner: walk === 'inner', free: o.free() })),
+        ...(s.inner === undefined ? [] : [button('Prohodit stranu ochozu', () => run({ type: 'wallExtras', tiles, flip: true, free: o.free() }))]),
+      ] : []),
+      ...(canCrenel(w.rules.walls[s.kind]!, s) ? [check('Cimbuří', s.crenel ?? false, (crenel) => run({ type: 'wallExtras', tiles, crenel, free: o.free() }))] : []),
+      ...(hasMerlons(w.rules.walls[s.kind]!, s) ? [select<Merlon | null>('Tvar cimbuří', s.merlon ?? null, [[null, `podle druhu (${MERLONS[merlonOf(w.rules.walls[s.kind]!)]})`], ...(Object.entries(MERLONS) as [Merlon, string][])], (merlon) => run({ type: 'merlon', tiles, merlon }))] : []),
+      ...(canLoops(w.rules.walls[s.kind]!, s) ? [check('Střílny', s.loops ?? false, (loops) => run({ type: 'wallExtras', tiles, loops, free: o.free() }))] : []),
       check('Propustek v tomto dílu', s.culvert, (on) => run({ type: 'culvert', tile, on })));
   } else if (s?.type === 'bridge') out.push(button(s.open ? 'Zvednout most' : 'Spustit most', () => { o.toggleGate(tile); o.again(); }));
   else if (s?.type === 'tower' || s?.type === 'gate' || t.type === 'span') {
@@ -187,6 +204,18 @@ function buildingPanel(o: SelectionOptions, t: { type: string; x: number; y: num
   if (info.features.length > 0) out.push(el('h3', {}, 'Zvláštnosti'), el('ul', {}, ...info.features.map((f) => el('li', {}, f))));
   out.push(el('p', {}, `Míry jsou orientační, hrana čtverce se počítá jako ${METERS} metry.`), ...gone(s?.type === 'house' ? 'Zbourat celý dům' : s?.type === 'wall' ? 'Zbourat tento díl' : 'Zbourat'));
   return out;
+}
+
+/** Kdo v domě je a kolik se jich ještě vejde. */
+function peoplePanel(o: SelectionOptions, x: number, y: number): HTMLElement[] {
+  const { world: w } = o;
+  const home = homeAt(w, x, y);
+  if (!home) return [];
+  const all = peopleIn(w, home);
+  const kinds = [...new Set(home.spots.map((s) => SPOTS[s.kind]))];
+  return [el('h3', {}, 'Lidé'), rows([['V domě', `${all.length} z ${home.capacity}`], ...(kinds.length > 0 ? [['Můžou být i', kinds.join(', ')] as [string, string]] : [])]),
+    el('div', { className: 'pair' }, Object.assign(button('Poslat sem dělníka', () => o.send(x, y)), { disabled: w.units.length === 0 || all.length >= home.capacity }),
+      Object.assign(button('Všichni ven', () => { for (const u of all) o.command({ type: 'leave', unit: u.id }); o.again(); }), { disabled: all.length === 0 }))];
 }
 
 /** Omítka, řemeslo a zdobení domu. */

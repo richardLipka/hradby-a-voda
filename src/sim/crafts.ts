@@ -1,6 +1,6 @@
 import { centerItem } from './clutter';
 import { LEVEL_H, SUB } from './constants';
-import { cutAt, doorAt, houseStyle, housesMeet, isMasonry, isShed, SIDES, unitBase, unitTiles } from './houses';
+import { cutAt, doorAt, noDoor, houseStyle, housesMeet, isMasonry, isShed, SIDES, unitBase, unitTiles } from './houses';
 import { roadAt } from './roads';
 import type { CraftRule, CraftWhen, Rules } from './rules';
 import type { World } from './world';
@@ -205,7 +205,7 @@ export function shoreChanges(w: World): { tile: number; shore: Shore[] }[] {
     if (!bridge && rank === 'town' && !isShed(w, ...tiles[0]!)) for (let d = 0; d < 4; d++) {
       const [dx] = SIDES[d]!;
       const [along, across] = dx !== 0 ? [1, 0] : [0, 1];
-      const front = tiles.filter(([x, y]) => openShore(w, x, y, d, base) && doorAt(w, x, y, d, 0) !== 'zadne').sort((a, b) => a[across]! - b[across]! || a[along]! - b[along]!);
+      const front = tiles.filter(([x, y]) => openShore(w, x, y, d, base) && !noDoor(doorAt(w, x, y, d, 0))).sort((a, b) => a[across]! - b[across]! || a[along]! - b[along]!);
       for (let i = 0; i < front.length;) {
         let j = i + 1;
         while (j < front.length && front[j]![across] === front[i]![across] && front[j]![along] === front[j - 1]![along]! + 1) j++;

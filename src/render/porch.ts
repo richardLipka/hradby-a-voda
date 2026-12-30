@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PORCH_DEEP } from '../sim/housePlan';
 import { housesMeet, SIDES } from '../sim/houses';
 import type { Porch } from '../sim/roads';
 import type { World } from '../sim/world';
@@ -8,7 +9,7 @@ import type { MeshBuilder } from './meshBuilder';
 /** Podloubí: zeď přízemí ustoupí, patra zůstanou stát na pilířích s oblouky a pod nimi se dá projít. */
 
 /** Hloubka průchodu a tloušťka pilířů. */
-export const PORCH_DEEP = 0.36;
+export { PORCH_DEEP };
 const THICK = 0.1;
 
 /** Posune zeď přízemí za podloubí; inset je původní vzdálenost líce od kraje čtverce. */
@@ -45,6 +46,9 @@ export function recessed(w: World, segs: Seg[], porch: Porch, inset: number): Se
   return out;
 }
 
+/** Kolik oblouků má podloubí na kusu zdi. */
+export const bays = (len: number): number => Math.max(1, Math.round(len / 0.42));
+
 /** Pilíře, oblouky, strop a podlaha jednoho čtverce; s je původní líc průčelí. */
 export function porchModel(m: MeshBuilder, w: World, s: Seg, base: number, h: number, c: THREE.Color, pointed: boolean): void {
   const low = Math.min(...w.corners(s.x, s.y)) - 0.15;
@@ -53,7 +57,7 @@ export function porchModel(m: MeshBuilder, w: World, s: Seg, base: number, h: nu
   const paving = tint(STONE, 0.88);
   block(m, s, 0, s.len, -PORCH_DEEP - 0.01, 0, low, floor, paving);
   const shape = pointed ? 'pointed' : 'round';
-  const n = Math.max(1, Math.round(s.len / 0.42));
+  const n = bays(s.len);
   const pillar = (i: number): [number, number] => {
     const u = (i * s.len) / n;
     if (i === 0) return [0, s.ends[0] ? THICK : THICK / 2];
