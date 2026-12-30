@@ -1,3 +1,4 @@
+import { baseOf, berthTaken, edgeAbove, edgeOf, edgeProblem, hangsOver, pierAt } from './edges';
 import { SIDES } from './houses';
 import { rampartProblem } from './ramparts';
 import type { ClutterRule, Land } from './rules';
@@ -46,18 +47,32 @@ export function openWater(w: World, x: number, y: number): boolean {
 export function clutterProblem(w: World, kind: string, x: number, y: number, slot: number): string | null {
   const rule = itemRule(w, kind);
   if (!rule || rule.place === 'edge') return 'Tohle se staví na hranu čtverce.';
+  if (rule.stone && baseOf(w, x, y) === 'wood') return 'Kamenná věc na prkna nepatří, potřebuje kámen nebo pevnou zem.';
   if (rule.rampart) return slot >= CENTER ? 'Sem se tahle věc nevejde.' : rampartProblem(w, x, y, slot);
+  const bevel = w.isLand(x, y) ? w.bevels[w.tile(x, y)]! : 0;
+  // Na šikmém kraji je jediné místo na dlažbě a jediné na vodě pod ní.
+  const edge = edgeOf(w, x, y, slot);
+  if (!rule.water && (edge?.pier || (bevel && edge))) {
+    if (edge.pier && !rule.pier) return 'Na molo se tohle nehodí.';
+    const why = edgeProblem(w, kind, x, y, slot);
+    return why ?? (rule.edge !== undefined && berthTaken(w, edge) ? 'Pod hranou je uvázaná loď.' : null);
+  }
+  if (!rule.water && pierAt(w, x, y)) return rule.pier ? 'Na molu to patří k volnému kraji nad vodou.' : 'Na molo se tohle nehodí.';
+  if (rule.water && !rule.joins && bevel && (slot >= CENTER || !edgeAbove(w, x, y, slot))) return 'U šikmé hrany se vejde jen člunek podél zdi.';
+  if (rule.water && !rule.joins && hangsOver(w, x, y, slot >= CENTER ? undefined : slot)) return 'Visí sem schody nebo žebřík.';
   if (rule.water ? !openWater(w, x, y) : !openGround(w, x, y)) return rule.water ? 'Tohle patří na vodu, tady není dost hluboká nebo volná.' : 'Tady není volná suchá zem.';
   const t = w.tile(x, y);
   if (w.fields[t]) return 'Na poli nic nestojí.';
   if ((rule.place === 'center') !== slot >= CENTER) return 'Sem se tahle věc nevejde.';
   if (rule.place === 'center' && w.trees[t]!.length > 0) return 'V cestě je strom.';
+  if (rule.edge !== undefined) return edgeProblem(w, kind, x, y, slot) ?? (edge && berthTaken(w, edge) ? 'Pod hranou je uvázaná loď.' : null);
   return null;
 }
-export function fenceProblem(w: World, x: number, y: number, d: number): string | null {
+export function fenceProblem(w: World, x: number, y: number, d: number, kind?: string): string | null {
   const [i, j] = [x + SIDES[d]![0], y + SIDES[d]![1]];
   if (!w.isLand(x, y) || !w.isLand(i, j)) return 'Za okraj pevniny plot nevede.';
   if (!openGround(w, x, y) && !openGround(w, i, j)) return 'Plot potřebuje aspoň z jedné strany volnou suchou zem.';
+  if (kind !== undefined && itemRule(w, kind)?.stone && baseOf(w, x, y) === 'wood' && baseOf(w, i, j) === 'wood') return 'Kamenná zídka na prkna nepatří.';
   if (w.viaductAt(x, y) || w.viaductAt(i, j)) return 'Pod mostem plot nestojí.';
   return null;
 }

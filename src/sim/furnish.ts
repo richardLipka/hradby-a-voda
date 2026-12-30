@@ -1,5 +1,7 @@
 import { clutterProblem, CENTER, edgeKey, fenceProblem, fieldProblem, hasClutter, isWicket, landAt, openGround, slotKey } from './clutter';
 import { courtyards, doorOf, houseStyle, SIDES, unitTiles } from './houses';
+import { type Edge, edgeOf, overWater, pierAt } from './edges';
+import { isQuay } from './quays';
 import { lightRamparts, RAMPARTS } from './ramparts';
 import { porchOf, roadAt, SQUARE, STREET, townGround } from './roads';
 import type { ClutterRule, Land } from './rules';
@@ -19,7 +21,7 @@ export interface FurnishWish {
 }
 /** Na jednom náměstí stačí jedna. */
 const RARE = new Set(['sloup', 'pranyr']);
-type Spot = 'square' | 'street' | 'yard' | 'garden';
+type Spot = 'quay' | 'square' | 'street' | 'yard' | 'garden';
 /** Kolik čtverců od domu sahá jeho zahrada. */
 const REACH = { village: 3, town: 2, castle: 0, church: 0 };
 const FURROW: [number, number] = [3, 6];
@@ -37,7 +39,11 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
   const inside = (x: number, y: number): boolean => x >= area.x0 && x <= area.x1 && y >= area.y0 && y <= area.y1;
   const tiles: [number, number][] = [];
   for (let y = area.y0; y <= area.y1; y++) for (let x = area.x0; x <= area.x1; x++) if (openGround(w, x, y)) tiles.push([x, y]);
-  if (tiles.length === 0) return;
+  const edges: Edge[] = [];
+  if (Object.values(items).some((r) => r.find?.quay && want.has(r.group))) for (let y = area.y0; y <= area.y1; y++) for (let x = area.x0; x <= area.x1; x++) {
+    if (isQuay(w, x, y) || w.bevels[w.tile(x, y)] || pierAt(w, x, y)) for (let d = 0; d < 4; d++) { const e = edgeOf(w, x, y, d); if (e && overWater(w, e)) edges.push(e); }
+  }
+  if (tiles.length === 0 && edges.length === 0) return;
   const lands = new Map<number, Land>();
   const land = (x: number, y: number): Land => {
     if (wish.land) return wish.land;
@@ -106,7 +112,7 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
     const line: number[] = [];
     for (const [x, y] of garden) for (const [d, [dx, dy]] of SIDES.entries()) {
       const [i, j] = [x + dx, y + dy];
-      if (!w.isLand(i, j) || owner.get(w.tile(i, j)) === h || fenceProblem(w, x, y, d) || !openGround(w, i, j)) continue;
+      if (!w.isLand(i, j) || owner.get(w.tile(i, j)) === h || fenceProblem(w, x, y, d, kind) || !openGround(w, i, j)) continue;
       const e = edgeKey(w, x, y, d);
       // Branka vede nejraději na cestu nebo do ulice a co nejblíž ke dveřím.
       const cost = Math.abs(x - at[0]!) + Math.abs(y - at[1]!) - (w.roads[w.tile(i, j)] ? 4 : 0) + (owner.has(w.tile(i, j)) ? 8 : 0);
@@ -143,6 +149,29 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
     return owner.has(t) ? 'garden' : null;
   };
   const put = (kind: string, x: number, y: number, slot: number): boolean => { if (clutterProblem(w, kind, x, y, slot)) return false; w.clutter.set(slotKey(w, x, y, slot), kind); return true; };
+
+  /** Hrany nábřeží a mol. Nejdřív schody a žebříky, pak věci na kraji a nakonec čluny; mezi věcmi zůstává volný kraj. */
+  const dockside = (): void => {
+    const family = (kind: string): string => kind.split('_')[0]!;
+    const spread = 1.6 - 0.6 * density;
+    const inUse = (at: { x: number; y: number; slot: number }): string | undefined => w.clutter.get(slotKey(w, at.x, at.y, at.slot));
+    for (const pass of ['edge', 'deck', 'berth'] as const) {
+      const spot = (e: Edge): { x: number; y: number; slot: number } => (pass === 'berth' ? e.berth : e);
+      const fits = (r: ClutterRule): boolean => (pass === 'berth' ? r.water === true : !r.water && (r.edge !== undefined) === (pass === 'edge'));
+      // Co na kraji už stojí, třeba od hráče, se do rozestupů počítá taky.
+      const near = edges.flatMap((e) => { const k = inUse(spot(e)); return k ? [{ e, k }] : []; });
+      const away = (e: Edge, r: number, same: (k: string) => boolean): boolean => !near.some((n) => same(n.k) && Math.hypot(n.e.px - e.px, n.e.pz - e.pz) < r);
+      // Schody nejraději tam, kde pod zdí začíná molo.
+      const order = shuffled(edges);
+      if (pass === 'edge') order.sort((a, b) => Number(!b.pier && pierAt(w, b.berth.x, b.berth.y) !== null) - Number(!a.pier && pierAt(w, a.berth.x, a.berth.y) !== null));
+      for (const e of order) {
+        const at = spot(e);
+        if (inUse(at) || shut.has(w.tile(e.x, e.y) * 4 + e.slot) || !away(e, (pass === 'berth' ? 2.4 : 1.8) * spread, () => true) || !chance(density * (pass === 'berth' ? 0.5 : 0.75))) continue;
+        const kind = choose('quay', 'side', land(e.x, e.y), (k) => fits(items[k]!) && away(e, (items[k]!.gap ?? 4) * spread, (o) => family(o) === family(k)) && clutterProblem(w, k, at.x, at.y, at.slot) === null);
+        if (kind && put(kind, at.x, at.y, at.slot)) near.push({ e, k: kind });
+      }
+    }
+  };
 
   // Uprostřed každého náměstí a dvora nejdřív voda.
   if (want.has('voda')) {
@@ -183,11 +212,13 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
       const kind = choose(spot, 'side', l, () => true);
       if (kind) put(kind, x, y, d);
     }
-    if (steps.has(t) || narrow(x, y) || !chance(density * { square: 0.16, street: 0, yard: 0.12, garden: 0.28 }[spot])) continue;
+    if (steps.has(t) || narrow(x, y) || !chance(density * { quay: 0, square: 0.16, street: 0, yard: 0.12, garden: 0.28 }[spot])) continue;
     if ([4, 5, 6, 7].some((s) => w.clutter.has(slotKey(w, x, y, s)))) continue;
     const kind = choose(spot, 'center', l, (k) => !near(k, x, y, items[k]!.group === 'voda' ? 9 : RARE.has(k) ? 14 : k.startsWith('stanek') ? 1 : 4));
     if (kind) put(kind, x, y, CENTER + rng.int(4));
   }
+
+  dockside();
 
   if (!want.has(FIELDS)) return;
   const sow = (x: number, y: number, crop: string): void => { if (fieldProblem(w, x, y) === null) w.fields[w.tile(x, y)] = w.cropIds.indexOf(crop) + 1; };

@@ -1,7 +1,7 @@
 import { MosaicAtlas, tileMaterial } from './mosaicAtlas';
 import { isPassage, isWaterGate, waterGateTop } from '../sim/walls';
 import * as THREE from 'three';
-import { LEVEL_H, MAX_LEVEL, MIN_LEVEL, SEA_LEVEL, SUB } from '../sim/constants';
+import { DIRS, LEVEL_H, MAX_LEVEL, MIN_LEVEL, SEA_LEVEL, SUB } from '../sim/constants';
 import type { Shape } from '../sim/shaping';
 import type { World } from '../sim/world';
 import { hash } from './meshBuilder';
@@ -11,6 +11,7 @@ import { viaductTop } from './viaductModel';
 import { deckOf } from '../sim/viaducts';
 import { Works } from './works';
 import { rockGeometry, structuresMeshes, workerGeometry } from './structureModels';
+import { quayModel } from './quayModel';
 import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry, tileCells } from './roadModel';
 import { snowOnTop } from './snow';
 import { lamps, type Sky, skyAt } from '../sim/day';
@@ -111,6 +112,7 @@ export class View {
   /** Vzory mozaik a jimi obložené stěny. */
   private readonly atlas = new MosaicAtlas();
   private readonly tiles = new THREE.Mesh(new THREE.BufferGeometry(), tileMaterial(this.atlas));
+  private readonly quays: THREE.Mesh;
   readonly forest: Forest;
   private readonly rocks: THREE.InstancedMesh;
   private readonly arrows: THREE.InstancedMesh;
@@ -169,6 +171,8 @@ export class View {
     this.structures.castShadow = true;
     this.structures.receiveShadow = true;
     this.tiles.receiveShadow = true;
+    this.quays = new THREE.Mesh(new THREE.BufferGeometry(), this.solidMat);
+    this.quays.castShadow = this.quays.receiveShadow = true;
 
     const dynamic = (a: Float32Array, n: number): THREE.BufferAttribute => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
     this.waterGeo.setAttribute('position', dynamic(this.surface.pos, 3));
@@ -196,7 +200,7 @@ export class View {
     sun.shadow.camera.far = 120;
     sun.shadow.normalBias = 0.04;
     this.group.add(sun, sun.target, this.ambient, this.sky.group);
-    this.group.add(this.terrain, this.roads, this.structures, this.tiles, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.farSea(), this.rain.lines);
+    this.group.add(this.terrain, this.roads, this.structures, this.tiles, this.quays, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.farSea(), this.rain.lines);
   }
 
   /** Moře za okrajem mapy, stejný materiál jako voda uvnitř, aby nebyl vidět šev. */
@@ -260,6 +264,8 @@ export class View {
     if (terrain || seen.structures !== rev.structures || seen.roads !== rev.roads) {
       this.structures.geometry.dispose();
       this.tiles.geometry.dispose();
+      this.quays.geometry.dispose();
+      this.quays.geometry = quayModel(this.world).build();
       const { solid, tiles } = structuresMeshes(this.world);
       this.structures.geometry = solid;
       this.tiles.geometry = tiles;
@@ -488,34 +494,52 @@ const SEABED = new THREE.Color('#6f7257');
 function terrainGeometry(world: World): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
-  const c = new THREE.Color();
   const soilColors = world.soilIds.map((id) => { const s = world.rules.soils[id]!.color; return s === null ? null : new THREE.Color(s); });
+  const known = new Map<number, THREE.Color>();
+  const colorOf = (x: number, y: number): THREE.Color => {
+    const old = known.get(world.tile(x, y));
+    if (old) return old;
+    const c = new THREE.Color();
+    const k = world.corners(x, y);
+    const range = Math.round((Math.max(...k) - Math.min(...k)) / LEVEL_H);
+    const mean = (k[0] + k[1] + k[2] + k[3]) / 4 / LEVEL_H;
+    if (!world.isLand(x, y)) c.copy(mean > -1.05 && range < 4 ? SAND : mean < -1.5 ? SEABED : CLIFF);
+    else {
+      const high = THREE.MathUtils.clamp((mean - 5) / 5, 0, 1);
+      const soil = soilColors[world.soils[world.tile(x, y)]!]!;
+      if (soil) c.copy(soil).multiplyScalar(1 - 0.05 * range);
+      else {
+        c.copy(GRASS[Math.max(0, Math.min(5, Math.round(mean)))]!).multiply(MEADOW[world.climate.season]);
+        if (mean < 0) c.lerp(LOW, Math.min(1, -mean / 6));
+        if (range === 2) c.lerp(DIRT, 0.35);
+        else if (range >= 3) c.lerp(CLIFF, range === 3 ? 0.7 : 0.95);
+        c.lerp(ROCKY, high * 0.8);
+      }
+      c.lerp(PEAK, THREE.MathUtils.clamp((mean - 9) / 6, 0, 1) * 0.7);
+    }
+    // jemná šachovnice, aby byly čtverce čitelné
+    c.multiplyScalar(((x + y) % 2 ? 0.96 : 1.03) * (0.97 + 0.06 * hash(x, y)));
+    // Čtverec se zdí se dělí po polovinách buněk, aby šel uprostřed kolmo uříznout.
+    known.set(world.tile(x, y), c);
+    return c;
+  };
+  /** Proužek terénu podél hradby má barvu volného čtverce na své straně, takže jíl z příkopu nepřesáhne pod zdí na druhou. */
+  const besideColor = (x: number, y: number, u: number, v: number): THREE.Color => {
+    const [sx, sy] = [Math.sign(u - 0.5), Math.sign(v - 0.5)];
+    const near = Math.abs(u - 0.5) > Math.abs(v - 0.5) ? [[sx, 0], [0, sy]] : [[0, sy], [sx, 0]];
+    for (const [dx, dy] of [...near, [sx, sy]]) if (world.isLand(x + dx!, y + dy!) && !world.isCut(x + dx!, y + dy!) && !world.structureAt(x + dx!, y + dy!)) return colorOf(x + dx!, y + dy!);
+    return colorOf(x, y);
+  };
   for (let y = 0; y < world.h; y++) {
     for (let x = 0; x < world.w; x++) {
-      const k = world.corners(x, y);
-      const range = Math.round((Math.max(...k) - Math.min(...k)) / LEVEL_H);
-      const mean = (k[0] + k[1] + k[2] + k[3]) / 4 / LEVEL_H;
-      if (!world.isLand(x, y)) c.copy(mean > -1.05 && range < 4 ? SAND : mean < -1.5 ? SEABED : CLIFF);
-      else {
-        const high = THREE.MathUtils.clamp((mean - 5) / 5, 0, 1);
-        const soil = soilColors[world.soils[world.tile(x, y)]!]!;
-        if (soil) c.copy(soil).multiplyScalar(1 - 0.05 * range);
-        else {
-          c.copy(GRASS[Math.max(0, Math.min(5, Math.round(mean)))]!).multiply(MEADOW[world.climate.season]);
-          if (mean < 0) c.lerp(LOW, Math.min(1, -mean / 6));
-          if (range === 2) c.lerp(DIRT, 0.35);
-          else if (range >= 3) c.lerp(CLIFF, range === 3 ? 0.7 : 0.95);
-          c.lerp(ROCKY, high * 0.8);
-        }
-        c.lerp(PEAK, THREE.MathUtils.clamp((mean - 9) / 6, 0, 1) * 0.7);
-      }
-      // jemná šachovnice, aby byly čtverce čitelné
-      c.multiplyScalar(((x + y) % 2 ? 0.96 : 1.03) * (0.97 + 0.06 * hash(x, y)));
-      // Čtverec se zdí se dělí po polovinách buněk, aby šel uprostřed kolmo uříznout.
+      const own = colorOf(x, y);
+      const range = Math.max(...world.corners(x, y)) - Math.min(...world.corners(x, y));
+      if (world.isSlanted(x, y)) { slantedTile(world, x, y, (p, side) => { pos.push(...p); const k = side ? besideColor(x, y, ...side) : CLIFF; col.push(k.r, k.g, k.b); }); continue; }
       const cut = world.isCut(x, y);
       tileCells(world, x, y, (a, b, d, e, i, j) => {
           const [x0, z0, x1, z1] = [a[0], a[2], d[0], d[2]];
           pos.push(...a, ...e, ...d, ...a, ...d, ...b);
+          const c = cut ? besideColor(x, y, (x0 + x1) / 2 - x, (z0 + z1) / 2 - y) : own;
           for (let v = 0; v < 6; v++) col.push(c.r, c.g, c.b);
           if (!cut || range === 0) return;
           // Svislá stěna mezi čtvrtinami; oboustranná, protože nižší může být kterákoli.
@@ -535,6 +559,25 @@ function terrainGeometry(world: World): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.computeVertexNormals();
   return g;
+}
+
+/** Čtverec se šikmou hradbou: trojúhelníky nikde nepřekročí její osu a rozdíl výšek po stranách osy zakryje svislá stěna. */
+function slantedTile(world: World, x: number, y: number, emit: (p: [number, number, number], /** Kde ve čtverci dílek leží; null = svislá stěna. */ side: [number, number] | null) => void): void {
+  const n = SUB * 2;
+  const h = (fx: number, fy: number, rx: number, ry: number): number => world.groundBeside(x, y, fx, fy, rx, ry);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const [a, b, d, e] = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]] as const;
+    for (const t of (i < SUB) === (j < SUB) ? [[a, e, d], [a, d, b]] : [[a, e, b], [b, e, d]]) {
+      const [rx, ry] = [0, 1].map((k) => t.reduce((s, q) => s + q[k]!, 0) / 3 / n) as [number, number];
+      for (const [u, v] of t) emit([x + u! / n, h(u! / n, v! / n, rx, ry), y + v! / n], [rx, ry]);
+    }
+  }
+  for (const [dx, dy] of DIRS) for (let i = 0; i < SUB; i++) {
+    const at = (k: number, o: number): [number, number, number] => { const [fx, fy] = [0.5 + (dx * k) / n, 0.5 + (dy * k) / n]; const [mx, my] = [0.5 + (dx * (i + 0.5)) / n, 0.5 + (dy * (i + 0.5)) / n]; return [x + fx, h(fx, fy, mx - dy * o, my + dx * o), y + fy]; };
+    const [p, q, p2, q2] = [at(i, 0.01), at(i + 1, 0.01), at(i, -0.01), at(i + 1, -0.01)];
+    if (Math.abs(p[1] - p2[1]) + Math.abs(q[1] - q2[1]) < 1e-9) continue;
+    for (const v of [p, q, q2, p, q2, p2, p, q2, q, p, p2, q2]) emit(v, null);
+  }
 }
 
 function arrowGeometry(): THREE.BufferGeometry {
@@ -604,7 +647,8 @@ export class Overlay {
       const tx = t % world.w;
       const ty = Math.floor(t / world.w);
       const c = [[tx, ty], [tx + 1, ty], [tx + 1, ty + 1], [tx, ty + 1]] as const;
-      c.forEach((a, i) => { const b = c[(i + 1) % 4]!; l.push(a[0], y(a[0], a[1]), a[1], b[0], y(b[0], b[1]), b[1]); });
+      const h = world.corners(tx, ty).map((v) => Math.max(deck, v) + 0.02);
+      c.forEach((a, i) => { const j = (i + 1) % 4; const b = c[j]!; l.push(a[0], h[i]!, a[1], b[0], h[j]!, b[1]); });
     }
     const p = verts.flatMap((v) => { const vx = v % (world.w + 1); const vy = Math.floor(v / (world.w + 1)); return [vx, y(vx, vy), vy]; });
     (this.lines.material as THREE.LineBasicMaterial).color.set(ok ? '#fff3b0' : '#ff7a5c');

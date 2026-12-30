@@ -1,10 +1,9 @@
 import { hasClutter, slotKey } from '../sim/clutter';
-import { LEVEL_H } from '../sim/constants';
 import { waterStyle } from '../sim/crafts';
 import { type CutExtra, CUT_EXTRAS, CUT_LOOKS, cutAt, houseCovers, inBody, leanOf, NO_PLASTER, unitTiles } from '../sim/houses';
 import type { RoofShape } from '../sim/rules';
 import { spanHeight, spanTiles, tierHalf, TOWER_HEIGHTS, towerSizeOf } from '../sim/viaducts';
-import { BIG_R, footprint, GATES, gateSize, hasRoof, HEIGHTS, isPassage, isRound, isWaterGate, links, strengthOf, THICKNESS, TOWER_R, towerHeight, TOWERS } from '../sim/walls';
+import { BIG_R, footprint, GATES, gateSize, hasRoof, HEIGHTS, isPassage, isRound, isWaterGate, links, riseOf, strengthOf, THICKNESS, TOWER_R, towerHeight, TOWERS } from '../sim/walls';
 import type { World } from '../sim/world';
 import { houseModel, insetsOf } from './houseModel';
 import { housePlan, materialAt } from './housePlan';
@@ -12,7 +11,7 @@ import { extrasOf, lookOf } from './loggia';
 import { MeshBuilder } from './meshBuilder';
 import { PORCH_DEEP } from './porch';
 
-/** Popis vybrané stavby pro nástroj Prohlížet: rozměry, objem, slohy a zvláštnosti. */
+/** Popis vybrané stavby pro nástroj Vybrat: rozměry, objem, slohy a zvláštnosti. */
 
 /** Kolik metrů měří hrana čtverce. Vychází z očí chodce, které jsou 0,44 čtverce nad zemí. */
 export const METERS = 4;
@@ -224,7 +223,7 @@ function surveyFort(w: World, x0: number, y0: number): Survey {
         tiles.push([i, j]);
       });
     }
-    const high = rule.heights[s.high]! * LEVEL_H;
+    const high = riseOf(rule, s.high);
     const culverts = tiles.filter(([x, y]) => w.structureAt(x, y)!.culvert).length;
     return {
       title: s.ruined ? 'Trosky hradby' : 'Úsek hradby', tiles: [...seen],

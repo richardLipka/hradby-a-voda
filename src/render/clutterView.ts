@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { CENTER, edgeAt, FLOAT, SLOTS } from '../sim/clutter';
+import { CENTER, edgeAt, FLOAT, landAt, SLOTS } from '../sim/clutter';
+import { type Edge, edgeAbove, edgeOf, footOf, PIER_HALF, pierAt } from '../sim/edges';
 import { rampartProblem, rampartSpot } from '../sim/ramparts';
 import { roadAt } from '../sim/roads';
 import { courtyards, houseStyle, SIDES } from '../sim/houses';
@@ -28,6 +29,8 @@ export class ClutterView {
   private seen = '';
   /** Hladina, na které plavou lodě a stojí mola; po vyschnutí platí pro mola poslední známá. */
   private readonly levels = new Map<number, number>();
+  /** Kam sahají schody a žebříky; mění se s hladinou pod hranou. */
+  private readonly feet = new Map<number, number>();
   private levelTick = -1;
   private levelRev = 0;
   private readonly flame: THREE.BufferGeometry;
@@ -46,8 +49,14 @@ export class ClutterView {
     if (this.levelTick >= 0 && w.tick >= this.levelTick && w.tick - this.levelTick < 15 && this.seen.startsWith(`${w.rev.clutter},`)) return;
     this.levelTick = w.tick;
     for (const [k, kind] of w.clutter) {
-      if (!w.rules.clutter.items[kind]?.water) continue;
       const t = Math.floor(k / SLOTS);
+      if (w.rules.clutter.items[kind]?.edge !== undefined) {
+        const e = edgeOf(w, t % w.w, Math.floor(t / w.w), k % SLOTS, this.levels.get(t));
+        const [foot, was] = [e && footOf(w, e), this.feet.get(k)];
+        if (foot !== null && (was === undefined || Math.abs(was - foot) > 0.08)) { this.feet.set(k, foot); this.levelRev++; }
+        continue;
+      }
+      if (!w.rules.clutter.items[kind]?.water) continue;
       const now = waterTop(w, t % w.w, Math.floor(t / w.w), isPier(w, kind) || isPile(kind) ? this.levels.get(t) : undefined, isPier(w, kind) || isPile(kind));
       const old = this.levels.get(t);
       if (old === undefined || Math.abs(old - now) > 0.04) { this.levels.set(t, now); this.levelRev++; }
@@ -61,7 +70,7 @@ export class ClutterView {
     const { world: w } = this;
     this.fires.clear();
     for (const [key, kind] of w.clutter) for (const [x, y, z, k] of FIRES[kind] ?? []) {
-      const { at, turn } = standOf(w, key, kind);
+      const { at, turn } = standOf(w, key, kind, this.levels.get(Math.floor(key / SLOTS)));
       const mesh = new THREE.Mesh(this.flame, this.mat);
       mesh.position.set(at[0] + x * Math.cos(turn) + z * Math.sin(turn), at[1] + y, at[2] - x * Math.sin(turn) + z * Math.cos(turn));
       mesh.userData.size = k;
@@ -102,14 +111,14 @@ export class ClutterView {
       for (let y = cy - 1; y <= cy + CHUNK; y++) for (let x = cx - 1; x <= cx + CHUNK; x++) {
         if (!w.isLand(x, y)) continue;
         const s = w.structureAt(x, y);
-        near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof].join()) : '');
+        near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof].join()) : '');
       }
-      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${along[t]}`).join()}`;
+      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${along[t]}`).join()}`;
       const old = this.chunks.get(k);
       if (old?.key === sign) continue;
       const solid = new MeshBuilder();
       const soft = new MeshBuilder();
-      for (const [i, kind] of l.items) placeItem(solid, w, i, kind, pools.get(i), levelOf(Math.floor(i / SLOTS)), true);
+      for (const [i, kind] of l.items) placeItem(solid, w, i, kind, pools.get(i), levelOf(Math.floor(i / SLOTS)), true, this.feet.get(i));
       for (const [e, kind] of l.fences) placeFence(solid, w, e, kind);
       for (const t of l.fields) {
         const [x, y] = [t % w.w, Math.floor(t / w.w)];
@@ -152,6 +161,7 @@ const TURN = SIDES.map(([dx, dy]) => Math.atan2(dx, -dy));
 /** Molo po vyschnutí nespadne na dno, loď ano. */
 const isPier = (w: World, kind: string): boolean => w.rules.clutter.items[kind]?.joins === true;
 const isPile = (kind: string): boolean => kind.startsWith('kuly') || kind === 'lavka_kozeluh';
+const onPier = (w: World, key: number): boolean => { const t = Math.floor(key / SLOTS); return pierAt(w, t % w.w, Math.floor(t / w.w)) !== null; };
 /** Hladina uprostřed čtverce; bez vody dno, u mola naposledy známá výška. */
 function waterTop(w: World, x: number, y: number, last?: number, stands = false): number {
   const g = w.ground(x + 0.5, y + 0.5);
@@ -223,21 +233,31 @@ export function poolsOf(w: World, clutter: ReadonlyMap<number, string>, level: (
 }
 
 /** Kde věc stojí a jak je natočená. */
-function standOf(w: World, key: number, kind: string): { at: [number, number, number]; turn: number } {
+function standOf(w: World, key: number, kind: string, level?: number): { at: [number, number, number]; turn: number; edge?: Edge } {
   const t = Math.floor(key / SLOTS);
   const slot = key % SLOTS;
   const [x, y] = [t % w.w, Math.floor(t / w.w)];
   if (slot >= CENTER) return { at: [x + 0.5, w.ground(x + 0.5, y + 0.5), y + 0.5], turn: ((slot - CENTER) * Math.PI) / 2 };
   const [dx, dy] = SIDES[slot]!;
   if (w.rules.clutter.items[kind]?.rampart && w.structureAt(x, y) && rampartProblem(w, x, y, slot) === null) { const p = rampartSpot(w, x, y, slot); return { at: [p.x, p.h, p.z], turn: TURN[slot]! }; }
+  const rule = w.rules.clutter.items[kind];
+  if (rule?.water) {
+    const e = edgeAbove(w, x, y, slot);
+    if (e && (e.pier || w.bevels[w.tile(x, y)])) { const by = e.pier ? 0.03 : 0.06; return { at: [e.px + e.out[0] * by, e.deck, e.pz + e.out[1] * by], turn: Math.atan2(-e.out[0], e.out[1]) }; }
+  } else if (rule) {
+    const e = edgeOf(w, x, y, slot, pierAt(w, x, y) ? level : undefined);
+    // Věci stojí za obrubníkem, schody a žebříky visí přímo z hrany.
+    if (e && (rule.edge !== undefined || e.pier || w.bevels[w.tile(x, y)])) { const by = rule.edge !== undefined ? 0 : e.pier ? -0.02 : -0.06; return { at: [e.px + e.out[0] * by, e.deck, e.pz + e.out[1] * by], turn: Math.atan2(e.out[0], -e.out[1]), edge: e }; }
+  }
   const off = 0.5 + (w.fences.size > 0 && fenced(w, x, y, slot) ? -0.09 : reach(w, x, y, slot));
   const [px, pz] = [x + 0.5 + dx * off, y + 0.5 + dy * off];
   return { at: [px, w.ground(px - dx * 0.12, pz - dy * 0.12), pz], turn: TURN[slot]! };
 }
 /** level = hladina pro věci na vodě; cold = plameny se kreslí zvlášť. */
-function placeItem(m: MeshBuilder, w: World, key: number, kind: string, pool: Pool | undefined, level: number, cold = false): void {
-  const one = modelOf(kind, { seed: key % 9973, season: w.climate.season, pool, cold });
-  const { at, turn } = standOf(w, key, kind);
+function placeItem(m: MeshBuilder, w: World, key: number, kind: string, pool: Pool | undefined, level: number, cold = false, foot?: number): void {
+  const { at, turn, edge } = standOf(w, key, kind, level);
+  const quay = !edge ? undefined : edge.pier === 'molo_prkna' ? 'wood' as const : edge.pier || landAt(w, edge.x, edge.y) === 'poust' ? 'sand' as const : 'stone' as const;
+  const one = modelOf(kind, { seed: key % 9973, season: w.climate.season, pool, cold, ...(edge ? { quay, foot: (foot ?? footOf(w, edge)) - edge.deck, room: edge.pier ? 2 * PIER_HALF : 0.92 } : {}) });
   m.stamp(one, at[0], w.rules.clutter.items[kind]?.water ? pool?.level ?? level : at[1], at[2], pool ? 0 : turn);
 }
 const fenced = (w: World, x: number, y: number, d: number): boolean => w.fences.has(w.tile(x + Math.min(0, SIDES[d]![0]), y + Math.min(0, SIDES[d]![1])) * 2 + (d % 2));

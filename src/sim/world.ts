@@ -9,12 +9,14 @@ import { type Area, furnish, type FurnishWish } from './furnish';
 import { Rng } from './rng';
 import { evaporationAt, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
 import { along, bridgeAt, bridgeDir, endToward, spanOf } from './bridges';
-import { canRoof, isFort, isRound, arm, costOf, crest, crestMiddle, footprint, DOOR_AUTO, DOOR_NONE, gateSize, groundDoor, groupBase, hasWalk, isPassage, isTower, links, structure, towerTop, walkHeight, isGateSide, isWaterGate, walkwayCost, WATER_GATE, WIDE_WATER_GATE, waterGateTop, type WallSpec } from './walls';
+import { BATTLEMENT, HEIGHTS, canRoof, riseOf, stepsOnto, isFort, isRound, arm, costOf, crest, crestMiddle, footprint, DOOR_AUTO, DOOR_NONE, gateSize, groundDoor, groupBase, hasWalk, isPassage, isTower, links, structure, towerTop, walkHeight, isGateSide, isWaterGate, walkwayCost, WATER_GATE, WIDE_WATER_GATE, waterGateTop, type WallSpec } from './walls';
 import {
   type EndLook, isLoose, allPiers, pierHalf, bridgeTowerCost, clearBelow, deckMiddle, deckOf, deckSpot, isDeck, isMiddle, landing, laneOf, pierBetween, planSpan, reachOf, sliceOf, spanTiles, TIER_H, tierHalf, tiersOf, towerAt, towerBeside,
   houseOnSpan, housesOnSlice, type Viaduct, wallOnSpan,
 } from './viaducts';
 import { type CutExtra, type CutLook, cutAt, cutProblem, type DoorKind, doorProblem, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
+import { baseOf, edgeOf, pierAt } from './edges';
+import { bevelAt, bevelHeight, isQuay, NO_QUAY, onBevel, quayLevels, type QuayWish, stepBetween } from './quays';
 import { NO_CRAFT, pondPiers, settleRaces, shoreChanges } from './crafts';
 import { Water } from './water';
 
@@ -78,6 +80,15 @@ export interface Unit {
   working: boolean;
 }
 
+/** Příznaky řezu čtverce nad čtyřmi bity pravoúhlých ramen: vede jím šikmá hradba, nebo se jí jen dotýká rohem. */
+const SLANTED = 16;
+const BESIDE = 32;
+/** Rohy čtverce v pořadí SZ, SV, JV, JZ: posun bodu a směr od středu. */
+const CORNER_AT = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
+const CORNER_DIR = [5, 7, 1, 3];
+/** Směr k hraně mezi rohem c a následujícím. */
+const EDGE_DIR = [6, 0, 2, 4];
+
 /** Počasí na mapě. Déšť je výška vody za sekundu. */
 export interface Climate { temperature: number; rain: number; soaking: boolean; evaporation: boolean; season: Season; /** Hodina od 0 do 24. */ time: number; /** Plyne čas, nebo stojí? */ flows: boolean }
 /** Mapy bez údaje o počasí mají jen čistou vodu: neprší, nic se nevsakuje ani neodpařuje. */
@@ -118,6 +129,8 @@ export type Command =
   /** Přidá nebo sundá střechu věže, větší brány nebo mostní věže. */
   | { type: 'roof'; tile: number; on: boolean }
   | { type: 'culvert'; tile: number; on: boolean }
+  /** Změní výšku hotové hradby a ostatní nechá; pořadí podle HEIGHTS. */
+  | { type: 'wallHigh'; tiles: number[]; high: number }
   /** Přidá nebo sundá lávku na vratech vodní brány. */
   | { type: 'walkway'; tile: number; on: boolean; free: boolean }
   /** Nová sada druhů hradeb z editoru. */
@@ -130,14 +143,18 @@ export type Command =
   | { type: 'sculpt'; verts: number[]; levels: number[] }
   | { type: 'soil'; tiles: number[]; soil: string }
   /** Položí cestu nebo dlažbu ze souboru roads.json; null ji odstraní. Mozaika si nese svůj vzor. */
-  | { type: 'road'; tiles: number[]; road: string | null; mosaic?: Mosaic }
+  | { type: 'road'; tiles: number[]; road: string | null; mosaic?: Mosaic; /** Kde z dlažby vznikne nábřeží, výchozí je auto. */ quay?: QuayWish; /** Úroveň nábřeží, null = podle břehu. */ quayLevel?: number | null }
+  /** Zvedne dlažbu na nábřeží v dané úrovni, null ji vrátí na terén. */
+  | { type: 'quay'; tiles: number[]; level: number | null }
+  /** Změní rostlinu na místě; pořadí je v seznamu čtverce, remove ji odstraní. */
+  | { type: 'treeSet'; tile: number; index: number; size?: number; state?: TreeState; forest?: boolean; remove?: boolean }
   /** Nová sada povrchů z editoru. */
   | { type: 'soilRules'; soils: Record<string, SoilRule> }
   | { type: 'climate'; change: Partial<Climate> }
   | { type: 'source'; tile: number; rate: number }
   /** Odstraní pramen a nechá na místě všechno ostatní. */
   | { type: 'dry'; tile: number }
-  | { type: 'erase'; tiles: number[]; /** Dům zbourat celý, jinak se strhne jen horní podlaží. */ whole?: boolean }
+  | { type: 'erase'; tiles: number[]; /** Dům zbourat celý, jinak se strhne jen horní podlaží. */ whole?: boolean; /** Jen vybavení, ploty a pole, i na hradbách. */ clutterOnly?: boolean }
   | { type: 'move'; unit: number; x: number; y: number; up?: boolean }
   | { type: 'gather'; unit: number; tile: number };
 
@@ -163,6 +180,8 @@ export interface MapFile {
   roads?: string[];
   /** Vzory mozaikové dlažby a čtverce, na kterých leží; mozaika bez záznamu má výchozí vzor. */
   mosaics?: LaidMosaic[];
+  /** Nábřeží: trojice x, y a úroveň. */
+  quays?: number[];
   /** Pole: řádky písmen podle clutter.json, tečka = nic. */
   fields?: string[];
   /** Drobnosti podle druhu: trojice x, y, místo na čtverci. */
@@ -204,6 +223,7 @@ export interface SaveFile {
   soils?: string[];
   roads?: string[];
   mosaics?: LaidMosaic[];
+  quays?: number[];
   fields?: string[];
   clutter?: ClutterKinds;
   fences?: ClutterKinds;
@@ -244,6 +264,10 @@ export class World {
   readonly mosaics: Mosaic[] = [DEFAULT_MOSAIC];
   /** Který vzor na čtverci leží; platí jen tam, kde je mozaiková dlažba. */
   readonly inlay: Uint8Array;
+  /** Úroveň nábřeží, nebo NO_QUAY. */
+  readonly quays: Int8Array;
+  /** Šikmé hrany nábřeží: 0, nebo číslo zakrytého rohu + 1. Neukládají se, plynou ze sousedních čtverců. */
+  readonly bevels: Uint8Array;
   rules: Rules;
   climate: Climate;
   readonly structures: (Structure | null)[];
@@ -265,6 +289,8 @@ export class World {
   /** Čítače změn, podle nich grafika pozná, co má překreslit. */
   /** Kudy čtvercem vede zeď (bity východ 1, jih 2, západ 4, sever 8): podél ní je terén kolmo uříznutý. */
   private readonly cuts: Uint8Array;
+  /** Body mřížky, přes které vede šikmá hradba: 1 od severozápadu k jihovýchodu, 2 od severovýchodu k jihozápadu. */
+  private readonly slants: Uint8Array;
   readonly rev = { terrain: 0, structures: 0, trees: 0, rocks: 0, sources: 0, soils: 0, roads: 0, clutter: 0 };
   private nextUnit = 1;
 
@@ -281,11 +307,15 @@ export class World {
     this.roads = new Uint8Array(tiles);
     this.inlay = new Uint8Array(tiles);
     this.readRoads(map.roads, map.mosaics);
+    this.quays = new Int8Array(tiles);
+    this.bevels = new Uint8Array(tiles);
+    this.readQuays(map.quays);
     this.cropIds = Object.keys(this.rules.clutter.crops);
     this.fields = new Uint8Array(tiles);
     this.readClutter(map);
     this.climate = climateOf(map.climate);
     this.cuts = new Uint8Array(tiles);
+    this.slants = new Uint8Array((this.w + 1) * (this.h + 1));
     this.over = new Uint16Array(tiles);
     this.structures = new Array<Structure | null>(tiles).fill(null);
     this.trees = Array.from({ length: tiles }, () => []);
@@ -325,6 +355,7 @@ export class World {
     }
     this.refreshBed(0, 0, this.w - 1, this.h - 1);
     this.dropLoose(0, 0, this.w - 1, this.h - 1);
+    this.tidyStone(this.roads.keys());
     this.events.length = 0;
     for (const r of map.water ?? []) {
       for (let cy = r.y * SUB; cy < (r.y + r.h) * SUB; cy++) {
@@ -424,13 +455,74 @@ export class World {
     const ty = Math.min(this.h - 1, Math.max(0, Math.floor(y)));
     const fx = x - tx;
     const fy = y - ty;
-    if (this.cuts[ty * this.w + tx] !== 0) return this.groundPart(tx, ty, fx, fy, fx >= 0.5, fy >= 0.5);
+    if (this.quays[ty * this.w + tx] !== NO_QUAY) return this.corners(tx, ty)[0];
+    if (this.bevels[ty * this.w + tx] !== 0 && onBevel(this.bevels[ty * this.w + tx]!, fx, fy)) return bevelHeight(this, tx, ty);
+    const m = this.cuts[ty * this.w + tx]!;
+    if ((m & SLANTED) !== 0) return this.groundBeside(tx, ty, fx, fy, fx, fy);
+    if (m === BESIDE) {
+      const k = this.corners(tx, ty);
+      return (k[0] * (1 - fx) + k[1] * fx) * (1 - fy) + (k[3] * (1 - fx) + k[2] * fx) * fy;
+    }
+    if (m !== 0) return this.groundPart(tx, ty, fx, fy, fx >= 0.5, fy >= 0.5);
     const a = this.vertexHeight(tx, ty) * (1 - fx) + this.vertexHeight(tx + 1, ty) * fx;
     const b = this.vertexHeight(tx, ty + 1) * (1 - fx) + this.vertexHeight(tx + 1, ty + 1) * fx;
     return a * (1 - fy) + b * fy;
   }
 
-  isCut(x: number, y: number): boolean { return this.cuts[this.tile(x, y)] !== 0; }
+  isCut(x: number, y: number): boolean { return (this.cuts[this.tile(x, y)]! & (SLANTED | 15)) !== 0; }
+  /** Vede čtvercem šikmá hradba? Pak terén neřeže po čtvrtinách, ale i podél úhlopříček. */
+  isSlanted(x: number, y: number): boolean { return (this.cuts[this.tile(x, y)]! & SLANTED) !== 0; }
+  /** Leží bod mřížky přímo pod šikmou hradbou? Jeho úroveň pak není vidět, z každé strany pokračuje terén od sousedních bodů. */
+  isUnderWall(vx: number, vy: number): boolean { return this.slants[vy * (this.w + 1) + vx] !== 0; }
+
+  /** Výška bodu pod šikmou hradbou z jedné strany: průměr dvou sousedních bodů, které na ní leží. Směry a, b jsou z DIRS. */
+  private besideHeight(vx: number, vy: number, a: number, b: number): number {
+    const at = (d: number): number => this.vertexHeight(vx + DIRS[(d + 8) % 8]![0], vy + DIRS[(d + 8) % 8]![1]);
+    return (at(a) + at(b)) / 2;
+  }
+
+  /**
+   * Terén ve čtverci se šikmou hradbou, jak pokračuje od místa (rx, ry) uvnitř čtverce. Ramena hradby dělí čtverec na výseče,
+   * každá vidí jen své rohy a chybějící si doplní rovně, takže výškový rozdíl zůstane kolmo pod zdí.
+   */
+  groundBeside(tx: number, ty: number, fx: number, fy: number, rx: number, ry: number): number {
+    const m = this.cuts[ty * this.w + tx]!;
+    const W = this.w + 1;
+    const raw = this.rawCorners(tx, ty);
+    const slanted = CORNER_DIR.map((_, c) => this.slants[(ty + CORNER_AT[c]![1]) * W + tx + CORNER_AT[c]![0]] === (c % 2 === 0 ? 1 : 2));
+    const arms: number[] = [];
+    for (let d = 0; d < 8; d++) if (d % 2 === 0 ? (m & (1 << (d / 2))) !== 0 : slanted[CORNER_DIR.indexOf(d)]) arms.push(d);
+    const at = ((Math.atan2(ry - 0.5, rx - 0.5) / (Math.PI / 4)) + 8) % 8;
+    /** Roh c z té strany svého ramene, která leží po směru (1) nebo proti směru (−1) hodin. */
+    const side = (c: number, s: 1 | -1): number => this.besideHeight(tx + CORNER_AT[c]![0], ty + CORNER_AT[c]![1], CORNER_DIR[c]! + s, CORNER_DIR[c]! + 3 * s);
+    const mix = (k: readonly number[]): number => (k[0]! * (1 - fx) + k[1]! * fx) * (1 - fy) + (k[3]! * (1 - fx) + k[2]! * fx) * fy;
+    if (arms.length === 1) {
+      // Zeď, která ve čtverci končí: řez se k jejímu konci ztratí ve svahu.
+      const c = CORNER_DIR.indexOf(arms[0]!);
+      const [a, b] = [CORNER_AT[c]![0] === 1 ? fx : 1 - fx, CORNER_AT[c]![1] === 1 ? fy : 1 - fy];
+      const t = Math.min(1, Math.max(0, 2 * Math.max(a, b) - 1));
+      const k = [...raw];
+      k[c] = raw[c]! + (side(c, (at - arms[0]! + 8) % 8 < 4 ? 1 : -1) - raw[c]!) * t;
+      return mix(k);
+    }
+    let from = arms[arms.length - 1]!;
+    for (const d of arms) if (d <= at) from = d;
+    const span = Math.min(...arms.map((d) => (d - from + 8) % 8 || 8));
+    const seen = CORNER_DIR.map((d, c): number | null => {
+      const o = (d - from + 8) % 8;
+      if (o === 0) return side(c, 1);
+      return o < span ? raw[c]! : o === span ? side(c, -1) : null;
+    });
+    const k = seen.map((v, c) => {
+      if (v !== null) return v;
+      const [p, q, far] = [seen[(c + 3) % 4]!, seen[(c + 1) % 4]!, seen[(c + 2) % 4]!];
+      // Přes rovné rameno pokračuje terén vodorovně, stejně jako v sousedním čtverci s rovnou hradbou.
+      if (p !== null && arms.includes(EDGE_DIR[(c + 3) % 4]!)) return p;
+      if (q !== null && arms.includes(EDGE_DIR[c]!)) return q;
+      return p !== null && q !== null ? (far !== null ? p + q - far : (p + q) / 2) : p ?? q ?? far!;
+    });
+    return mix(k);
+  }
 
   /**
    * Terén uvnitř čtverce se zdí, z pohledu zadané čtvrtiny. Rohy za zdí čtvrtina „nevidí“ a nahradí je svými,
@@ -460,7 +552,34 @@ export class World {
     return t <= 0 ? plain : plain + (mix(hh, vv, oo) - plain) * t;
   }
 
+  /** Rohy čtverce SZ, SV, JV, JZ. Roh, přes který vede šikmá hradba, platí z té její strany, na které čtverec leží. */
   corners(x: number, y: number): [number, number, number, number] {
+    const k = this.rawCorners(x, y);
+    const quay = this.quays[this.tile(x, y)]!;
+    if (quay !== NO_QUAY) { const h = Math.max(quay * LEVEL_H, ...k); return [h, h, h, h]; }
+    if (this.cuts[this.tile(x, y)] !== BESIDE) return k;
+    for (let c = 0; c < 4; c++) {
+      const [vx, vy] = [x + CORNER_AT[c]![0], y + CORNER_AT[c]![1]];
+      // Z rohu míří k tomuhle čtverci opačný směr; jeho dva sousední body leží po stranách téhož čtverce.
+      if (this.isUnderWall(vx, vy)) k[c] = this.besideHeight(vx, vy, CORNER_DIR[c]! + 3, CORNER_DIR[c]! + 5);
+    }
+    return k;
+  }
+
+  /** Nejnižší místo čtverce, kam až musí sahat zdivo. */
+  lowest(x: number, y: number): number {
+    const k = this.rawCorners(x, y);
+    if (this.isSlanted(x, y)) for (let c = 0; c < 4; c++) {
+      const [vx, vy] = [x + CORNER_AT[c]![0], y + CORNER_AT[c]![1]];
+      if (this.isUnderWall(vx, vy)) k.push(this.besideHeight(vx, vy, CORNER_DIR[c]! + 1, CORNER_DIR[c]! + 3), this.besideHeight(vx, vy, CORNER_DIR[c]! - 1, CORNER_DIR[c]! - 3));
+    }
+    return Math.min(...k);
+  }
+
+  /** Úrovně rohů čtverce v terénu, i pod nábřežím. */
+  rawLevels(t: number): number[] { const [x, y] = [t % this.w, Math.floor(t / this.w)]; return CORNER_AT.map(([i, j]) => this.levels[(y + j) * (this.w + 1) + x + i]!); }
+
+  private rawCorners(x: number, y: number): [number, number, number, number] {
     return [this.vertexHeight(x, y), this.vertexHeight(x + 1, y), this.vertexHeight(x + 1, y + 1), this.vertexHeight(x, y + 1)];
   }
 
@@ -553,6 +672,15 @@ export class World {
 
   /** Přepočítá zářezy v terénu a dno vody pro čtverce v zadaném rozsahu. */
   private refreshBed(x0: number, y0: number, x1: number, y1: number): void {
+    const W = this.w + 1;
+    /** Vede ze čtverce hradba šikmo ve směru d po zemi? */
+    const slants = (x: number, y: number, d: number): boolean => this.isLand(x, y) && isFort(this.structureAt(x, y)) && isFort(this.structureAt(x + DIRS[d]![0], y + DIRS[d]![1])) && !this.viaductAt(x, y) && links(this, x, y)[d]!;
+    for (let y = Math.max(1, y0 - 1); y <= Math.min(this.h - 1, y1 + 2); y++) for (let x = Math.max(1, x0 - 1); x <= Math.min(this.w - 1, x1 + 2); x++) {
+      const now = slants(x - 1, y - 1, 1) ? 1 : slants(x, y - 1, 3) ? 2 : 0;
+      if (this.slants[y * W + x] === now) continue;
+      this.slants[y * W + x] = now;
+      this.rev.terrain++;
+    }
     for (let y = Math.max(1, y0 - 1); y <= Math.min(this.h - 2, y1 + 1); y++) {
       for (let x = Math.max(1, x0 - 1); x <= Math.min(this.w - 2, x1 + 1); x++) {
         const t = this.tile(x, y);
@@ -560,15 +688,30 @@ export class World {
         let m = 0;
         // Hradba na mostě terén neřeže a břehová hradba ho neřeže směrem k mostu.
         if (isFort(s) && !this.viaductAt(x, y)) links(this, x, y).forEach((on, d) => { if (on && d % 2 === 0 && !this.viaductAt(x + DIRS[d]![0], y + DIRS[d]![1])) m |= 1 << (d / 2); });
+        const under = CORNER_AT.map(([i, j]) => this.slants[(y + j) * W + x + i]!);
+        if (under.some((v, c) => v === (c % 2 === 0 ? 1 : 2))) m |= SLANTED; else if (under.some((v) => v !== 0)) m = BESIDE;
+        // Nábřeží je rovné, pod zdí na něm není co řezat.
+        if (this.quays[t] !== NO_QUAY) m = 0;
         if (this.cuts[t] === m) continue;
         this.cuts[t] = m;
         const k = this.corners(x, y);
         if (Math.max(...k) > Math.min(...k)) this.rev.terrain++;
       }
     }
+    // Šikmá hrana závisí na sousedech, takže se může změnit i kousek za oblastí.
+    const bent: number[] = [];
+    for (let y = Math.max(1, y0 - 1); y <= Math.min(this.h - 2, y1 + 1); y++) for (let x = Math.max(1, x0 - 1); x <= Math.min(this.w - 2, x1 + 1); x++) {
+      const t = this.tile(x, y);
+      const now = bevelAt(this, x, y);
+      if (this.bevels[t] === now) continue;
+      this.bevels[t] = now;
+      this.rev.terrain++;
+      if (x < x0 || x > x1 || y < y0 || y > y1) bent.push(t);
+    }
     for (let y = Math.max(0, y0); y <= Math.min(this.h - 1, y1); y++) {
       for (let x = Math.max(0, x0); x <= Math.min(this.w - 1, x1); x++) this.refreshTileBed(x, y);
     }
+    for (const t of bent) this.refreshTileBed(t % this.w, Math.floor(t / this.w));
   }
 
   private refreshTileBed(x: number, y: number): void {
@@ -642,7 +785,7 @@ export class World {
         for (let k = -mid; k <= mid; k++) if (houseCovers(this, x + dx, y + dy, dx !== 0 ? 0 : part(mid + k), dy !== 0 ? 0 : part(mid + k), 0)) for (let v = s.thick === 2 ? 2 : 1; v <= mid; v++) raise(mid + dx * v + k * Math.abs(dy), mid + dy * v + k * Math.abs(dx), z);
       });
       if (s.type === 'wall') {
-        const z = crestMiddle(this, x, y) + this.rules.walls[s.kind]!.heights[s.high]! * LEVEL_H;
+        const z = crestMiddle(this, x, y) + riseOf(this.rules.walls[s.kind]!, s.high);
         const r = s.thick === 2 ? 1 : 0;
         for (let cy = mid - r; cy <= mid + r; cy++) for (let cx = mid - r; cx <= mid + r; cx++) raise(cx, cy, z);
         if (s.culvert) {
@@ -653,7 +796,7 @@ export class World {
             const cy = mid + (across === 0 ? 0 : k);
             const px = x + (cx + 0.5) * DX;
             const py = y + (cy + 0.5) * DX;
-            top[cy * SUB + cx] = Math.min(this.ground(px - 0.01, py - 0.01), this.ground(px + 0.01, py + 0.01));
+            top[cy * SUB + cx] = Math.min(this.ground(px - 0.01, py - 0.01), this.ground(px + 0.01, py + 0.01), ...(this.isSlanted(x, y) ? [this.ground(px - 0.01, py + 0.01), this.ground(px + 0.01, py - 0.01)] : []));
           }
           pipe = flowOf(this.rules.walls[s.kind]!, 'culvertFlow');
         }
@@ -720,7 +863,7 @@ export class World {
         const i = (y * SUB + cy) * this.water.nx + x * SUB + cx;
         this.water.setBed(i, z, !this.isLand(x, y) && z < SEA_LEVEL);
         this.water.setPipe(i, cy * SUB + cx === leak ? pipe : 0);
-        const covered = z > ground(cx, cy); // střecha ani zeď vodu nevsákne
+        const covered = z > ground(cx, cy) || isQuay(this, x, y) || onBevel(this.bevels[this.tile(x, y)]!, (cx + 0.5) * DX, (cy + 0.5) * DX); // střecha ani zeď vodu nevsákne
         this.water.soak[i] = covered ? 0 : soil.soak;
         this.water.capacity[i] = soil.capacity;
         this.water.deep[i] = soil.deep;
@@ -933,6 +1076,7 @@ export class World {
     if (x1 < x0) return;
     this.refreshBed(x0 - 2, y0 - 2, x1 + 1, y1 + 1);
     for (const unit of houses.values()) this.refreshHouses(unit);
+    this.dropQuays(x0 - 1, y0 - 1, x1, y1);
     this.rev.terrain++;
     this.dropLoose(x0 - 3, y0 - 3, x1 + 2, y1 + 2);
   }
@@ -942,6 +1086,7 @@ export class World {
     this.refreshBed(vx - 2, vy - 2, vx + 1, vy + 1);
     // Podlaha domu se řídí nejvyšším rohem pod celým domem, i když leží dál.
     for (const [x, y] of [[vx - 1, vy - 1], [vx, vy - 1], [vx - 1, vy], [vx, vy]] as const) if (this.isLand(x, y)) this.refreshHouses(unitTiles(this, x, y));
+    this.dropQuays(vx - 1, vy - 1, vx, vy);
     this.rev.terrain++;
     this.dropLoose(vx - 3, vy - 3, vx + 2, vy + 2);
   }
@@ -959,6 +1104,104 @@ export class World {
   }
 
   /** Proč na čtverec nejde rostlinu zasadit; null = jde to. */
+  private readQuays(list: number[] | undefined): void {
+    this.quays.fill(NO_QUAY);
+    for (let i = 0; i + 2 < (list?.length ?? 0); i += 3) if (this.isLand(list![i]!, list![i + 1]!)) this.quays[this.tile(list![i]!, list![i + 1]!)] = clampLevel(list![i + 2]!);
+  }
+  private writeQuays(): number[] { return [...this.quays].flatMap((v, t) => (v === NO_QUAY ? [] : [t % this.w, Math.floor(t / this.w), v])); }
+
+  private setQuay(t: number, level: number): boolean {
+    if (this.quays[t] === level) return false;
+    const [x, y] = [t % this.w, Math.floor(t / this.w)];
+    const before = this.ground(x + 0.5, y + 0.5);
+    this.quays[t] = level;
+    this.refreshBed(x - 1, y - 1, x + 1, y + 1);
+    // Čluny na dlažbu nepatří, a co stálo na zrušeném nábřeží, by skončilo pod vodou.
+    const sunk = level === NO_QUAY && before - this.ground(x + 0.5, y + 0.5) > 0.25;
+    for (let s = 0; s < SLOTS; s++) {
+      const kind = this.clutter.get(t * SLOTS + s);
+      if (kind === undefined) continue;
+      const water = itemRule(this, kind)?.water === true;
+      if (level === NO_QUAY ? sunk && !water : water) { this.clutter.delete(t * SLOTS + s); this.rev.clutter++; }
+    }
+    this.tidyEdges(x - 1, y - 1, x + 1, y + 1);
+    if (sunk) SIDES.forEach(([dx, dy], d) => { if (!isQuay(this, x + dx, y + dy) && this.fences.delete(edgeKey(this, x, y, d))) this.rev.clutter++; });
+    if (this.structures[t]?.type === 'house') this.refreshHouses(unitTiles(this, x, y));
+    this.rev.terrain++;
+    return true;
+  }
+  /** Kamenné věci, pod kterými je teď dřevo, vymění za dřevěné; které náhradu nemají, zmizí. */
+  private tidyStone(tiles: Iterable<number>): number {
+    let gone = 0;
+    if (this.clutter.size > 0) for (const t of tiles) {
+      const [x, y] = [t % this.w, Math.floor(t / this.w)];
+      if (!this.isLand(x, y) || !hasClutter(this, t) || baseOf(this, x, y) !== 'wood') continue;
+      for (let s = 0; s < SLOTS; s++) {
+        const kind = this.clutter.get(t * SLOTS + s);
+        const rule = kind === undefined ? undefined : itemRule(this, kind);
+        if (!rule?.stone) continue;
+        if (rule.wood) this.clutter.set(t * SLOTS + s, rule.wood); else { this.clutter.delete(t * SLOTS + s); gone++; }
+        this.rev.clutter++;
+      }
+    }
+    return gone;
+  }
+  /** Schody bez hrany, věci bez mola a lodě pod šikmou dlažbou zmizí. */
+  private tidyEdges(x0: number, y0: number, x1: number, y1: number): void {
+    if (this.clutter.size === 0) return;
+    for (let y = Math.max(1, y0); y <= Math.min(this.h - 2, y1); y++) for (let x = Math.max(1, x0); x <= Math.min(this.w - 2, x1); x++) {
+      const t = this.tile(x, y);
+      const bevel = this.bevels[t]!;
+      for (let s = 0; s < SLOTS; s++) {
+        const kind = this.clutter.get(t * SLOTS + s);
+        const rule = kind === undefined ? undefined : itemRule(this, kind);
+        if (!rule || rule.rampart) continue;
+        const gone = rule.water ? bevel !== 0 && !rule.joins && s !== (bevel + 1) % 4
+          : s < CENTER && (pierAt(this, x, y) ? pierAt(this, x + SIDES[s]![0], y + SIDES[s]![1]) !== null : !edgeOf(this, x, y, s) && (rule.edge !== undefined || (!isQuay(this, x, y) && this.depthAt(x + 0.5, y + 0.5) > 0.1)));
+        if (gone) { this.clutter.delete(t * SLOTS + s); this.rev.clutter++; }
+      }
+    }
+  }
+  /** Voda, kterou nábřeží zvedlo s sebou, se odsune do okolní hladiny; jinak by z dlažby dlouho stékala. */
+  private pushWater(paved: number[]): void {
+    const tiles = new Set(paved);
+    for (const t of paved) for (const [dx, dy] of DIRS) { const n = this.tile((t % this.w) + dx, Math.floor(t / this.w) + dy); if (this.bevels[n]) tiles.add(n); }
+    const { nx, ny, depth, bed, sea } = this.water;
+    let volume = 0;
+    const from: number[] = [];
+    const seen = new Set<number>();
+    for (const t of tiles) for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) {
+      const c = (Math.floor(t / this.w) * SUB + j) * nx + (t % this.w) * SUB + i;
+      if (this.quays[t] === NO_QUAY && !onBevel(this.bevels[t]!, (i + 0.5) * DX, (j + 0.5) * DX)) continue;
+      seen.add(c);
+      if (depth[c]! > 0) { volume += depth[c]!; from.push(c); }
+    }
+    if (from.length === 0) return;
+    const deck = Math.min(...from.map((c) => bed[c]!));
+    const to: number[] = [];
+    for (const c of seen) {
+      if (to.length >= 4000) break;
+      const x = c % nx;
+      for (const n of [x > 0 ? c - 1 : -1, x + 1 < nx ? c + 1 : -1, c - nx, c + nx]) {
+        if (n < 0 || n >= nx * ny || seen.has(n) || sea[n] || depth[n]! < 0.02 || bed[n]! + depth[n]! >= deck) continue;
+        seen.add(n);
+        to.push(n);
+      }
+    }
+    if (to.length === 0) return;
+    for (const c of from) depth[c] = 0;
+    for (const c of to) depth[c]! += volume / to.length;
+    this.water.wakeAll();
+  }
+
+  /** Nábřeží, které zasypala zem, přestane být potřeba. */
+  private dropQuays(x0: number, y0: number, x1: number, y1: number): void {
+    for (let y = Math.max(1, y0); y <= Math.min(this.h - 2, y1); y++) for (let x = Math.max(1, x0); x <= Math.min(this.w - 2, x1); x++) {
+      const t = this.tile(x, y);
+      if (this.quays[t] !== NO_QUAY && Math.min(...this.rawLevels(t)) >= this.quays[t]!) this.setQuay(t, NO_QUAY);
+    }
+  }
+
   private readClutter(f: { fields?: string[] | undefined; clutter?: ClutterKinds | undefined; fences?: ClutterKinds | undefined }): void {
     const codes = this.cropIds.map((id) => this.rules.clutter.crops[id]!.code);
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.fields[this.tile(x, y)] = this.isLand(x, y) ? codes.indexOf(f.fields?.[y]?.[x] ?? '') + 1 : 0;
@@ -1166,16 +1409,25 @@ export class World {
       for (const [d, [dx, dy]] of DIRS.entries()) {
         const ahead = this.viaductAt(x, y) ? null : this.viaductAt(x + dx, y + dy);
         if (ahead && landing(this, ahead, x + dx, y + dy, (d + 4) % 8) && this.deckWalkable(x + dx, y + dy, wade)) visit(tiles + this.tile(x + dx, y + dy), 1);
+        // Z nábřeží se do vody ani na níž položený břeh neskáče.
+        const cliff = (i: number, j: number): boolean => stepBetween(this, x, y, i, j) > MAX_WALK_STEP * LEVEL_H + 1e-9;
         if (!this.walkable(x + dx, y + dy, wade)) {
           // Dveře věže směrem k nám
           if (dx !== 0 && dy !== 0) continue;
           if (passages(this).door.get(this.tile(x + dx, y + dy)) === (d / 2 + 2) % 4 && this.structureAt(x + dx, y + dy)?.type === 'house' && this.bridgesAllow(x, y, dx, dy, wade)) { visit(tiles + this.tile(x + dx, y + dy), 3); continue; }
+          if (stepsOnto(this, x + dx, y + dy, (d + 4) % 8) && this.bridgesAllow(x, y, dx, dy, wade)) { visit(tiles + this.tile(x + dx, y + dy), 1); continue; }
           const door = groundDoor(this, x + dx, y + dy);
           if (door && door.x === x + dx && door.y === y + dy && DIRS[door.d]![0] === -dx && DIRS[door.d]![1] === -dy && this.bridgesAllow(x, y, dx, dy, wade)) visit(tiles + this.tile(x + dx, y + dy), 3);
           continue;
         }
         // Šikmo jen tehdy, když jsou volné oba sousední čtverce: neprojde rohem ani skrz šikmou hradbu.
-        if (dx !== 0 && dy !== 0 && (!this.walkable(x + dx, y, wade) || !this.walkable(x, y + dy, wade))) continue;
+        // Po šikmém nábřeží vede cesta přes trojúhelník dlažby v rohu sousedního čtverce.
+        const clear = (i: number, j: number): boolean => {
+          const bevel = this.bevels[this.tile(x + i, y + j)]!;
+          const [u, v] = [i !== 0 ? (i > 0 ? 0.1 : 0.9) : dx > 0 ? 0.9 : 0.1, j !== 0 ? (j > 0 ? 0.1 : 0.9) : dy > 0 ? 0.9 : 0.1];
+          return onBevel(bevel, u, v) || (this.walkable(x + i, y + j, wade) && !cliff(i, j));
+        };
+        if (cliff(dx, dy) || (dx !== 0 && dy !== 0 && (!clear(dx, 0) || !clear(0, dy)))) continue;
         if (!this.bridgesAllow(x, y, dx, dy, wade)) continue;
         const n = this.tile(x + dx, y + dy);
         const ways = waysOf(this);
@@ -1221,6 +1473,8 @@ export class World {
       if (!isTower(s) && !isTower(o) && Math.abs(walkHeight(this, x, y) - walkHeight(this, x + dx, y + dy)) > MAX_WALK_STEP * LEVEL_H + 1e-9) return;
       visit(tiles + this.tile(x + dx, y + dy), d % 2 === 1 ? 1.4142 : 1);
     });
+    // Z nízkého cimbuří se na straně vyššího terénu prostě sejde.
+    if (s.type === 'wall' && s.high === BATTLEMENT) SIDES.forEach(([dx, dy], d) => { if (stepsOnto(this, x, y, d * 2) && this.walkable(x + dx, y + dy, wade) && this.bridgesAllow(x, y, dx, dy, wade)) visit(this.tile(x + dx, y + dy), 1); });
     // Do hradu, který na ochoz navazuje.
     SIDES.forEach(([dx, dy], d) => { const n = this.tile(x + dx, y + dy); if (this.structures[n]?.type === 'house' && passages(this).out.has(n * 4 + ((d + 2) % 4))) visit(tiles + n, 1); });
     // Z ochozu na mostě vedou dveře do mostní věže.
@@ -1278,7 +1532,7 @@ export class World {
     const t = Math.max(Math.abs(fx), Math.abs(fy));
     const d = t < 0.01 ? 0 : DIRS.findIndex(([dx, dy]) => dx === Math.round(fx / t) && dy === Math.round(fy / t));
     // Kam zeď nevede, tam pokračuje mostovka ve stejné výšce.
-    return (t < 0.01 || bridgeAt(this, tx, ty, d, 1) ? crestMiddle(this, tx, ty) : crest(this, tx, ty, d, t)) + this.rules.walls[s.kind]!.heights[s.high]! * LEVEL_H;
+    return (t < 0.01 || bridgeAt(this, tx, ty, d, 1) ? crestMiddle(this, tx, ty) : crest(this, tx, ty, d, t)) + riseOf(this.rules.walls[s.kind]!, s.high);
   }
 
   /** Smí tu stavba stát? Vrací čtverce, které zabere, nebo null. */
@@ -1337,7 +1591,7 @@ export class World {
       out.dir = across > along ? 1 : 0;
     }
     const here = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => wallAt(dx!, dy!)).find((s) => s?.type === 'wall');
-    if (here && spec.auto !== false) { out.kind = here.kind; out.thick = here.thick; out.high = here.high; }
+    if (here && spec.auto !== false) { out.kind = here.kind; out.thick = here.thick; out.high = here.high === BATTLEMENT ? 0 : here.high; }
     return out;
   }
 
@@ -1357,10 +1611,13 @@ export class World {
         if (c.kind !== null) {
           const why = clutterProblem(this, c.kind, x, y, c.slot);
           if (why) { this.events.push({ tile: c.tile, text: why }); break; }
+          const pier = pierAt(this, x, y);
           if (c.slot >= CENTER) for (let s = CENTER; s < SLOTS; s++) this.clutter.delete(c.tile * SLOTS + s);
           this.clutter.set(key, c.kind);
+          if (pier !== pierAt(this, x, y)) this.tidyStone([c.tile]);
         } else if (!this.clutter.delete(key)) break;
         this.rev.clutter++;
+        this.tidyEdges(x - 1, y - 1, x + 1, y + 1);
         break;
       }
       case 'fence': {
@@ -1369,7 +1626,7 @@ export class World {
         for (const e of c.edges) {
           if (c.kind === null) { if (this.fences.delete(e)) this.rev.clutter++; continue; }
           const { x, y, d } = edgeAt(this, e);
-          const why = fenceProblem(this, x, y, d);
+          const why = fenceProblem(this, x, y, d, c.kind);
           if (why) { this.events.push({ tile: this.tile(x, y), text: why }); continue; }
           if (this.fences.get(e) === c.kind) continue;
           this.fences.set(e, c.kind);
@@ -1636,6 +1893,14 @@ export class World {
         this.changedStructure(c.tile % this.w, Math.floor(c.tile / this.w));
         break;
       }
+      case 'wallHigh':
+        for (const t of c.tiles) {
+          const s = this.structures[t];
+          if (s?.type !== 'wall' || s.high === c.high || HEIGHTS[c.high] === undefined) continue;
+          s.high = c.high;
+          this.changedStructure(t % this.w, Math.floor(t / this.w));
+        }
+        break;
       case 'wallRules': {
         if (validateWalls(c.walls).length > 0) break;
         const walls = structuredClone(c.walls);
@@ -1693,6 +1958,27 @@ export class World {
           this.inlay[t] = laid;
           this.rev.roads++;
         }
+        const quays = quayLevels(this, c.tiles, c.quay ?? 'auto', c.quayLevel ?? null);
+        for (const t of c.tiles) if (this.isLand(t % this.w, Math.floor(t / this.w))) this.setQuay(t, quays.get(t) ?? NO_QUAY);
+        if (quays.size > 0) this.pushWater([...quays.keys()]);
+        const near = new Set(c.tiles.flatMap((t) => [t, t - 1, t + 1, t - this.w, t + this.w]));
+        if (this.tidyStone(near) > 0) this.events.push({ tile: c.tiles[0] ?? 0, text: 'Kamenné věci na prknech nestojí, zmizely.' });
+        break;
+      }
+      case 'quay':
+        for (const t of c.tiles) if (c.level === null) this.setQuay(t, NO_QUAY); else for (const [q, v] of quayLevels(this, [t], 'on', c.level)) this.setQuay(q, v);
+        if (c.level !== null) this.pushWater(c.tiles.filter((t) => this.quays[t] !== NO_QUAY));
+        break;
+      case 'treeSet': {
+        const tree = this.trees[c.tile]?.[c.index];
+        if (!tree) break;
+        if (c.remove) this.trees[c.tile]!.splice(c.index, 1);
+        else {
+          if (c.size !== undefined) tree.size = Math.min(3, Math.max(0, Math.round(c.size)));
+          if (c.state !== undefined) tree.state = c.state;
+          if (c.forest !== undefined) { if (c.forest) tree.forest = true; else delete tree.forest; }
+        }
+        this.rev.trees++;
         break;
       }
       case 'soilRules': {
@@ -1724,6 +2010,10 @@ export class World {
         this.rev.sources++;
         break;
       case 'erase':
+        if (c.clutterOnly) {
+          for (const t of c.tiles) if (this.isLand(t % this.w, Math.floor(t / this.w)) && this.clearClutter(t % this.w, Math.floor(t / this.w))) this.rev.clutter++;
+          break;
+        }
         for (const t of c.tiles) this.erase(t, c.whole);
         for (const t of c.tiles) this.followWalls(t % this.w, Math.floor(t / this.w));
         break;
@@ -2031,7 +2321,7 @@ export class World {
     this.water.wakeAll();
     return structuredClone({
       format: 'hradby-hra' as const, version: 1 as const, map: this.map, tick: this.tick, rng: this.rng.state, stock: this.stock,
-      levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
+      levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
       sources: this.sources, units: this.units, nextUnit: this.nextUnit,
       water: {
         depth: pack(this.water.depth), px: pack(this.water.px), py: pack(this.water.py),
@@ -2049,8 +2339,8 @@ export class World {
     w.stock = { ...w.stock, ...f.stock };
     w.levels.set(f.levels);
     if (f.soils) w.readSoils(f.soils);
-    if (f.roads) w.readRoads(f.roads, f.mosaics);
-    if (f.fields) w.readClutter(f);
+    if (f.roads) { w.readRoads(f.roads, f.mosaics); w.readQuays(f.quays); }
+    if (f.fields) { w.readClutter(f); w.tidyStone(w.roads.keys()); }
     if (f.climate) w.climate = climateOf(f.climate);
     for (const [i, v] of f.tracks ?? []) { w.tracks[i] = v; w.trodden = true; }
     f.structures.forEach((s, i) => { w.structures[i] = s && structure(s, w.rules); });
@@ -2095,7 +2385,7 @@ export class World {
     return structuredClone({
       ...(water.some((v) => v > 1e-4) ? { waterDepth: pack(water) } : {}),
       format: 'hradby-mapa' as const, id, name, description, width: this.w, height: this.h, seed: this.map.seed, levels,
-      soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate,
+      soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate,
       sources: this.sources,
       structures: this.structures.flatMap((s, t) => (s ? [{ ...s, wet: 0, ...at(t) }] : [])),
       bridges: this.viaducts,

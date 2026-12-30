@@ -266,7 +266,7 @@ export interface WeatherRule {
   /** trample = kolik sněhu udusá jeden průchod (1 = až na zem), refill = jak rychle stopy zasype sněžení. */
   snow: { trample: number; refill: number };
 }
-export const ROAD_LOOKS = ['path', 'cart', 'planks', 'bricks', 'stones', 'mud', 'cobbles', 'slabs', 'mosaic'] as const;
+export const ROAD_LOOKS = ['path', 'cart', 'planks', 'bricks', 'stones', 'mud', 'cobbles', 'slabs', 'mosaic', 'deck'] as const;
 export interface RoadRule {
   name: string;
   /** Písmeno v mapě. */
@@ -275,6 +275,8 @@ export interface RoadRule {
   /** Půlka šířky cesty ve čtvercích; null = městská dlažba přes celý čtverec, podle které se pozná náměstí a ulice. */
   half: number | null;
   color: string;
+  /** U vody z ní vznikne nábřeží, z prken dřevěné, jinak kamenné. */
+  quay?: boolean;
 }
 /** Kraj, do kterého drobnosti patří. */
 export type Land = 'evropa' | 'poust';
@@ -291,6 +293,16 @@ export interface ClutterRule {
   joins?: boolean;
   /** Patří na vodu: loď plave, molo a kůly stojí na dně. */
   water?: boolean;
+  /** Smí i na molo, ke kterémukoli volnému kraji. */
+  pier?: boolean;
+  /** Visí přes hranu nábřeží nebo mola dolů k vodě; číslo je největší výška, na kterou stačí. */
+  edge?: number;
+  /** Kolik čtverců nechá náhodné vybavení na nábřeží mezi věcmi stejného druhu (podle začátku klíče). */
+  gap?: number;
+  /** Kamenná věc: na prkna nepatří. Dřevěná smí na cokoli. */
+  stone?: boolean;
+  /** Dřevěná náhrada, kterou kamennou věc nahradí, když se podklad předělá na prkna. */
+  wood?: string;
   /** Patří na ochoz hradby, na bránu nebo na věž, ne na zem. */
   rampart?: boolean;
   /** O kolik čtverců chůze je dražší jít přes ni. */
@@ -298,7 +310,7 @@ export interface ClutterRule {
   /** Plot: jaká branka do něj patří; branka sama nic nemá. */
   gate?: string;
   /** Jak často ji vybere náhodné vybavení na náměstí, v ulici, na dvoře a v zahradě. */
-  find?: Partial<Record<'square' | 'street' | 'yard' | 'garden', number>>;
+  find?: Partial<Record<'square' | 'street' | 'yard' | 'garden' | 'quay', number>>;
 }
 export const CROP_LOOKS = ['grain', 'head', 'leaf', 'vine', 'flower', 'stalk', 'melon'] as const;
 export interface CropRule {
@@ -360,8 +372,12 @@ function validateClutter(c: Rules['clutter']): string[] {
     if (!lands(r.lands)) bad('.lands“ musí být seznam z evropa a poust.');
     if (!tagged(r.tags)) bad('.tags“ musí být seznam štítků ze začátku souboru.');
     if (r.joins && r.place !== 'center') bad('.joins“ patří jen k věci doprostřed čtverce.');
-    if (r.water && r.place !== 'center') bad('.water“ patří jen k věci doprostřed čtverce.');
+    if (r.water && r.place === 'edge') bad('.water“ nepatří k plotu.');
     if (r.rampart && r.place !== 'side') bad('.rampart“ patří jen k věci ke straně čtverce.');
+    if ((r.pier || r.edge !== undefined) && (r.place !== 'side' || r.water || r.rampart)) bad('.pier“ a „.edge“ patří jen k suché věci ke straně čtverce.');
+    if (r.wood !== undefined && (!r.stone || !items[r.wood] || items[r.wood]!.stone || items[r.wood]!.place !== r.place)) bad('.wood“ musí být dřevěná věc na stejné místo a patří jen ke kamenné.');
+    if (r.edge !== undefined && !(r.edge > 0 && r.edge <= 10)) bad('.edge“ musí být výška od 0 do 10.');
+    if (r.gap !== undefined && !(r.gap > 0 && r.gap <= 30)) bad('.gap“ musí být od 0 do 30 čtverců.');
     if (!(r.slow >= 0 && r.slow <= 20)) bad('.slow“ musí být od 0 do 20.');
     if (r.gate !== undefined && items[r.gate]?.place !== 'edge') bad('.gate“ musí být branka z tohoto souboru.');
   }

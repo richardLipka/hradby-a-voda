@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addMound, type Gully, gullyShape, type Moat, moatShape, type Mound, moundLift, moundShape, sealingSoil, type Shape, type Shaped, type Terraces, terraceShape } from '../src/sim/shaping';
-import type { World } from '../src/sim/world';
+import { crestMiddle, stepsOnto, walkHeight } from '../src/sim/walls';
+import { addMound, type Fill, fillShape, type Trim, trimShape, type Gully, gullyShape, type Moat, moatShape, type Mound, moundLift, moundShape, sealingSoil, type Shape, type Shaped, type Terraces, terraceShape } from '../src/sim/shaping';
+import { type SaveFile, World } from '../src/sim/world';
 import { custom, loadMap, mapIds, run, rules, world } from './helpers';
 
 const ok = (s: Shaped): Shape => { if (typeof s === 'string') throw new Error(s); return s; };
@@ -94,29 +95,34 @@ describe('příkop', () => {
     const w = custom(28, () => 5, { structures: ring(10, 17), climate: { soaking: true } });
     const s = ok(moatShape(w, 10.5, 13.5, m));
     sculpt(w, s);
-    expect([level(w, 9, 13), level(w, 8, 13), level(w, 7, 13), level(w, 6, 13), level(w, 10, 13), level(w, 13, 13)]).toEqual([2, 2, 5, 5, 5, 5]);
-    expect(level(w, 9, 9)).toBe(2); // roh navazuje
+    expect([level(w, 9, 13), level(w, 8, 13), level(w, 7, 13), level(w, 6, 13), level(w, 10, 13), level(w, 13, 13)]).toEqual([2, 5, 5, 5, 2, 5]);
+    expect([level(w, 10, 10), level(w, 9, 9)]).toEqual([2, 2]); // roh navazuje
+    // Stěna jde kolmo dolů pod osou zdi a hradba zůstala stejně vysoko.
+    expect([w.ground(10.45, 13.5), w.ground(10.55, 13.5), crestMiddle(w, 10, 13)]).toEqual([1, 2.5, 2.5]);
     expect(moatShape(w, 10.5, 13.5, m)).toBe('Takový příkop už tu je.');
-    expect(w.soilAt(w.tile(8, 13)).soak).toBe(0);
-    w.apply({ type: 'source', tile: w.tile(8, 13), rate: 2 });
+    expect(w.soilAt(w.tile(9, 13)).soak).toBe(0);
+    w.apply({ type: 'source', tile: w.tile(9, 13), rate: 1.2 });
     run(w, 40);
     expect(w.water.percolated + w.water.soilVolume()).toBe(0);
-    for (const [x, y] of [[8.5, 8.5], [18.9, 13.5], [13.5, 18.9]] as const) expect(w.depthAt(x, y), `${x},${y}`).toBeGreaterThan(0.1);
+    for (const [x, y] of [[9.1, 9.1], [18.5, 13.5], [13.5, 18.5]] as const) expect(w.depthAt(x, y), `${x},${y}`).toBeGreaterThan(0.1);
     expect(w.depthAt(13.5, 13.5)).toBe(0);
   });
   it('uvnitř, po obou stranách a s odstupem od paty', () => {
     const w = custom(28, () => 5, { structures: ring(8, 19) });
     const inner = ok(moatShape(w, 8.5, 13.5, { ...m, side: 'inner' }));
-    expect(inner.verts.every((v) => { const [x, y] = [v % 29, Math.floor(v / 29)]; return x > 9 && x < 19 && y > 9 && y < 19; })).toBe(true);
+    expect(inner.verts.every((v) => { const [x, y] = [v % 29, Math.floor(v / 29)]; return x > 8 && x < 20 && y > 8 && y < 20; })).toBe(true);
     const outer = ok(moatShape(w, 8.5, 13.5, m));
-    expect(ok(moatShape(w, 8.5, 13.5, { ...m, side: 'both' })).verts.length).toBe(inner.verts.length + outer.verts.length);
-    expect(ok(moatShape(w, 8.5, 13.5, { ...m, gap: 1 })).verts).not.toContain(13 * 29 + 7);
+    // Kolmo smí být jen jedna strana, druhá začne svahem od paty.
+    const both = ok(moatShape(w, 8.5, 13.5, { ...m, side: 'both' })).verts;
+    expect(outer.verts.every((v) => both.includes(v))).toBe(true);
+    expect([both.includes(13 * 29 + 9), both.includes(13 * 29 + 10)]).toEqual([false, true]);
+    expect(ok(moatShape(w, 8.5, 13.5, { ...m, gap: 1 })).verts.filter((v) => Math.floor(v / 29) === 13).map((v) => v % 29)).toEqual([5, 6, 22, 23]);
   });
   it('u otevřené hradby kope na straně kliknutí a před bránou nechá hráz', () => {
     const w = custom(28, () => 5, { structures: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map((x) => wall(x, 12)) });
     const north = ok(moatShape(w, 11.5, 12.2, m)).verts.map((v) => Math.floor(v / 29));
-    expect(Math.max(...north)).toBeLessThan(12);
-    expect(Math.min(...ok(moatShape(w, 11.5, 12.8, m)).verts.map((v) => Math.floor(v / 29)))).toBeGreaterThan(13);
+    expect(Math.max(...north)).toBe(12);
+    expect(Math.min(...ok(moatShape(w, 11.5, 12.8, m)).verts.map((v) => Math.floor(v / 29)))).toBe(13);
     w.apply({ type: 'build', structure: 'gate', tiles: [w.tile(11, 12)], free: true, spec: { size: 0 } });
     expect(w.structureAt(11, 12)!.type).toBe('gate');
     const with_ = ok(moatShape(w, 8.5, 12.2, m)).verts;
@@ -128,6 +134,140 @@ describe('příkop', () => {
     const w = custom(28, (x) => (x < 14 ? 5 : 6), { structures: ring(10, 17) });
     expect(new Set(ok(moatShape(w, 10.5, 13.5, m)).levels)).toEqual(new Set([2]));
     expect(new Set(ok(moatShape(w, 10.5, 13.5, { ...m, even: false })).levels)).toEqual(new Set([2, 3]));
+  });
+});
+
+/** Hradba do kosočtverce: všechny strany vedou šikmo. */
+const diamond = (c: number, r: number) => [...new Set(Array.from({ length: r + 1 }, (_, i) => [[c - r + i, c - i], [c + r - i, c - i], [c - r + i, c + i], [c + r - i, c + i]]).flat().map(String))].map((p) => { const [x, y] = p.split(',').map(Number); return wall(x!, y!); });
+
+describe('kolmý řez pod šikmou hradbou', () => {
+  const m: Moat = { depth: 3, width: 1, gap: 0, side: 'outer', even: true, dam: true, lining: null };
+  it('příkop jde i u šikmých stran hned od zdi a hradba se nepropadne', () => {
+    const w = custom(28, () => 5, { structures: diamond(14, 6) });
+    const tops = diamond(14, 6).map((s) => crestMiddle(w, s.x, s.y));
+    sculpt(w, ok(moatShape(w, 10.5, 12.5, m)));
+    expect(diamond(14, 6).map((s) => crestMiddle(w, s.x, s.y))).toEqual(tops);
+    // Kolmo na severozápadní stranu: těsně před osou dno, těsně za ní nedotčený terén.
+    for (const t of [0, 0.25, 0.5, 0.75]) for (const [o, h] of [[-0.05, 1], [0.05, 2.5]] as const) expect(w.ground(10.5 + t + o, 12.5 - t + o), `${t},${o}`).toBeCloseTo(h, 6);
+  });
+  it('terén na hranách čtverců navazuje, ať hradba vede jakkoli', () => {
+    const shapes = [diamond(14, 6), [wall(8, 8), wall(9, 9), wall(10, 9), wall(11, 9), wall(12, 8), wall(13, 9), wall(13, 10), wall(14, 11)]];
+    for (const structures of shapes) {
+      const w = custom(28, (x, y) => (x * 7 + y * 5 + x * y) % 6, { structures });
+      const e = 1e-7;
+      for (let y = 3; y < 24; y++) for (let x = 3; x < 24; x++) for (const t of [0.2, 0.4, 0.6, 0.8]) {
+        expect(Math.abs(w.ground(x - e, y + t) - w.ground(x + e, y + t)), `${x},${y + t}`).toBeLessThan(1e-4);
+        expect(Math.abs(w.ground(x + t, y - e) - w.ground(x + t, y + e)), `${x + t},${y}`).toBeLessThan(1e-4);
+      }
+    }
+  });
+  it('šikmá hradba udrží vodu v příkopu', () => {
+    const w = custom(28, () => 5, { structures: diamond(14, 6) });
+    sculpt(w, ok(moatShape(w, 10.5, 12.5, m)));
+    w.apply({ type: 'source', tile: w.tile(9, 12), rate: 2 });
+    run(w, 30);
+    expect(w.depthAt(14.5, 14.5)).toBe(0);
+    expect(w.depthAt(9.6, 12.6)).toBeGreaterThan(0.1);
+  });
+});
+
+describe('oříznutí svahu', () => {
+  const m: Trim = { reach: 4, side: 'low', whole: true };
+  const row = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map((y) => wall(12, y));
+  /** Plošina na západě, svah k východu pod hradbou. */
+  const land = (): World => custom(28, (x) => Math.max(1, Math.min(7, 19 - x)), { structures: row });
+  it('terén pod zdí klesne na patu svahu a nahoře se nic nezmění', () => {
+    const w = land();
+    const s = ok(trimShape(w, 12.2, 11.5, m));
+    const top = crestMiddle(w, 12, 11);
+    sculpt(w, s);
+    expect([12, 13, 14, 15, 16, 17, 18].map((x) => level(w, x, 11))).toEqual([7, 2, 2, 2, 2, 2, 1]);
+    expect(crestMiddle(w, 12, 11)).toBe(top);
+    expect([w.ground(12.45, 11.5), w.ground(12.55, 11.5)]).toEqual([3.5, 1]);
+    expect(trimShape(w, 12.2, 11.5, { ...m, reach: 3 })).toMatch(/žádný svah/);
+  });
+  it('strana podle myši a jen rovný úsek', () => {
+    const w = land();
+    expect(ok(trimShape(w, 12.8, 11.5, { ...m, side: 'click' }))).toEqual(ok(trimShape(w, 12.2, 11.5, m)));
+    expect(typeof trimShape(w, 12.2, 11.5, { ...m, side: 'click' })).toBe('string');
+    expect(typeof trimShape(w, 3.5, 3.5, m)).toBe('string');
+    const hill = custom(28, (x, y) => Math.max(1, Math.min(7, 12 - Math.max(Math.abs(x - 14), Math.abs(y - 14)))), { structures: ring(8, 19) });
+    const [all, one] = [true, false].map((whole) => ok(trimShape(hill, 8.5, 13.5, { ...m, whole })).verts);
+    expect(one!.length).toBeLessThan(all!.length / 2);
+    expect(one!.every((v) => all!.includes(v) && v % 29 < 9)).toBe(true);
+    sculpt(hill, ok(trimShape(hill, 8.5, 13.5, m)));
+    for (const [x, y] of [[8, 13], [20, 13], [13, 8], [13, 20], [8, 8]] as const) expect(level(hill, x, y), `${x},${y}`).toBeLessThan(level(hill, 9, 9));
+  });
+});
+
+describe('vyplnění mezi hradbami', () => {
+  const m: Fill = { level: null, keep: true, all: true };
+  const fill = (w: World, s: Shape): void => { sculpt(w, s); for (const { tile, high } of s.highs ?? []) w.apply({ type: 'wallHigh', tiles: [tile], high }); };
+  const lines = [...Array(11).keys()].flatMap((i) => [wall(8 + i, 10), wall(8 + i, 15)]);
+  it('pruh mezi dvěma hradbami se nasype po ochoz a vršek zdí se nehne', () => {
+    const w = custom(28, () => 2, { structures: lines });
+    const top = walkHeight(w, 12, 10);
+    const s = ok(fillShape(w, 12.5, 12.5, m));
+    expect(new Set(s.verts.map((v) => Math.floor(v / 29)))).toEqual(new Set([11, 12, 13, 14, 15]));
+    expect(s.verts.map((v) => v % 29).sort((a, b) => a - b)[0]).toBeGreaterThanOrEqual(8);
+    expect(s.note).toMatch(/svah/);
+    fill(w, s);
+    expect(level(w, 12, 13)).toBe(Math.floor(top / 0.5 + 1e-6));
+    expect([level(w, 12, 10), level(w, 12, 16)]).toEqual([2, 2]);
+    expect(w.structureAt(12, 10)!.high).toBe(2);
+    expect(Math.abs(walkHeight(w, 12, 10) - top)).toBeLessThan(0.3);
+    expect(typeof fillShape(w, 12.5, 12.5, m)).toBe('string');
+  });
+  it('uzavřený prostor i mezikruží dvou hradeb, zvolená výška a místa, kde to nejde', () => {
+    const w = custom(32, () => 2, { structures: [...ring(6, 24), ...ring(10, 20)] });
+    const s = ok(fillShape(w, 8.5, 15.5, { ...m, level: 3 }));
+    expect(new Set(s.levels)).toEqual(new Set([3]));
+    const at = (x: number, y: number): boolean => s.verts.includes(y * 33 + x);
+    expect([at(7, 7), at(10, 15), at(24, 24), at(6, 15), at(11, 15), at(15, 15)]).toEqual([true, true, true, false, false, false]);
+    // Totéž jen jako pruh: rohy mezikruží nesmí chybět.
+    expect(ok(fillShape(w, 8.5, 15.5, { ...m, level: 3, all: false })).verts).toEqual(s.verts);
+    expect(ok(fillShape(w, 15.5, 15.5, { ...m, level: 3 })).verts).toHaveLength(10 * 10);
+    expect(ok(fillShape(w, 8.5, 15.5, { ...m, level: 3, keep: false })).highs).toBeUndefined();
+    expect(fillShape(w, 6.5, 15.5, m)).toMatch(/vedle hradby/);
+    expect(fillShape(w, 2.5, 15.5, m)).toMatch(/neleží/);
+  });
+  it('mezi šikmými hradbami drží rozdíl kolmo zeď', () => {
+    const w = custom(28, () => 2, { structures: diamond(14, 7) });
+    fill(w, ok(fillShape(w, 14.5, 14.5, { ...m, level: 5 })));
+    expect(w.ground(10.5 + 0.05, 11.5 + 0.05)).toBeCloseTo(2.5, 6);
+    expect(w.ground(10.5 - 0.05, 11.5 - 0.05)).toBeCloseTo(1, 6);
+  });
+  it('průjezd brány zůstane průchozí', () => {
+    const w = custom(28, () => 2, { structures: ring(8, 19) });
+    w.apply({ type: 'build', structure: 'gate', tiles: [w.tile(13, 8)], free: true, spec: { size: 0 } });
+    fill(w, ok(fillShape(w, 13.5, 13.5, { ...m, level: 3 })));
+    w.apply({ type: 'gate', tile: w.tile(13, 8), open: true });
+    expect([level(w, 13, 9), level(w, 14, 9), level(w, 11, 9)]).toEqual([2, 2, 3]);
+    expect(w.walkable(13, 9, 0.3)).toBe(true);
+  });
+});
+
+describe('jen cimbuří', () => {
+  it('drží sráz, sahá sotva nad terén a z horní strany se na něj dá vyjít', () => {
+    const w = custom(28, () => 2);
+    const s = ok(terraceShape(w, { x0: 6, y0: 6, x1: 18, y1: 18, level: 5, steps: 1, axis: 'auto', rise: null, walls: 'need', ramp: false }));
+    w.apply({ type: 'sculpt', verts: s.verts, levels: s.levels });
+    w.apply({ type: 'build', structure: 'wall', tiles: s.walls!, free: true, spec: { kind: 'kamen', thick: 1, high: 2 } });
+    expect(w.structureAt(6, 12)!.high).toBe(2);
+    expect(walkHeight(w, 6, 12) - 2.5).toBeCloseTo(0.05, 6);
+    expect([stepsOnto(w, 6, 12, 0), stepsOnto(w, 6, 12, 4)]).toEqual([true, false]);
+    // Šikmá hradba s příkopem k tomu, ať se po načtení obnoví i řez pod ní.
+    w.apply({ type: 'build', structure: 'wall', tiles: [[21, 8], [22, 9], [23, 10], [24, 11]].map(([x, y]) => w.tile(x!, y!)), free: true, spec: { kind: 'cihla', thick: 1, high: 2 } });
+    w.apply({ type: 'level', x0: 23, y0: 8, x1: 25, y1: 9, level: 0 });
+    const back = World.load(JSON.parse(JSON.stringify(w.save())) as SaveFile, rules);
+    expect(back.structures.map((s) => s?.high)).toEqual(w.structures.map((s) => s?.high));
+    expect(back.water.bed).toEqual(w.water.bed);
+  });
+  it('brána z něj převezme nízkou hradbu a na rovině přes něj nevede cesta', () => {
+    const w = custom(28, () => 3, { structures: Array.from({ length: 9 }, (_, i) => ({ ...wall(6 + i, 10), high: 2 })) });
+    expect(stepsOnto(w, 9, 10, 2) || stepsOnto(w, 9, 10, 6)).toBe(false);
+    w.apply({ type: 'build', structure: 'gate', tiles: [w.tile(9, 10)], free: true, spec: { size: 3 } });
+    expect(w.structureAt(9, 10)!.high).toBe(0);
   });
 });
 

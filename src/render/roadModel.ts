@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { LEVEL_H, SUB } from '../sim/constants';
-import { frontage, isPaved, roadAt, roadFills, roadLinks } from '../sim/roads';
+import { frontage, isPaved, isWooden, roadAt, roadFills, roadLinks } from '../sim/roads';
 import { mosaicPeriod } from '../sim/mosaic';
 import { SIDES } from '../sim/houses';
+import { bevelHeight, isQuay } from '../sim/quays';
 import { isTower } from '../sim/walls';
 import { ROAD_LOOKS, type RoadRule } from '../sim/rules';
 import type { World } from '../sim/world';
@@ -26,6 +27,7 @@ export function tileCells(world: World, x: number, y: number, emit: (a: V3, b: V
       const x0 = x + i * s; const x1 = x0 + s; const z0 = y + j * s; const z1 = z0 + s;
       const h = (px: number, pz: number): number => {
         const fx = px - x; const fy = pz - y;
+        if (cut && world.isSlanted(x, y)) return world.groundBeside(x, y, fx, fy, (i + 0.5) * s, (j + 0.5) * s);
         if (cut) return world.groundPart(x, y, fx, fy, i >= SUB, j >= SUB);
         return (k[0] * (1 - fx) + k[1] * fx) * (1 - fy) + (k[3] * (1 - fx) + k[2] * fx) * fy;
       };
@@ -86,6 +88,10 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
     }
   };
   const front = frontage(world);
+  const full = (look: string): RoadRule | undefined => Object.values(world.rules.roads).find((r) => r.look === look);
+  const [stone, deck] = [full('slabs'), full('deck')];
+  /** Čím je vydlážděný zbytek čtverce kolem úzké cesty na nábřeží. */
+  const under = (r: RoadRule): RoadRule | undefined => (isWooden(r) ? deck : stone);
   for (let y = 1; y < world.h - 1; y++) {
     for (let x = 1; x < world.w - 1; x++) {
       const s = world.viaductAt(x, y) ? null : world.structureAt(x, y);
@@ -103,6 +109,24 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
         }, SUB);
         continue;
       }
+      const bevel = world.bevels[t]!;
+      if (bevel) {
+        // Trojúhelník šikmého nábřeží pokračuje v dlažbě sousedů; šikmá cesta přes něj jen přesahuje rohem.
+        const h = bevelHeight(world, x, y);
+        const at = (c: number): V3 => [x + (c % 4 === 1 || c % 4 === 2 ? 1 : 0), h, y + (c % 4 >= 2 ? 1 : 0)];
+        const [a, b, e] = [at(bevel - 1), at(bevel), at(bevel + 2)];
+        const half: V3[] = [a, b, [x + 0.5, h, y + 0.5], e];
+        const n = SIDES[(bevel + 1) % 4]!;
+        const own = roadAt(world, x + n[0], y + n[1]);
+        if (own && own.half === null) add(own, x, y, 0, 0, half, world.tile(x + n[0], y + n[1]));
+        else if (own) {
+          const slabs = under(own);
+          if (slabs) add(slabs, x, y, 0, 0, half);
+          let over = 0;
+          CORNERS.forEach(([dx, dy, d], i) => { if (roadLinks(world, x + dx, y + dy)[d]) over |= 1 << i; });
+          if (over) add(own, x, y, 0, over, half);
+        }
+      }
       let r = roadAt(world, x, y);
       let [arms, corners] = [0, 0];
       if (r) {
@@ -117,7 +141,7 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
           tileCells(world, x, y, (a, b, e, g) => add(o, x, y, 1 << (d * 2), 0, [a, b, e, g]));
         }
       }
-      else CORNERS.forEach(([dx, dy, d], i) => {
+      else if (!bevel) CORNERS.forEach(([dx, dy, d], i) => {
         if (!roadLinks(world, x + dx, y + dy)[d]) return;
         corners |= 1 << i;
         r ??= roadAt(world, x + dx, y + dy);
@@ -125,6 +149,9 @@ export function roadGeometry(world: World): THREE.BufferGeometry {
       if (!r) continue;
       const rule = r;
       if (rule.look === 'mosaic') arms = hem(world, x, y);
+      // Nábřeží je vydlážděné celé, úzká cesta po něm vede nahoře.
+      const slabs = under(rule);
+      if (slabs && rule.half !== null && isQuay(world, x, y)) tileCells(world, x, y, (a, b, d, e) => add(slabs, x, y, 0, 0, [a, b, d, e]));
       tileCells(world, x, y, (a, b, d, e) => add(rule, x, y, arms, corners, [a, b, d, e]));
     }
   }
@@ -255,6 +282,14 @@ export const ROAD_FRAGMENT = {
       base *= (0.93 + 0.12 * grain) * mix(0.7, 1.0, gap);
       base = mix(base, base * 0.35, smoothstep(0.075 - px, 0.075, edge));
       base = mix(base, inlay, smoothstep(0.088, 0.088 + px, edge));
+    } else if (look == 9) {
+      // Prkna přes celý čtverec, konce střídavě posunuté a přibité hřeby.
+      float row = floor(vGround.y * 7.0); float f = fract(vGround.y * 7.0);
+      float run = vGround.x * 0.5 + roadHash(vec2(row, 4.0)); float g = fract(run);
+      float fade = 1.0 - smoothstep(0.04, 0.12, px);
+      float gap = min(smoothstep(0.0, 0.09, min(f, 1.0 - f)), smoothstep(0.0, 0.006 + px * 0.5, min(g, 1.0 - g)));
+      base *= mix(1.0, (0.8 + 0.34 * roadHash(vec2(row, floor(run) + 1.0))) * mix(0.42, 1.0, gap) * (0.92 + 0.16 * roadNoise(vec2(vGround.x * 5.0, vGround.y * 60.0))), fade);
+      base *= 1.0 - 0.35 * fade * (1.0 - smoothstep(0.010, 0.018, length(vec2((min(g, 1.0 - g) - 0.025) * 2.0, (abs(f - 0.5) - 0.24) / 7.0))));
     } else {
       float row = floor(vGround.y * 4.0);
       vec2 cell = vec2(vGround.x * 3.0 + 0.5 * mod(row, 2.0) + 0.3 * roadHash(vec2(row, 2.0)), vGround.y * 4.0);

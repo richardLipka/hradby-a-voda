@@ -1,5 +1,5 @@
 import { SIDES } from './houses';
-import { BIG_R, crestMiddle, gateSize, hasRoof, hasWalk, isPassage, isTower, isWaterGate, links, TOWER_R, towerTop } from './walls';
+import { BIG_R, crestMiddle, gateSize, hasRoof, hasWalk, isPassage, isTower, isWaterGate, links, riseOf, TOWER_R, towerTop } from './walls';
 import type { World } from './world';
 
 /** Místa pro ohně na hradbách: u zábradlí ochozu, na bráně a na plošině věže. Místo d je strana čtverce v pořadí SIDES. */
@@ -33,7 +33,7 @@ export function rampartSpot(w: World, x: number, y: number, d: number): { x: num
     return at(TOWER_R - 0.15, towerTop(w, x, y));
   }
   if (isPassage(s)) { const g = gateSize(rule, s); return at(g.depth - 0.11, crestMiddle(w, x, y) + g.top); }
-  return at(rule.widths[s.thick]! / 2 - 0.1, crestMiddle(w, x, y) + rule.heights[s.high]! * 0.5);
+  return at(rule.widths[s.thick]! / 2 - 0.1, crestMiddle(w, x, y) + riseOf(rule, s.high));
 }
 
 /** Volná strana ochozu, která je nejblíž bodu (u, v) od středu čtverce; když žádná není, tak prostě nejbližší. */

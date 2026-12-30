@@ -94,7 +94,7 @@ jsou v `houses.json` (`roof.shapes`, `colors`, `dormers`). Cimbuří a stupňovi
   straně, na té, kterou s náměstím sousedí nejvíc. Zeď přízemí ustoupí o 0,36 čtverce a patra stojí na pilířích. Pěšky se jím projde,
   jednotky do čtverců domu nechodí a voda se zastaví u pilířů.
 
-**Velká budova.** Obyčejný městský dům má nejvýš 3 čtverce v řadě. S volbou *Velká budova* se čtverce spojí do bloku až po `block` čtverců
+**Velká budova.** Obyčejný městský dům má nejvýš 3 čtverce v řadě. S volbou *Spojit do jedné velké budovy* se čtverce spojí do bloku až po `block` čtverců
 (jen s jinými čtverci velké budovy).
 
 **Domy a hradby.** Konec hradby a brána se protáhnou až ke zdi domu. Městský a pouštní dům (`leans`) se k rovné hradbě přilepí: zadní zeď se posune k jejímu líci
@@ -103,7 +103,7 @@ Vchod se tam udělá sám, jednotky ale do domů zatím nechodí.
 
 Domy ze starších map se načtou jako vesnické, hrázděné a přízemní.
 
-**Druhy.** Dřevo, kámen a cihla jsou v `walls.json`. Druh určuje vzhled, tři šířky, dvě výšky, tři výšky věží, pevnost
+**Druhy.** Dřevo, kámen a cihla jsou v `walls.json`. Druh určuje vzhled, tři šířky, dvě výšky (třetí, *jen cimbuří*, mají všechny druhy stejnou), tři výšky věží, pevnost
 a cenu. Editor hradeb mění jen tyhle hodnoty, tvary vždycky skládá kód. Pevnost se zatím jen ukazuje.
 
 | Tloušťka | Ochoz | Buněk vody napříč |
@@ -113,8 +113,8 @@ a cenu. Editor hradeb mění jen tyhle hodnoty, tvary vždycky skládá kód. Pe
 | pro povoz | ano | 3 |
 
 **Zakončení terénu.** Pod zdí se terén v půlce čtverce kolmo uřízne a na obou stranách pokračuje rovně. Výška zdi se
-počítá od vyšší strany, z nižší je tedy zeď o schod vyšší. Zařezává jen zeď rovně po řadě nebo sloupci; pod šikmou
-zůstává svah.
+počítá od vyšší strany, z nižší je tedy zeď o schod vyšší. Šikmá zeď řeže podél úhlopříčky: bod mřížky
+přímo pod ní není vidět a každá strana si místo něj vezme průměr svých dvou sousedních bodů (`groundBeside`, `isUnderWall`).
 
 **Věže** mají tři velikosti, největší přes 2 × 2 čtverce. Kamenné a cihlové jsou kulaté nebo hranaté, dřevěné jen hranaté.
 Každá může být se střechou i bez ní, stejně tak střední a velká brána. Bez volby rozhodne druh hradby. Změna střechy je zdarma.
@@ -232,11 +232,21 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
   - *Koryto* (K): cesta po největší spádnici ve zvlněném terénu, stejné semínko dá stejný tvar. Přes práh do 3 úrovní se voda prořízne, v hlubší kotlině skončí.
     Dno nikde nestoupá, u šikmého kroku se sníží i roh vedle, aby ho nepřehradilo sedlo, a břehy se sesunou na nejvýš 2 úrovně na čtverec.
   - *Příkop* (U): obejde celou souvislou hradbu, hloubka se měří od její paty. Dno i stěny dostanou nepropustný `ubity_jil`. Před branou zůstane hráz, u vodní brány ne.
-  - *Terasy* (J): vodorovné stupně v obdélníku, každý schod drží hradba a terén se pod ní uřízne. Schod do 2 úrovní může mít uprostřed průchod.
+    Bez odstupu se sníží i rohy čtverců samotné hradby, takže stěna příkopu jde kolmo dolů pod osou zdi. Hradba vždycky drží terén aspoň z jedné strany.
+  - *Oříznout* (Y): body v dosahu od zdi klesnou na nejnižší úroveň, na kterou se od ní směrem ven sejde.
+  - *Vyplnit* (Z): zvedne terén v uzavřeném prostoru nebo v pruhu mezi dvěma hradbami. Výška hradby se počítá od vyšší strany, proto příkaz `wallHigh` hradbám po zasypání výšku ubere.
+  - *Terasy* (J): vodorovné stupně v obdélníku, každý schod drží hradba a terén se pod ní uřízne. Výšku hradby mají terasy vlastní, nejnižší je *jen cimbuří*. Schod do 2 úrovní může mít uprostřed průchod.
 - **Rozložení ovládání**: nástroje jsou ve skupinách po třech v řádku (`TOOL_GROUPS` v `src/ui/tools.ts`), klávesa je v rohu tlačítka. V nastavení nástroje jsou nahoře
   volby, pravidla se skládají pod Tipy a cena drží dole. Stavět zdarma je jedna volba v horní liště. Panely Počasí a Voda jdou sbalit a prohlížeč si to pamatuje.
+  Ikony nástrojů jsou vlastní obrázky v `src/ui/icons.ts` a barva v nich má stálý význam: zelená a hnědá terén, šedá zdivo, modrá voda. Prvky panelů jsou
+  v `src/ui/fields.ts`: krátké volby jsou tlačítka vedle sebe, materiály mají barevný vzorek, posuvník má hodnotu vpravo a vzácné volby se skládají pod
+  Další možnosti. Co si věž nebo brána bere z hradby, řekne panel větou. Zkratky platí i po kliknutí na posuvník, ten si nechá jen šipky.
   Nová mapa, začátek znovu i načtená hra nabídnou na deset sekund návrat k předchozímu světu.
-- **Prohlížet** (`src/render/survey.ts`, klávesa I): klik na stavbu ukáže objem, slohy a zvláštnosti. Objem podlaží se počítá z půdorysu
+- **Vybrat** (`src/render/things.ts`, `src/ui/selection.ts`, klávesa I) je výchozí nástroj: klik na cokoli na mapě to vybere a panel nabídne, co jde změnit.
+  Pramen má vydatnost, strom velikost, stav a tvar, skála zásobu, hradba materiál, tloušťku, výšku a propustek, dům omítku, řemeslo a zdobení, věž, brána a most
+  totéž co nabídka pravého tlačítka, nábřeží výšku, pole plodinu, plot druh a drobnost natočení nebo výměnu. Delete vybranou věc smaže, Esc výběr zruší.
+  Drobnosti se hledají paprskem proti stejnému modelu, který je vidět, stromy a prameny podle sloupku.
+- **Popis stavby** (`src/render/survey.ts`): panel ukáže objem, slohy a zvláštnosti. Objem podlaží se počítá z půdorysu
   a výšky, prostor pod střechou se měří na skutečném modelu; hrana čtverce platí za 4 metry. Zvláštnosti hlásí samo kreslení (`MeshBuilder.mark`),
   takže popis vždy odpovídá tomu, co je vidět. Hradba se sčítá po stejném souvislém úseku, u mostů jsou jen rozměry.
 - **Lodžie** (`src/render/loggia.ts`, data `cuts` u čtverce domu, příkaz `cut`): blok, nad kterým zůstalo patro, jde z domu vyříznout.
@@ -271,6 +281,17 @@ Drobná zástavba je v `clutter.json`, pravidla v `src/sim/clutter.ts`, náhodn�
 - **Ohně na hradbách** (`src/sim/ramparts.ts`, `rampart` v `clutter.json`): pochodeň a ohnivý koš s vědrem šípů patří k zábradlí ochozu,
   na bránu a na věž bez střechy, ne na tenkou zeď. Když zeď zmizí, zmizí i oheň. Po celých hradbách je rozestaví náhodné vybavení.
   Střílet se z nich zatím nedá, na to počkají na boj.
+- **Vybavení nábřeží** (`src/render/quayside.ts`, skupina `nabrezi`): úvaziště, sudy, bedny, lana, sítě, lavička k vodě a člunky uvázané podél zdi. Člunek je věc ke straně
+  s `water`, patří na vodu a zády ke zdi. Z hrany visí schody k vodě (jedno rameno podél zdi, nebo dvě, která se sejdou na podestě a dolů vedou společně)
+  a žebříky; `edge` je největší výška, na kterou stačí, a dole končí kousek pod hladinou, na dně nebo na molu pod zdí. Velká kamenná pacholata stojí za obrubou.
+  Schody jsou zděné z lomového kamene, nebo tesané z prken na kůlech. Žebřík stojí šikmo ve vodě a opírá se o hranu, ve zdi může být výklenek s dubovými příčlemi.
+- **Materiály**: kamenná věc (`stone`) stojí na kameni nebo na zemi, na prkna nábřeží ani mola nepatří; dřevěná smí na cokoli. Když se dlažba předělá na prkna,
+  kamenné věci se vymění za dřevěnou náhradu (`wood`), nebo zmizí. Podklad určuje `baseOf` v `src/sim/edges.ts`.
+- **Hrana** (`src/sim/edges.ts`) je společný popis kraje nad vodou: strana nábřeží, jeho šikmý kraj, nebo volná strana mola. Věci s `pier` patří i na molo,
+  kde stojí ve výšce prken. Schody a člun si jedno místo neberou, s molem nebo s hranou zmizí i to, co na nich stálo.
+- **Rozestupy**: náhodné vybavení rozmístí nejdřív schody a žebříky, pak věci na kraji a nakonec čluny. Mezi dvěma věcmi zůstane skoro 2 čtverce,
+  mezi věcmi stejného druhu `gap` čtverců; při menší hustotě víc.
+- **Mazání po kusech**: guma se štětcem 1 maže přesně tu drobnost, na kterou míří, i na hradbě nebo na vodě. Volba *jen vybavení* nechá stavby, stromy a dlažbu být.
 - **Náhodné vybavení** oblasti se řídí domy: kolem vesnických a městských vzniknou zahrady s ploty a brankou, ke zdem přijdou lavičky, sudy a prádlo,
   na náměstí kašna a stánky, do rovného volného terénu pole. Kraj se bere podle domů v okolí nebo ho hráč určí. Stejný příkaz na stejné mapě dá stejný výsledek.
 - Stavba, která věci sebere místo, je sama odklidí. Mapa si může o vybavení říct polem `furnish`.
@@ -299,6 +320,14 @@ Vrstva nad povrchem půdy, druhy jsou v `roads.json`. Navazování a rozpoznán�
   - Kreslí se z vrstvené textury (`src/render/mosaicAtlas.ts`), obklady stěn jsou vlastní síť vedle zdiva (`MeshBuilder.tiled`).
 - **Náměstí** je dlažba, do které se vejde volný čtverec 3 × 3; na druhu nezáleží a může se míchat. Užší dlažba je **ulice**.
 - Pod stavbou dlažba zůstane uložená, ale nepočítá se a není vidět. Branou cesta projde. Mazání ji sundá, až když na čtverci nic jiného není.
+- **Nábřeží** (`src/sim/quays.ts`, kreslení `src/render/quayModel.ts`): dlažba z cihel, kamene, kočičích hlav, desek, mozaiky i prken (`quay` v `roads.json`) položená
+  na čtverec s vodou se srovná do roviny podle nejvyššího rohu a k vodě spadne kolmou kamennou zdí s obrubou. Čtverec celý pod vodou převezme výšku od
+  sousedního nábřeží, takže jde dláždit dál do vody; samostatně výšku dostane jen s volbou úrovně. Výška se ukládá (`quays`), proto se nábřeží nemění
+  s hladinou a starší mapy zůstanou, jak byly. Zvednutá voda se odsune do okolí. Schod vyšší než 2 úrovně dělník nepřekročí. Zmizí s dlažbou, nebo když ho zasype zem.
+- **Dřevěné nábřeží**: z dřevěné cesty nebo prkenné podlahy (`prkna`) vznikne místo kamenné zdi stěna z fošen za zaraženými kůly s tesaným trámem nahoře.
+- **Šikmé nábřeží**: volný čtverec, kterého se stejně vysoké nábřeží dotýká právě ze dvou sousedních stran, dostane v rohu trojúhelník dlažby (`bevels`, počítá se,
+  neukládá). Schodovitý břeh i šikmo tažená cesta tak mají rovný kraj bez děr, dá se po nich šikmo jít a voda končí na úhlopříčce.
+  Kde nábřeží pokračuje rovně na obě strany, jde o roh přístavu a ten zůstane pravoúhlý.
 - Cesty zatím nemění rychlost chůze ani vsakování a nic nestojí.
 
 Tvar a vzor kreslí shader ze vzdálenosti k ose cesty, takže čtverec cesty stojí jen pár trojúhelníků.

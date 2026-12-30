@@ -1,6 +1,6 @@
 import { DIRS, LEVEL_H } from './constants';
 import type { HouseMaterialRule, HouseStyleRule, Rules } from './rules';
-import { arm, crest, crestMiddle, hasWalk, isGateSide, isPassage, links } from './walls';
+import { arm, crest, crestMiddle, hasWalk, isGateSide, isPassage, links, riseOf } from './walls';
 import { bridgeAt, endToward } from './bridges';
 import { roadAims, roadAt, roadTouch, SQUARE, townGround } from './roads';
 import { deckEdge, deckOf, isMiddle } from './viaducts';
@@ -170,7 +170,7 @@ export function wallMeetsHouse(w: World, x: number, y: number, d: number): boole
 }
 
 /** Vršek hradby (ochoz) na čtverci. */
-export const wallTop = (w: World, x: number, y: number): number => { const s = w.structureAt(x, y)!; return crestMiddle(w, x, y) + w.rules.walls[s.kind]!.heights[s.high]! * LEVEL_H; };
+export const wallTop = (w: World, x: number, y: number): number => { const s = w.structureAt(x, y)!; return crestMiddle(w, x, y) + riseOf(w.rules.walls[s.kind]!, s.high); };
 
 /** Výška stěny kůlny. */
 export const SHED_HIGH = 0.5;

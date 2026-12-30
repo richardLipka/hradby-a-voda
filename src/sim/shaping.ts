@@ -1,7 +1,7 @@
-import { MAX_LEVEL, MIN_LEVEL, OUTER_LEVEL } from './constants';
+import { DIRS, LEVEL_H, MAX_LEVEL, MIN_LEVEL, OUTER_LEVEL } from './constants';
 import { Rng } from './rng';
 import type { Rules } from './rules';
-import { isFort, isPassage, isWaterGate } from './walls';
+import { BATTLEMENT, crestMiddle, HEIGHTS, isFort, isPassage, isWaterGate, links, riseOf } from './walls';
 import type { World } from './world';
 
 /**
@@ -15,6 +15,8 @@ export interface Shape {
   soil?: { tiles: number[]; soil: string };
   /** Čtverce, na kterých má stát hradba. */
   walls?: number[];
+  /** Nová výška hotových hradeb, pořadí podle HEIGHTS. */
+  highs?: { tile: number; high: number }[];
   /** Čtverec pramene na začátku koryta. */
   spring?: number;
   /** Body dna koryta, po kterých voda poteče. */
@@ -243,28 +245,37 @@ export function gullyShape(w: World, x0: number, y0: number, g: Gully): Shaped {
   return { ...shapeOf(w, bed), way: [...channel], ...(g.spring && spring ? { spring: spring.t } : {}), ...(main.end ? {} : { note: 'Koryto končí v kotlině, voda v ní udělá jezero.' }) };
 }
 
-// ---------------------------------------------------------------- příkop
+// ---------------------------------------------------------------- terén u hradby
 
-/** outer = vně uzavřené hradby, u otevřené na straně blíž k místu kliknutí */
-export type MoatSide = 'outer' | 'inner' | 'both';
-export interface Moat { /** Kolik úrovní pod patou hradby. */ depth: number; /** Šířka rovného dna ve čtvercích; 0 = jen zářez do V. */ width: number; /** Kolik rovných čtverců nechat u paty zdi. */ gap: number; side: MoatSide; /** Dno všude stejně vysoko, aby v příkopu stála voda. */ even: boolean; /** Nechat před branami hráz. */ dam: boolean; /** Těsnicí povrch; null = nechat původní. */ lining: string | null }
-
-/** Povrch, který vodu nepustí: ubitý jíl, a když ho sada povrchů nemá, ten nejméně propustný. */
-export function sealingSoil(rules: Rules): string {
-  if (rules.soils.ubity_jil?.soak === 0) return 'ubity_jil';
-  return Object.entries(rules.soils).sort(([, a], [, b]) => a.soak - b.soak || a.deep - b.deep)[0]![0];
-}
-
-/** Příkop podél celé souvislé hradby, na kterou ukazuje bod (x, y). */
-export function moatShape(w: World, x: number, y: number, m: Moat): Shaped {
-  const W = w.w + 1;
-  const [tx, ty] = [Math.floor(x), Math.floor(y)];
-  if (!isFort(w.structureAt(tx, ty)) || w.viaductAt(tx, ty)) return 'Klikni na hradbu, kolem které má příkop vést.';
+/** Celá souvislá hradba, ke které čtverec patří; prázdná, když na něm žádná nestojí. */
+function runOf(w: World, tx: number, ty: number): Set<number> {
+  if (!w.isLand(tx, ty) || !isFort(w.structureAt(tx, ty)) || w.viaductAt(tx, ty)) return new Set();
   const run = new Set([w.tile(tx, ty)]);
   for (const t of run) for (const [dx, dy] of N8) {
     const [i, j] = [(t % w.w) + dx, Math.floor(t / w.w) + dy];
     if (isFort(w.structureAt(i, j)) && !w.viaductAt(i, j)) run.add(w.tile(i, j));
   }
+  return run;
+}
+
+/** Pás terénu podél hradby rozdělený na strany. Body u paty mají vzdálenost 0 a dají se snížit, protože terén se pod zdí uřízne kolmo. */
+interface Bank {
+  far: Map<number, number>;
+  /** Výška terénu, který hradba drží; měří se od ní hloubka, takže druhé kliknutí nic neprohloubí. */
+  foot: Map<number, number>;
+  /** Uzavírá hradba nějaké místo? */
+  closed: boolean;
+  /** Souvislé části pásu, nejbližší k místu kliknutí první. */
+  parts: { verts: number[]; out: boolean; near: number }[];
+  /** Vrátí body u paty těch čtverců hradby, které by jinak přišly o terén ze všech stran a propadly se. */
+  hold(dig: Set<number>): void;
+}
+
+/** part = jen tyhle čtverce hradby; ends = za konci otevřené hradby pás ukončit, aby se strany nespojily. */
+function bankOf(w: World, run: Set<number>, part: Set<number>, reach: number, x: number, y: number, ends: boolean): Bank {
+  const W = w.w + 1;
+  const xy = (t: number): [number, number] => [t % w.w, Math.floor(t / w.w)];
+  const cornersOf = (t: number): number[] => { const [i, j] = xy(t); return [j * W + i, j * W + i + 1, (j + 1) * W + i + 1, (j + 1) * W + i]; };
   // Co je venku: kam se dá od kraje mapy dojít, aniž by se hradba překročila.
   const outside = new Uint8Array(w.w * w.h);
   const edge = [0];
@@ -275,62 +286,223 @@ export function moatShape(w: World, x: number, y: number, m: Moat): Shaped {
     outside[w.tile(i, j)] = 1;
     edge.push(w.tile(i, j));
   }
-
-  // Vzdálenost bodů mřížky od hradby; body u paty mají 0.
-  const reach = 1 + m.gap + m.width;
   const far = new Map<number, number>();
-  /** Výška paty hradby, která je bodu nejblíž; hloubka se měří od ní, takže druhé kliknutí příkop neprohloubí. */
   const foot = new Map<number, number>();
-  for (const t of run) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) { const v = (Math.floor(t / w.w) + b) * W + (t % w.w) + a; far.set(v, 0); foot.set(v, w.levels[v]!); }
-  for (const [v, d] of far) if (d < reach) for (const [dx, dy] of N8) { const [i, j] = [(v % W) + dx, Math.floor(v / W) + dy]; if (!w.isOuterVertex(i, j) && !far.has(j * W + i)) { far.set(j * W + i, d + 1); foot.set(j * W + i, foot.get(v)!); } }
-  const closed = [...far].some(([v, d]) => d > 0 && !outside[w.tile(v % W, Math.floor(v / W))]);
+  for (const t of part) {
+    const own = cornersOf(t);
+    const top = Math.max(...own.map((v) => w.levels[v]!));
+    for (const v of own) { far.set(v, 0); foot.set(v, Math.min(foot.get(v) ?? Infinity, top)); }
+  }
+  for (const [v, d] of far) if (d < reach) for (const [dx, dy] of N8) {
+    const [i, j] = [(v % W) + dx, Math.floor(v / W) + dy];
+    if (w.isOuterVertex(i, j) || far.has(j * W + i)) continue;
+    far.set(j * W + i, d + 1);
+    foot.set(j * W + i, foot.get(v)!);
+  }
+  const free = (i: number, j: number): boolean => !run.has(w.tile(i, j));
+  const closed = [...run].some((t) => { const [i, j] = xy(t); return N8.some(([dx, dy]) => free(i + dx, j + dy) && !outside[w.tile(i + dx, j + dy)]); });
+  const tips = closed && part.size === run.size ? [] : [...part].flatMap((t) => {
+    const [i, j] = xy(t);
+    const near = N8.filter(([dx, dy]) => part.has(w.tile(i + dx, j + dy)));
+    return near.length === 1 ? [{ x: i + 0.5, y: j + 0.5, dx: near[0]![0], dy: near[0]![1] }] : [];
+  });
+  const beyond = (i: number, j: number): boolean => ends && tips.some((e) => Math.hypot(i - e.x, j - e.y) <= reach + 2 && (i - e.x) * e.dx + (j - e.y) * e.dy < -0.1);
+  const usable = (v: number, d: number): boolean => {
+    const [i, j] = [v % W, Math.floor(v / W)];
+    if (w.isOuterVertex(i, j) || w.isUnderWall(i, j) || beyond(i, j)) return false;
+    const tiles = around(i, j);
+    // U paty smí bod patřit jen téhle hradbě a musí sahat i na volný terén.
+    return d === 0 ? tiles.every(([a, b]) => w.structureAt(a, b) === null || run.has(w.tile(a, b))) && tiles.some(([a, b]) => free(a, b)) : tiles.every(([a, b]) => w.structureAt(a, b) === null);
+  };
+  const open = new Set([...far].filter(([v, d]) => usable(v, d)).map(([v]) => v));
+  /** Vede mezi dvěma sousedními body mřížky zeď? */
+  const walled = (v: number, dx: number, dy: number): boolean => {
+    const [i, j] = [(v % W) + Math.min(0, dx), Math.floor(v / W) + Math.min(0, dy)];
+    const [a, b, d] = dx !== 0 ? [i, j - 1, 2] : [i - 1, j, 0];
+    return a >= 0 && b >= 0 && run.has(w.tile(a, b)) && run.has(w.tile(i, j)) && links(w, a, b)[d]!;
+  };
+  const parts: Bank['parts'] = [];
+  const seen = new Set<number>();
+  for (const v of open) {
+    if (seen.has(v)) continue;
+    seen.add(v);
+    const verts = [v];
+    for (const u of verts) for (const [dx, dy] of N4) { const o = u + dy * W + dx; if (open.has(o) && !seen.has(o) && !walled(u, dx, dy)) { seen.add(o); verts.push(o); } }
+    parts.push({ verts, out: verts.some((u) => around(u % W, Math.floor(u / W)).some(([a, b]) => free(a, b) && outside[w.tile(a, b)] === 1)), near: Math.min(...verts.map((u) => Math.hypot((u % W) - x, Math.floor(u / W) - y))) });
+  }
+  parts.sort((a, b) => a.near - b.near);
+  const hold = (dig: Set<number>): void => {
+    for (const t of run) {
+      const own = cornersOf(t).filter((v) => !w.isUnderWall(v % W, Math.floor(v / W)));
+      if (own.every((v) => dig.has(v))) own.forEach((v) => dig.delete(v));
+    }
+  };
+  return { far, foot, closed, parts, hold };
+}
 
-  const keep = new Set<number>();
+// ---------------------------------------------------------------- příkop
+
+/** outer = vně uzavřené hradby, u otevřené na straně blíž k místu kliknutí */
+export type MoatSide = 'outer' | 'inner' | 'both';
+export interface Moat { /** Kolik úrovní pod patou hradby. */ depth: number; /** Šířka rovného dna ve čtvercích; 0 = jen zářez do V. */ width: number; /** 0 = stěna příkopu jde kolmo dolů pod zdí, víc = kolik rovných čtverců nechat u paty. */ gap: number; side: MoatSide; /** Dno všude stejně vysoko, aby v příkopu stála voda. */ even: boolean; /** Nechat před branami hráz. */ dam: boolean; /** Těsnicí povrch; null = nechat původní. */ lining: string | null }
+
+/** Povrch, který vodu nepustí: ubitý jíl, a když ho sada povrchů nemá, ten nejméně propustný. */
+export function sealingSoil(rules: Rules): string {
+  if (rules.soils.ubity_jil?.soak === 0) return 'ubity_jil';
+  return Object.entries(rules.soils).sort(([, a], [, b]) => a.soak - b.soak || a.deep - b.deep)[0]![0];
+}
+
+/** Příkop podél celé souvislé hradby, na kterou ukazuje bod (x, y). */
+export function moatShape(w: World, x: number, y: number, m: Moat): Shaped {
+  const W = w.w + 1;
+  const run = runOf(w, Math.floor(x), Math.floor(y));
+  if (run.size === 0) return 'Klikni na hradbu, kolem které má příkop vést.';
+  const steep = m.gap === 0;
+  const reach = steep ? Math.max(1, m.width) : 1 + m.gap + m.width;
+  const bank = bankOf(w, run, run, reach, x, y, m.side !== 'both');
+  const digs = (v: number): boolean => { const d = bank.far.get(v)!; return steep ? d <= m.width : d >= 1 + m.gap; };
+  /** Strana, kde smí stěna příkopu jít kolmo dolů; na druhé by hradba neměla na čem stát. */
+  const main = (b: Bank, p: Bank['parts'][number]): boolean => (b.closed ? p.out : p === b.parts[0]);
+  const dig = new Set<number>();
+  for (const p of bank.parts) if (m.side === 'both' || (m.side === 'outer') === main(bank, p)) p.verts.filter(digs).forEach((v) => dig.add(v));
+  if (steep && m.side === 'both') {
+    const split = bank.closed ? bank : bankOf(w, run, run, 1, x, y, true);
+    const hold = new Set(split.parts.filter((p) => main(split, p)).flatMap((p) => p.verts));
+    for (const v of [...dig]) if (bank.far.get(v) === 0 && !hold.has(v)) dig.delete(v);
+    // Druhá strana začíná svahem od paty, takže i nulové dno potřebuje první řadu bodů.
+    if (m.width === 0) for (const p of split.parts) if (!main(split, p)) p.verts.forEach((v) => { if (split.far.get(v) === 1) dig.add(v); });
+  }
   if (m.dam) for (const t of run) {
     const s = w.structures[t]!;
     if (!isPassage(s) || isWaterGate(s)) continue;
     const [px, py] = [t % w.w, Math.floor(t / w.w)];
-    for (let k = -reach; k <= reach + 1; k++) for (const e of [0, 1]) keep.add(s.dir === 0 ? (py + k) * W + px + e : (py + e) * W + px + k);
+    for (let k = -reach; k <= reach + 1; k++) for (const e of [0, 1]) dig.delete(s.dir === 0 ? (py + k) * W + px + e : (py + e) * W + px + k);
   }
-  /** Za koncem otevřené hradby by se příkopy z obou stran spojily, proto se tam strany oddělí. */
-  const ends = closed ? [] : [...run].flatMap((t) => {
-    const [i, j] = [t % w.w, Math.floor(t / w.w)];
-    const near = N8.filter(([dx, dy]) => i + dx >= 0 && j + dy >= 0 && run.has(w.tile(i + dx, j + dy)));
-    return near.length === 1 ? [{ x: i + 0.5, y: j + 0.5, dx: near[0]![0], dy: near[0]![1] }] : [];
-  });
-  const beyond = (i: number, j: number): boolean => ends.some((e) => Math.hypot(i - e.x, j - e.y) <= reach + 2 && (i - e.x) * e.dx + (j - e.y) * e.dy < -0.1);
+  bank.hold(dig);
+  if (dig.size === 0) return m.side === 'inner' && !bank.closed ? 'Na druhé straně hradby není pro příkop místo.' : 'Kolem téhle hradby není pro příkop místo.';
 
-  const dig = new Set<number>();
-  for (const [v, d] of far) {
-    const [i, j] = [v % W, Math.floor(v / W)];
-    if (d < 1 + m.gap || around(i, j).some(([a, b]) => w.structureAt(a, b) !== null) || (m.side !== 'both' && beyond(i, j))) continue;
-    dig.add(v);
-  }
-  if (m.side !== 'both') {
-    const parts: { verts: number[]; out: boolean; near: number }[] = [];
-    const seen = new Set<number>();
-    for (const v of dig) {
-      if (seen.has(v)) continue;
-      seen.add(v);
-      const verts = [v];
-      for (const u of verts) for (const [dx, dy] of N4) { const o = u + dy * W + dx; if (dig.has(o) && !seen.has(o)) { seen.add(o); verts.push(o); } }
-      parts.push({ verts, out: outside[w.tile(v % W, Math.floor(v / W))] === 1, near: Math.min(...verts.map((u) => Math.hypot((u % W) - x, Math.floor(u / W) - y))) });
-    }
-    const first = parts.reduce((a, b) => (b.near < a.near ? b : a), parts[0]!);
-    for (const p of parts) if ((m.side === 'outer') !== (closed ? p.out : p === first)) p.verts.forEach((v) => dig.delete(v));
-  }
-  for (const v of keep) dig.delete(v);
-  if (dig.size === 0) return m.side === 'inner' && closed === false ? 'Na druhé straně hradby není pro příkop místo.' : 'Kolem téhle hradby není pro příkop místo.';
-
-  const heights = [...dig].map((v) => foot.get(v)!).sort((a, b) => a - b);
+  const heights = [...dig].map((v) => bank.foot.get(v)!).sort((a, b) => a - b);
   // Pár nejnižších míst se přeskočí, jinak by jediný důlek stáhl celé dno dolů.
   const floor = heights[Math.floor(heights.length / 10)]! - m.depth;
-  const shape = shapeOf(w, new Map([...dig].map((v) => [v, clamp(Math.min(w.levels[v]!, m.even ? floor : foot.get(v)! - m.depth))])));
+  const shape = shapeOf(w, new Map([...dig].map((v) => [v, clamp(Math.min(w.levels[v]!, m.even ? floor : bank.foot.get(v)! - m.depth))])));
   const tiles = new Set<number>();
-  for (const v of dig) for (const [i, j] of around(v % W, Math.floor(v / W))) if (w.isLand(i, j) && !w.structureAt(i, j)) tiles.add(w.tile(i, j));
+  // Těsní se i půlka čtverce pod zdí, jinak by se voda ztrácela přímo u paty.
+  for (const v of dig) for (const [i, j] of around(v % W, Math.floor(v / W))) if (w.isLand(i, j) && (!w.structureAt(i, j) || run.has(w.tile(i, j)))) tiles.add(w.tile(i, j));
   if (shape.verts.length === 0 && [...tiles].every((t) => m.lining === null || w.soilIds[w.soils[t]!] === m.lining)) return 'Takový příkop už tu je.';
-  const steep = heights[heights.length - 1]! - heights[0]!;
-  return { ...shape, ...(m.lining && w.rules.soils[m.lining] ? { soil: { tiles: [...tiles].sort((a, b) => a - b), soil: m.lining } } : {}), ...(!m.even && steep > 0 ? { note: 'Dno příkopu sleduje svah, voda steče k jeho nejnižšímu místu.' } : {}) };
+  const slope = heights[heights.length - 1]! - heights[0]!;
+  return { ...shape, ...(m.lining && w.rules.soils[m.lining] ? { soil: { tiles: [...tiles].sort((a, b) => a - b), soil: m.lining } } : {}), ...(!m.even && slope > 0 ? { note: 'Dno příkopu sleduje svah, voda steče k jeho nejnižšímu místu.' } : {}) };
+}
+
+// ---------------------------------------------------------------- oříznutí svahu
+
+export interface Trim { /** Do jaké vzdálenosti od zdi svah zmizí. */ reach: number; /** low = strana, kam terén klesá; click = ta, na kterou ukazuje myš */ side: 'low' | 'click'; /** Celá souvislá hradba, nebo jen rovný úsek pod myší. */ whole: boolean }
+
+/** Rovný úsek hradby, na kterém čtverec leží. */
+function straightOf(w: World, tx: number, ty: number): Set<number> {
+  const on = links(w, tx, ty);
+  const d = [0, 2, 1, 3].find((k) => on[k] && on[k + 4]) ?? Math.max(0, on.indexOf(true));
+  const out = new Set([w.tile(tx, ty)]);
+  for (const k of [d, (d + 4) % 8]) {
+    const [dx, dy] = DIRS[k]!;
+    for (let [i, j] = [tx, ty]; links(w, i, j)[k]; ) { i += dx; j += dy; out.add(w.tile(i, j)); }
+  }
+  return out;
+}
+
+/** Odkope svah, který se opírá o hradbu: terén u ní klesne až na úroveň paty svahu a zeď půjde kolmo dolů. */
+export function trimShape(w: World, x: number, y: number, m: Trim): Shaped {
+  const W = w.w + 1;
+  const [tx, ty] = [Math.floor(x), Math.floor(y)];
+  const run = runOf(w, tx, ty);
+  if (run.size === 0) return 'Klikni na hradbu, která má svah oříznout.';
+  const bank = bankOf(w, run, m.whole ? run : straightOf(w, tx, ty), m.reach, x, y, true);
+  /** Nejnižší úroveň, na kterou se směrem od zdi v dosahu sejde. */
+  const to = new Map<number, number>();
+  const usable = new Set(bank.parts.flatMap((p) => p.verts));
+  for (const v of [...usable].sort((a, b) => bank.far.get(b)! - bank.far.get(a)!)) {
+    const d = bank.far.get(v)!;
+    let l = w.levels[v]!;
+    for (const [dx, dy] of N4) { const o = v + dy * W + dx; if (bank.far.get(o) === d + 1 && to.has(o)) l = Math.min(l, to.get(o)!); }
+    to.set(v, l);
+  }
+  const gain = (p: Bank['parts'][number]): number => p.verts.reduce((n, v) => n + w.levels[v]! - to.get(v)!, 0);
+  // Uzavřená hradba stojící na svahu má venku jednu stranu, otevřená dvě; svah leží na té, kde je co kopat.
+  const part = m.side === 'click' ? bank.parts[0] : [...bank.parts].sort((a, b) => gain(b) - gain(a))[0];
+  if (!part) return 'U téhle hradby není volný terén.';
+  const dig = new Set(part.verts.filter((v) => to.get(v)! < w.levels[v]!));
+  bank.hold(dig);
+  if (dig.size === 0) return m.side === 'click' ? 'Na téhle straně hradby žádný svah není.' : 'U téhle hradby není žádný svah k oříznutí.';
+  return shapeOf(w, new Map([...dig].map((v) => [v, to.get(v)!])));
+}
+
+// ---------------------------------------------------------------- vyplnění mezi hradbami
+
+export interface Fill { /** Úroveň vyplněného terénu; null = po vršek nejnižší z hradeb. */ level: number | null; /** Hradbám po vyplnění snížit výšku nad terénem, aby jejich vršek zůstal, kde byl. */ keep: boolean; /** V uzavřeném prostoru vyplnit celý, jinak jen pruh mezi dvěma nejbližšími hradbami. */ all: boolean }
+const MAX_GAP = 24;
+
+/** Nasype terén mezi hradby kolem místa (x, y). Zvenku zůstane, jaký je, rozdíl drží zeď. */
+export function fillShape(w: World, x: number, y: number, m: Fill): Shaped {
+  const W = w.w + 1;
+  const [tx, ty] = [Math.floor(x), Math.floor(y)];
+  if (!w.isLand(tx, ty)) return 'Klikni na zem mezi hradbami.';
+  const wall = (i: number, j: number): boolean => isFort(w.structureAt(i, j)) && !w.viaductAt(i, j);
+  if (wall(tx, ty)) return 'Klikni vedle hradby, do prostoru, který se má vyplnit.';
+  const flood = (inside: (i: number, j: number) => boolean): Set<number> => {
+    const out = new Set([w.tile(tx, ty)]);
+    for (const t of out) for (const [dx, dy] of N4) { const [i, j] = [(t % w.w) + dx, Math.floor(t / w.w) + dy]; if (i >= 0 && j >= 0 && i < w.w && j < w.h && !wall(i, j) && inside(i, j)) out.add(w.tile(i, j)); }
+    return out;
+  };
+  let area = flood(() => true);
+  const closed = [...area].every((t) => w.isLand(t % w.w, Math.floor(t / w.w)));
+  if (!closed || !m.all) {
+    /** Kolik čtverců je v daném směru mezi dvěma hradbami. */
+    const gap = (i: number, j: number, d: number, most: number): number => {
+      const [dx, dy] = DIRS[d]!;
+      let n = 1;
+      for (const s of [1, -1]) for (let k = 1; ; k++) {
+        const [a, b] = [i + dx * k * s, j + dy * k * s];
+        if (n > most || !w.isLand(a, b)) return Infinity;
+        // Šikmo se mezi dvěma čtverci téže zdi projít nedá.
+        if (wall(a, b) || (d % 2 === 1 && wall(a - dx * s, b) && wall(a, b - dy * s))) break;
+        n++;
+      }
+      return n;
+    };
+    const here = Math.min(...[0, 1, 2, 3].map((d) => gap(tx, ty, d, MAX_GAP)));
+    if (here === Infinity) return 'Tohle místo neleží mezi dvěma hradbami.';
+    area = flood((i, j) => w.isLand(i, j) && [0, 1, 2, 3].some((d) => gap(i, j, d, 2 * here + 1) <= 2 * here + 1));
+  }
+
+  const verts = new Set<number>();
+  for (const t of area) {
+    const [i, j] = [t % w.w, Math.floor(t / w.w)];
+    for (const [a, b] of [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]] as const) {
+      // Průjezd brány zůstane, kde je, jinak by jím nešlo projít.
+      if (w.isOuterVertex(a, b) || w.isUnderWall(a, b) || around(a, b).some(([p, q]) => { const s = w.structureAt(p, q); return isFort(s) && isPassage(s); })) continue;
+      verts.add(b * W + a);
+    }
+  }
+  const rim = new Set<number>();
+  for (const t of area) for (const [dx, dy] of N8) { const [i, j] = [(t % w.w) + dx, Math.floor(t / w.w) + dy]; if (wall(i, j) && w.structureAt(i, j)!.type === 'wall') rim.add(w.tile(i, j)); }
+  const topOf = (t: number): number => { const s = w.structures[t]!; return crestMiddle(w, t % w.w, Math.floor(t / w.w)) + riseOf(w.rules.walls[s.kind]!, s.high); };
+  const solid = [...rim].filter((t) => !w.structures[t]!.ruined);
+  if (m.level === null && solid.length === 0) return 'Kolem není hradba, podle které by se dala určit výška. Zvol ji posuvníkem.';
+  const level = clamp(m.level ?? Math.floor(Math.min(...solid.map(topOf)) / LEVEL_H + 1e-6));
+  const shape = shapeOf(w, new Map([...verts].map((v) => [v, Math.max(level, w.levels[v]!)])));
+  if (shape.verts.length === 0) return 'Terén už tu tak vysoko je.';
+
+  const raised = new Set(shape.verts);
+  const highs = !m.keep ? [] : [...rim].flatMap((tile) => {
+    const [i, j] = [tile % w.w, Math.floor(tile / w.w)];
+    const s = w.structures[tile]!;
+    const base = crestMiddle(w, i, j);
+    if (![j * W + i, j * W + i + 1, (j + 1) * W + i, (j + 1) * W + i + 1].some((v) => raised.has(v)) || level * LEVEL_H <= base) return [];
+    const rule = w.rules.walls[s.kind]!;
+    const miss = (high: number): number => Math.abs(level * LEVEL_H + riseOf(rule, high) - topOf(tile));
+    const high = HEIGHTS.map((_, h) => h).reduce((a, b) => (miss(b) < miss(a) ? b : a), BATTLEMENT);
+    return high === s.high ? [] : [{ tile, high }];
+  });
+  return { ...shape, ...(highs.length > 0 ? { highs } : {}), ...(closed ? {} : { note: 'Hotovo. Kde pruh mezi hradbami končí, zůstal svah.' }) };
 }
 
 // ---------------------------------------------------------------- terasy

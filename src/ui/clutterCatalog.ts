@@ -7,7 +7,7 @@ import { el } from './dom';
 
 /** Pole se v nabídce píše s touto předponou, aby se nepletlo s věcmi. */
 export const CROP = 'pole:';
-const PLACES = { side: 'ke zdi nebo plotu', center: 'doprostřed', edge: 'na hranu' } as const;
+const PLACES = { side: 'ke zdi, plotu nebo hraně', center: 'doprostřed', edge: 'na hranu' } as const;
 const [W, H] = [168, 126];
 
 const pictures = new Map<string, string>();
@@ -35,6 +35,9 @@ function draw(rules: Rules, season: Season): void {
       // Pole v období, kdy je co vidět.
       const best = crop.seasons[season].state === 'bare' ? (Object.keys(crop.seasons) as Season[]).find((s) => crop.seasons[s].state === 'ripe')! : season;
       cropModel(m, crop, best, 3);
+    } else if (items[id]!.edge !== undefined) {
+      // Co visí z hrany nad vodu, je vidět od vody a stojí o svou výšku výš.
+      m.stamp(modelOf(id, { seed: 11, season }), 0, 0.68, 0, Math.PI);
     } else m = modelOf(id, { seed: 11, season });
     mesh.geometry.dispose();
     mesh.geometry = m.build();
@@ -61,7 +64,7 @@ export function picture(rules: Rules, id: string, season: Season): string {
 export interface CatalogOptions { rules: Rules; season: Season; tags: string[]; selected: string; pick: (id: string) => void; filter: (tags: string[]) => void }
 
 /** Štítky, mezi kterými stačí jeden; mezi skupinami musí sedět všechny. */
-export const TAG_SETS = [['vesnice', 'mesto', 'cirkev'], ['evropa', 'islam'], ['bezne', 'drahe']];
+export const TAG_SETS = [['vesnice', 'mesto', 'cirkev', 'nabrezi'], ['evropa', 'islam'], ['bezne', 'drahe']];
 export const tagged = (tags: string[], want: string[]): boolean => TAG_SETS.every((set) => { const w = set.filter((t) => want.includes(t)); return w.length === 0 || w.some((t) => tags.includes(t)); });
 export const badges = (rules: Rules, tags: string[]): HTMLElement => el('span', { className: 'tags' }, ...Object.entries(rules.clutter.tags).filter(([t]) => tags.includes(t)).map(([t, name]) => el('span', { className: `tag ${t}` }, name)));
 
@@ -77,7 +80,7 @@ export function clutterCatalog(dialog: HTMLDialogElement, o: CatalogOptions): vo
     return b;
   };
   const fill = (): void => {
-    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.rampart ? 'na ochoz hradby' : PLACES[r.place], r.tags)) }));
+    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.rampart ? 'na ochoz hradby' : `${r.edge !== undefined ? 'na hranu nad vodou' : PLACES[r.place]}${r.stone && r.pier ? ', jen na kámen' : ''}`, r.tags)) }));
     parts.push({ name: 'Pole a záhony', cards: Object.entries(crops).filter(([, r]) => tagged(r.tags, want)).map(([id, r]) => card(CROP + id, r.name, 'táhni přes oblast', r.tags)) });
     const shown = parts.filter((p) => p.cards.length > 0);
     body.replaceChildren(...(shown.length === 0 ? [el('p', {}, 'Tomuhle výběru štítků nic neodpovídá.')] : []), ...shown.flatMap((p) => [el('h3', {}, `${p.name} (${p.cards.length})`), el('div', { className: 'cards' }, ...p.cards)]));

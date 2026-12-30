@@ -7,6 +7,7 @@ import { c, WATER, WOOD, PALE, IRON, STRAW, CLAY, MUD, WICKER, LINEN, RUGS, LEAF
 import { FLAME } from './snow';
 import { MONUMENTS } from './monuments';
 import { POOLS } from './pools';
+import { QUAYSIDE } from './quayside';
 
 /**
  * Modely drobné zástavby. Předloha stojí v počátku: věc ke stěně má záda v z = 0 a kouká do +z, věc uprostřed má střed
@@ -16,7 +17,7 @@ export type { Look };
 
 export const CLUTTER: Record<string, Draw> = {
   ...MONUMENTS,
-  ...POOLS, ...BOATS, ...CAMP,
+  ...POOLS, ...BOATS, ...CAMP, ...QUAYSIDE,
   // ------------------------------------------------ voda
   kasna(m) {
     m.prism(0, 0, 8, 0.45, 0.45, -0.1, 0.03, (i) => alt(STONE, i, 0.04), Math.PI / 8);

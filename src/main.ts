@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { CameraRig, Overlay, pick, pickLevels, View } from './render/view';
-import { cubic, METERS, survey } from './render/survey';
-import { addMound, gullyShape, moatShape, type MoatSide, type Mound, type MoundForm, moundShape, sealingSoil, type Shape, type Shaped, type Terraces, terraceShape } from './sim/shaping';
+import { survey } from './render/survey';
+import { clutterUnder, type Thing, thingKey, thingLives, thingMark, thingTile, thingUnder } from './render/things';
+import { removal, selectionPanel } from './ui/selection';
+import type { QuayWish } from './sim/quays';
+import { addMound, fillShape, trimShape, type Trim, gullyShape, moatShape, type MoatSide, type Mound, type MoundForm, moundShape, sealingSoil, type Shape, type Shaped, type Terraces, terraceShape } from './sim/shaping';
 import { EYE, Walker } from './render/walker';
 import { LEVEL_H, MAX_LEVEL, MAX_WALK_STEP, MIN_LEVEL, TICKS_PER_SECOND } from './sim/constants';
 import { ANGLES, DEFAULT_MOSAIC, type Mosaic, mosaicImage, mosaicOf, mosaicPeriod, type Net, NETS, randomMosaic, sameMosaic, type Tint, TINTS } from './sim/mosaic';
@@ -10,19 +13,21 @@ import { evaporationAt, hasForestShape, type Rules, SEASONS, type SoilRule, type
 import { type BuildSpec, type Command, type MapFile, type SaveFile, validateMap, World } from './sim/world';
 import { db, download, loadBuiltInMaps, loadRules, type SavedGame } from './storage';
 import { clock, skyAt } from './sim/day';
+import { edgeAbove, edgeOf, floatingHit, pierAt } from './sim/edges';
 import { CENTER, clutterProblem, edgeAt, edgeKey, fenceProblem, fieldProblem, isWicket, slotKey, SLOTS } from './sim/clutter';
 import { FIELDS } from './sim/furnish';
 import type { Land } from './sim/rules';
 import { ghostGeometry } from './render/clutterView';
 import { badges, clutterCatalog, CROP, picture } from './ui/clutterCatalog';
 import { craftText, NO_CRAFT } from './sim/crafts';
-import { rampartProblem, rampartSide } from './sim/ramparts';
+import { rampartSide } from './sim/ramparts';
 import { doorAt, doorProblem, floorCost, floorsText, houseCovers, houseStyle, NO_PLASTER, SIDES, unitBase, wayThrough, CUT_EXTRAS, CUT_LOOKS, cutAt, cutProblem, type CutExtra, type CutLook, isMasonry, lookFits } from './sim/houses';
 import { MeshBuilder } from './render/meshBuilder';
-import { BRIDGES } from './sim/bridges';
-import { DOOR_AUTO, DOOR_NONE, isFort, costOf, footprint, GATES, hasWalk, HEIGHTS, strengthOf, THICKNESS, TOWERS, WATER_GATE, canRoof } from './sim/walls';
+import { BATTLEMENT, DOOR_AUTO, DOOR_NONE, isFort, costOf, footprint, GATES, hasWalk, HEIGHTS, strengthOf, THICKNESS, TOWERS, WATER_GATE, canRoof } from './sim/walls';
 import { bridgeTowerCost, deckMiddle, planSpan, sliceOf, spanTiles, towerAt, TOWER_HEIGHTS, type Viaduct } from './sim/viaducts';
 import { el } from './ui/dom';
+import { auto, check, chips, pair, range, segments, select } from './ui/fields';
+import { toolIcon } from './ui/icons';
 import { StructureMenu } from './ui/structureMenu';
 import { soilEditor } from './ui/soilEditor';
 import { wallEditor } from './ui/wallEditor';
@@ -46,8 +51,12 @@ const tip = (text: string): HTMLElement => el('p', { className: 'tip' }, text);
 /** Cena nebo pevnost; drží se dole na kraji panelu. */
 const costLine = (text: string): HTMLElement => el('p', { className: 'cost' }, text);
 
+const levelsText = (v: number): string => `${v} ${v === 1 ? 'úroveň' : v < 5 ? 'úrovně' : 'úrovní'}`;
+const signed = (v: number): string => String(v).replace('-', '−');
+const roof = (byItself: string, value: boolean | null, set: (v: boolean | null) => void): HTMLElement => segments<boolean | null>('Střecha', value, [[null, byItself], [true, 'ano'], [false, 'ne']], set);
+
 /** Nástroje, které před provedením ukazují budoucí tvar terénu. */
-const SHAPERS: ToolId[] = ['hill', 'gully', 'moat', 'terrace'];
+const SHAPERS: ToolId[] = ['hill', 'gully', 'moat', 'trim', 'fill', 'terrace'];
 const MAX_RADIUS = 15;
 
 /** Kousek mozaiky do ovládání; tiles je šířka náhledu ve čtvercích. */
@@ -82,24 +91,30 @@ class Game {
   /** Náhled věci, kterou nástroj Vybavení položí. */
   private readonly ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.72 }));
   private ghostKey = '';
+  /** Zvýraznění vybrané věci. */
+  private readonly mark = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.72 }));
   private readonly canvas = $<HTMLCanvasElement>('view');
   private readonly keys = new Set<string>();
   private readonly s: ToolSettings = {
     hill: { radius: 6, height: 4, flat: 0, form: 'cone', valley: false },
     gully: { depth: 2, width: 2, wild: 0.4, branches: 1, seed: 1, spring: true },
     moat: { depth: 2, width: 1, gap: 0, side: 'outer', even: true, dam: true, lining: 'ubity_jil' },
+    trim: { reach: 4, side: 'low', whole: true },
+    fill: { level: null, keep: true, all: true },
+    terraceHigh: 1,
     terrace: { level: null, steps: 3, axis: 'auto', rise: null, walls: 'need', ramp: true },
-    tool: 'unit', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
+    eraseClutter: false, wholePart: true, quay: 'auto', quayLevel: null,
+    tool: 'inspect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   private pointer = { x: 0, y: 0, inside: false };
   private clock: { text: HTMLElement; hour: HTMLInputElement } | null = null;
   /** Naposledy položená věc a kde přitom byla myš. */
   private placed: { key: number; x: number; y: number } | null = null;
   /** Rozdělané tažení nástrojem. */
-  private drag: { from: THREE.Vector3; last: THREE.Vector3; level: number; done: Set<number>; /** Dům: tažení začalo na domě, takže jen přidává podlaží. */ onHouse: boolean; /** Klik věc otočil, tažení už nic nepokládá. */ turned?: boolean; /** Klik vyřízl blok domu, tažení už nemaže. */ cut?: boolean; /** Kopec: terén na začátku tahu a co k němu tah přidává. */ mound?: { base: Int8Array; stroke: Map<number, number>; sent: string } } | null = null;
+  private drag: { from: THREE.Vector3; last: THREE.Vector3; level: number; /** Mažou se jen drobnosti. */ item?: boolean; done: Set<number>; /** Dům: tažení začalo na domě, takže jen přidává podlaží. */ onHouse: boolean; /** Klik věc otočil, tažení už nic nepokládá. */ turned?: boolean; /** Klik vyřízl blok domu, tažení už nemaže. */ cut?: boolean; /** Kopec: terén na začátku tahu a co k němu tah přidává. */ mound?: { base: Int8Array; stroke: Map<number, number>; sent: string } } | null = null;
   /** Poslední spočítaný tvar terénu; platí, dokud se nezmění zadání ani svět. */
   private lastShape: { key: string; shape: Shaped } | null = null;
-  /** Stavba vybraná nástrojem Prohlížet a stav světa, pro který je popis spočítaný. */
-  private chosen: { x: number; y: number; rev: string; tiles: number[] } | null = null;
+  /** Věc vybraná nástrojem Vybrat a stav světa, pro který je popis spočítaný. */
+  private chosen: { thing: Thing; rev: string; tiles: number[] } | null = null;
   /** Vodočty položené nástrojem Měřit. */
   private gauges: { x: number; y: number; box: HTMLElement }[] = [];
   private readonly arrows = el('input', { type: 'checkbox', checked: readArrows(), onchange: () => this.setArrows(this.arrows.checked) });
@@ -108,7 +123,7 @@ class Game {
   private mySoils: Record<string, SoilRule> | undefined;
   private myWalls: Record<string, WallRule> | undefined;
   private shift = false;
-  private readonly panels = { sky: true, water: false, tips: false, ...readPanels() };
+  private readonly panels = { sky: true, water: false, tips: false, more: false, tune: false, ...readPanels() };
   private readonly menu = new StructureMenu();
   /** Hráč na procházce; null = pohled shora. */
   walker: Walker | null = null;
@@ -123,7 +138,9 @@ class Game {
     // Stíny lesa jsou drahé, kreslí se znovu, jen když se něco pohnulo.
     this.renderer.shadowMap.autoUpdate = false;
     this.scene.background = new THREE.Color('#9fbccb');
-    this.scene.add(this.overlay.group, this.ghost);
+    this.scene.add(this.overlay.group, this.ghost, this.mark);
+    // Až po hladině, jinak by ji voda překreslila.
+    this.ghost.renderOrder = this.mark.renderOrder = 3;
     this.s.clutterGroups = [...Object.keys(rules.clutter.groups), FIELDS];
     this.mySoils = readStored(SOILS_KEY, validateSoils);
     this.myWalls = readStored(WALLS_KEY, validateWalls);
@@ -304,8 +321,12 @@ class Game {
     this.updateGauges();
     if (this.frames++ % 10 === 0) this.refreshStats();
     // Přestavěná budova má hned nový popis.
-    if (this.s.tool === 'inspect' && this.chosen && this.chosen.rev !== this.surveyRev()) this.refreshOptions();
+    if (this.s.tool === 'inspect' && this.chosen && this.chosen.rev !== this.surveyRev() && !this.sliding()) this.refreshOptions();
+    this.showThing(this.mark, this.s.tool === 'inspect' && this.chosen && thingLives(this.world, this.chosen.thing) ? this.chosen.thing : null);
   }
+
+  /** Drží hráč posuvník v panelu? Panel se pak nesmí překreslit. */
+  private sliding(): boolean { return document.querySelector('#options input[type="range"]:active') !== null; }
 
   private moveCamera(dt: number): void {
     const k = (code: string): number => (this.keys.has(code) ? 1 : 0);
@@ -332,11 +353,12 @@ class Game {
     const p = this.target();
     if (!p) return;
     const near = this.gauges.findIndex((g) => Math.hypot(g.x - p.x, g.y - p.z) < 0.6);
-    if (near >= 0) { this.gauges.splice(near, 1)[0]!.box.remove(); return; }
+    if (near >= 0) { this.gauges.splice(near, 1)[0]!.box.remove(); this.refreshOptions(); return; }
     if (this.gauges.length >= MAX_GAUGES) { this.toast(`Vodočtů může být nejvýš ${MAX_GAUGES}.`); return; }
     const box = el('div', { className: 'gauge' });
     document.body.append(box);
     this.gauges.push({ x: p.x, y: p.z, box });
+    this.refreshOptions();
   }
 
   /** Popisky drží nad svým místem na mapě, údaje se obnovují šestkrát za sekundu. */
@@ -367,10 +389,14 @@ class Game {
 
   private target(): THREE.Vector3 | null {
     if (this.drag?.mound) return pickLevels(this.world, this.drag.mound.base, this.ray());
-    const terrain = ['raise', 'lower', 'level', 'hill', 'gully', 'terrace'].includes(this.s.tool);
+    const terrain = ['raise', 'lower', 'level', 'hill', 'gully', 'fill', 'terrace'].includes(this.s.tool);
     // Při tažení hradby se míří na terén, jinak by paprsek zachytávala právě stavěná zeď.
     const rising = this.s.tool === 'wall' || this.s.tool === 'bridge' || (this.s.tool === 'house' && !this.drag?.onHouse);
-    return pick(this.world, this.ray(), !terrain && !(rising && this.drag), this.s.tool === 'house');
+    const ray = this.ray();
+    const p = pick(this.world, ray, !terrain && !(rising && this.drag), this.s.tool === 'house');
+    if (!p || this.s.tool !== 'clutter' || this.s.clutterMode !== 'one' || this.s.clutterKind.startsWith(CROP)) return p;
+    const hit = floatingHit(this.world, ray.origin, p);
+    return new THREE.Vector3(hit.x, hit.y, hit.z);
   }
 
   private tilesAround(p: THREE.Vector3): number[] {
@@ -415,7 +441,7 @@ class Game {
   /** Zvýrazní, co nástroj zasáhne, a při tažení štětcem ho rovnou použije. */
   private hover(): void {
     const p = this.pointer.inside && !this.camDrag ? this.target() : null;
-    if (!['clutter', 'door', 'loggia', 'erase'].includes(this.s.tool) || !p) this.showGhost([], []);
+    if (!['clutter', 'door', 'loggia', 'erase', 'inspect'].includes(this.s.tool) || !p) this.showGhost([], []);
     if (!p || !SHAPERS.includes(this.s.tool)) this.overlay.preview(this.world, null);
     if (!p) { this.overlay.set(this.world, this.s.tool === 'inspect' ? this.chosen?.tiles ?? [] : [], []); return; }
     const { tool } = this.s;
@@ -425,7 +451,7 @@ class Game {
     if (tool === 'loggia') { this.hoverLoggia(p); return; }
     if (tool === 'hill') { this.hoverHill(p); return; }
     if (SHAPERS.includes(tool)) { this.hoverShape(p); return; }
-    if (tool === 'erase' && this.eraseBlock()) return;
+    if (tool === 'erase' && (this.eraseItem(p) || (!this.s.eraseClutter && this.eraseBlock()))) return;
     if (tool === 'raise' || tool === 'lower') {
       const verts = this.vertsAround(p);
       if (this.drag) {
@@ -474,6 +500,8 @@ class Game {
     this.ghostKey = key;
     this.ghost.geometry.dispose();
     this.ghost.geometry = ghostGeometry(this.world, items, fences);
+    this.ghost.material.emissive.set('#000000');
+    this.ghost.userData.key = '';
     this.ghost.material.color.set(ok ? '#ffffff' : '#ff5a4a');
     this.ghost.visible = items.length + fences.length > 0;
   }
@@ -566,6 +594,8 @@ class Game {
     if (key === this.ghostKey) return;
     this.ghostKey = key;
     this.ghost.geometry.dispose();
+    this.ghost.userData.key = '';
+    this.ghost.material.emissive.set('#000000');
     this.ghost.visible = at !== null;
     const m = new MeshBuilder();
     if (at) {
@@ -582,7 +612,7 @@ class Game {
   }
 
   /** Blok domu, do kterého míří myš; s through paprsek vyříznutými bloky proletí na zeď za nimi. */
-  private blockUnder(through: boolean): { x: number; y: number; k: number } | null {
+  private blockUnder(through: boolean): { x: number; y: number; k: number; t: number } | null {
     const { world } = this;
     const ray = this.ray();
     const p = new THREE.Vector3();
@@ -601,7 +631,7 @@ class Game {
       const cell = (v: number): number => (v < inset ? -1 : v > 1 - inset ? 1 : 0);
       const floor = Math.min(k, n - 1);
       if (!houseCovers(world, x, y, cell(p.x - x), cell(p.z - y), floor) || (through && cutAt(world, x, y, floor))) continue;
-      return { x, y, k: floor };
+      return { x, y, k: floor, t };
     }
     return null;
   }
@@ -617,6 +647,8 @@ class Game {
     const y0 = unitBase(this.world, at.x, at.y) + at.k * floorHeight;
     m.box(at.x + 0.5, at.y + 0.5, 0.98, 0.98, y0 + 0.01, y0 + floorHeight - 0.01, new THREE.Color('#ffd34d'));
     this.ghost.geometry = m.build();
+    this.ghost.userData.key = '';
+    this.ghost.material.emissive.set('#000000');
     this.ghost.material.color.set(ok ? '#ffffff' : '#ff5a4a');
     this.ghost.visible = true;
   }
@@ -630,34 +662,74 @@ class Game {
     return b ? [b.x, b.y] : null;
   }
 
-  private hoverInspect(p: THREE.Vector3): void {
+  /** Co je pod myší; dům zachytí paprsek i střechou, na kterou terén nesahá. */
+  private thingAt(p: THREE.Vector3): Thing | null {
+    const ray = this.ray();
     const at = this.buildingUnder(p);
-    if (this.drag && !this.drag.done.has(-1)) {
-      this.drag.done.add(-1);
-      this.chosen = at ? { x: at[0], y: at[1], rev: '', tiles: [] } : null;
-      this.refreshOptions();
-    }
-    const under = at ? [this.world.tile(...at)] : [];
-    this.overlay.set(this.world, [...new Set([...(this.chosen?.tiles ?? []), ...under])], []);
+    const roof = this.blockUnder(false);
+    const hit = roof && roof.t < p.distanceTo(ray.origin) ? ray.at(roof.t, new THREE.Vector3()) : p;
+    return thingUnder(this.world, ray, hit, at ? { type: this.world.structureAt(...at) ? 'structure' : 'span', x: at[0], y: at[1] } : null);
   }
 
-  private surveyRev(): string { const { rev } = this.world; return `${rev.structures},${rev.terrain},${rev.clutter}`; }
+  private hoverInspect(p: THREE.Vector3): void {
+    const { world } = this;
+    const thing = this.thingAt(p);
+    if (this.drag && !this.drag.done.has(-1)) {
+      this.drag.done.add(-1);
+      this.choose(thing);
+    }
+    this.showThing(this.ghost, thing);
+    const at = thing && ['structure', 'span', 'field', 'ground'].includes(thing.type) ? thingTile(world, thing) : null;
+    this.overlay.set(world, [...new Set([...(this.chosen?.tiles ?? []), ...(at ? [world.tile(at.x, at.y)] : [])])], []);
+  }
+
+  private choose(thing: Thing | null): void {
+    this.chosen = thing ? { thing, rev: '', tiles: [] } : null;
+    this.refreshOptions();
+  }
+
+  /** Zvýrazní věc: červeně, když se bude mazat. */
+  private showThing(mesh: Game['ghost'], thing: Thing | null, danger = false): void {
+    const moving = thing?.type === 'unit' || (thing?.type === 'clutter' && this.world.rules.clutter.items[thing.kind]?.water) || thing?.type === 'source' ? Math.floor(this.time * 20) : 0;
+    const key = thing ? `vec${thingKey(thing)}|${danger}|${this.surveyRev()}|${moving}` : '';
+    if (key === mesh.userData.key) return;
+    if (mesh === this.ghost) this.ghostKey = key;
+    mesh.userData.key = key;
+    mesh.geometry.dispose();
+    mesh.geometry = thingMark(this.world, thing);
+    mesh.material.color.set(danger ? '#ff5a4a' : '#ffe27a');
+    mesh.material.emissive.set(danger ? '#6a0f08' : '#4a3a08');
+    mesh.visible = mesh.geometry.getAttribute('position').count > 0;
+  }
+
+  /** Smaže vybranou věc klávesou. */
+  private removeChosen(): void {
+    const c = this.chosen && thingLives(this.world, this.chosen.thing) ? removal(this.world, this.chosen.thing) : null;
+    if (!c) return;
+    this.command(c);
+    this.choose(null);
+  }
+
+  private surveyRev(): string { return Object.values(this.world.rev).join(); }
 
   private inspectOptions(box: HTMLElement): void {
-    const { chosen } = this;
+    const { chosen, world, s } = this;
     if (!chosen) return;
-    const o = survey(this.world, chosen.x, chosen.y);
-    if (!o) { this.chosen = null; return; }
+    const { thing } = chosen;
+    if (!thingLives(world, thing)) { this.chosen = null; return; }
     chosen.rev = this.surveyRev();
-    chosen.tiles = o.tiles;
-    const rows = (list: [string, string][]): HTMLElement => el('dl', {}, ...list.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
-    const v = o.volume;
-    box.append(el('h3', {}, o.title));
-    if (v) box.append(el('div', { className: 'volume' }, el('span', {}, 'Objem'), el('strong', {}, cubic(v.total))));
-    if (v && v.roof + v.open > 1) box.append(rows([['Podlaží', cubic(v.floors)], ...(v.roof > 1 ? [['Pod střechou', cubic(v.roof)] as [string, string]] : []), ...(v.open > 1 ? [['Z toho otevřené', cubic(v.open)] as [string, string]] : [])]));
-    box.append(rows(o.size), el('h3', {}, 'Sloh'), rows(o.style));
-    if (o.features.length > 0) box.append(el('h3', {}, 'Zvláštnosti'), el('ul', {}, ...o.features.map((f) => el('li', {}, f))));
-    box.append(el('p', {}, `Míry jsou orientační, hrana čtverce se počítá jako ${METERS} metry.`));
+    const at = thingTile(world, thing);
+    const building = thing.type === 'structure' || thing.type === 'span';
+    chosen.tiles = building ? survey(world, at.x, at.y)?.tiles ?? [] : thing.type === 'field' || thing.type === 'ground' ? [world.tile(at.x, at.y)] : [];
+    box.append(...selectionPanel({
+      world, thing, yaw: this.rig.yaw, whole: s.wholePart, setWhole: (v) => { s.wholePart = v; },
+      icons: (r) => this.rules.resources[r]?.icon ?? r, free: () => s.free,
+      // Posuvník se nesmí pod rukou překreslit, proto se změna bere jako už zobrazená.
+      command: (c) => { this.command(c); chosen.rev = this.surveyRev(); },
+      again: (next) => { if (next) this.choose(next); else this.refreshOptions(); },
+      toggleGate: (tile) => this.toggleGate(tile),
+      send: (x, y) => { const u = world.units[0]; if (u) this.command({ type: 'move', unit: u.id, x, y, up: true }); },
+    }));
   }
 
   /** Kopec roste rovnou pod myší, tah přidává vždy k terénu ze svého začátku. */
@@ -697,6 +769,8 @@ class Game {
     if (s.tool === 'gully') { const [x, y] = [Math.round(p.x), Math.round(p.z)]; return this.shapeFor(['gully', s.gully, x, y], () => gullyShape(world, x, y, s.gully)); }
     // Na které straně zdi myš je, stačí po čtvrtinách čtverce.
     if (s.tool === 'moat') { const [x, y] = [Math.floor(p.x * 4) / 4 + 0.125, Math.floor(p.z * 4) / 4 + 0.125]; return this.shapeFor(['moat', s.moat, x, y], () => moatShape(world, x, y, { ...s.moat, lining: s.moat.lining === null || world.rules.soils[s.moat.lining] ? s.moat.lining : sealingSoil(world.rules) })); }
+    if (s.tool === 'trim') { const [x, y] = [Math.floor(p.x * 4) / 4 + 0.125, Math.floor(p.z * 4) / 4 + 0.125]; return this.shapeFor(['trim', s.trim, x, y], () => trimShape(world, x, y, s.trim)); }
+    if (s.tool === 'fill') { const [x, y] = [Math.floor(p.x), Math.floor(p.z)]; return this.shapeFor(['fill', s.fill, x, y], () => fillShape(world, x, y, s.fill)); }
     const from = this.drag?.from ?? p;
     const clampTo = (v: number, n: number): number => Math.min(n - 2, Math.max(1, Math.floor(v)));
     const box = { x0: clampTo(from.x, world.w), y0: clampTo(from.z, world.h), x1: clampTo(p.x, world.w), y1: clampTo(p.z, world.h) };
@@ -722,7 +796,9 @@ class Game {
     const spring = shape.spring !== undefined && !world.sources.some((q) => world.tile(q.x, q.y) === shape.spring) ? shape.spring : undefined;
     this.command({ type: 'sculpt', verts: shape.verts, levels: shape.levels });
     if (shape.soil) this.command({ type: 'soil', ...shape.soil });
-    if (shape.walls) this.command({ type: 'build', structure: 'wall', tiles: shape.walls, free: s.free, spec: this.spec('wall') });
+    const highs = (shape.highs ?? []).map((h) => ({ ...h, was: world.structures[h.tile]!.high }));
+    for (const h of highs) this.command({ type: 'wallHigh', tiles: [h.tile], high: h.high });
+    if (shape.walls) this.command({ type: 'build', structure: 'wall', tiles: shape.walls, free: s.free, spec: { ...this.spec('wall'), high: s.terraceHigh } });
     if (spring !== undefined) this.command({ type: 'source', tile: spring, rate: s.rate });
     if (s.tool === 'gully') s.gully.seed++;
     const name = toolInfo(s.tool).name;
@@ -732,6 +808,7 @@ class Game {
       if (built.length > 0) this.command({ type: 'erase', tiles: built });
       if (spring !== undefined) this.command({ type: 'dry', tile: spring });
       this.command({ type: 'sculpt', verts: shape.verts, levels: was });
+      for (const h of highs) this.command({ type: 'wallHigh', tiles: [h.tile], high: h.was });
       for (const [soil, tiles] of soils) this.command({ type: 'soil', tiles, soil });
     } });
   }
@@ -750,6 +827,25 @@ class Game {
     const masonry = isMasonry(world.rules.houses.materials[world.structures[tile]!.house!.floors[at.k]!]!);
     if (!same && s.cutLook && !lookFits(s.cutLook, masonry)) this.toast(masonry ? 'Trámy patří k dřevěným a hrázděným domům, zděný si vybere tvar sám.' : 'Oblouky potřebují zdivo, dřevo si vybere tvar samo.');
     this.command({ type: 'cut', tile, floor: at.k, on: !same, look: s.cutLook, extras: s.cutExtras, free: s.free });
+  }
+
+  /** Mazání míří na lavičku, plot nebo člun: zmizí jen ta jedna věc, ať stojí kdekoli. */
+  private eraseItem(p: THREE.Vector3): boolean {
+    const { world, s } = this;
+    if (s.brush > 1 || this.drag?.cut || (this.drag && this.drag.done.size > 0 && !this.drag.item)) return false;
+    const ray = this.ray();
+    const roof = this.blockUnder(false);
+    const hit = roof && roof.t < p.distanceTo(ray.origin) ? ray.at(roof.t, new THREE.Vector3()) : p;
+    const thing = clutterUnder(world, ray, hit)?.thing ?? null;
+    // Tah začatý na drobnosti maže dál jen drobnosti.
+    if (!thing && !this.drag?.item) return false;
+    this.overlay.set(world, [], []);
+    this.showThing(this.ghost, thing, true);
+    if (!this.drag || !thing) return true;
+    this.drag.item = true;
+    this.command(removal(world, thing)!);
+    this.showGhost([], []);
+    return true;
   }
 
   /** Mazání míří na zeď pod horním patrem: vyřízne se jen ten blok. Vrací false, když se maže po čtvercích. */
@@ -776,13 +872,21 @@ class Game {
     const from = slot >= CENTER ? slots.find(has) : again >= 0 && again < CENTER && has(again) ? again : has(slot) ? slot : undefined;
     if (from === undefined) return false;
     const first = slots[0]!;
-    const to = [1, 2, 3].map((k) => first + ((from - first + k) % 4)).find((k) => slot >= CENTER || (!world.clutter.has(slotKey(world, x, y, k)) && !(world.rules.clutter.items[s.clutterKind]!.rampart && rampartProblem(world, x, y, k))));
+    const to = [1, 2, 3].map((k) => first + ((from - first + k) % 4)).find((k) => slot >= CENTER || (!world.clutter.has(slotKey(world, x, y, k)) && clutterProblem(world, s.clutterKind, x, y, k) === null));
     if (to === undefined) return true;
     this.command({ type: 'clutter', tile: t, slot: from, kind: null });
     this.command({ type: 'clutter', tile: t, slot: to, kind: s.clutterKind });
     this.placed = { key: slotKey(world, x, y, to), x: this.pointer.x, y: this.pointer.y };
     if (slot >= CENTER) { s.clutterTurn = to - CENTER; this.refreshOptions(); }
     return true;
+  }
+
+  /** Strana čtverce nejblíž myši; na šikmém nábřeží je jen jedna, na dlažbě u hrany a na vodě pod ní. */
+  private edgeSide(q: THREE.Vector3, water: boolean): number {
+    const [x, y] = [Math.floor(q.x), Math.floor(q.z)];
+    const bevel = this.world.isLand(x, y) ? this.world.bevels[this.world.tile(x, y)]! : 0;
+    if (bevel && edgeOf(this.world, x, y, bevel - 1)) return water ? (bevel + 1) % 4 : bevel - 1;
+    return this.sideOf(q);
   }
 
   private hoverClutter(p: THREE.Vector3): void {
@@ -798,19 +902,23 @@ class Game {
     const rule = world.rules.clutter.items[s.clutterKind]!;
     if (rule.place === 'edge') {
       const edges = this.fenceEdges(from, p);
-      const good = edges.filter((e) => { const { x, y, d } = edgeAt(world, e); return fenceProblem(world, x, y, d) === null; });
+      const good = edges.filter((e) => { const { x, y, d } = edgeAt(world, e); return fenceProblem(world, x, y, d, s.clutterKind) === null; });
       this.overlay.set(world, [], []);
       this.showGhost([], (good.length > 0 ? good : edges).map((e): [number, string] => [e, s.clutterKind]), good.length > 0);
       return;
     }
-    const at = (q: THREE.Vector3): { x: number; y: number; slot: number } => ({ x: Math.floor(q.x), y: Math.floor(q.z), slot: rule.place === 'center' ? CENTER + s.clutterTurn : rule.rampart && world.isLand(Math.floor(q.x), Math.floor(q.z)) && world.structureAt(Math.floor(q.x), Math.floor(q.z)) ? rampartSide(world, Math.floor(q.x), Math.floor(q.z), q.x - Math.floor(q.x) - 0.5, q.z - Math.floor(q.z) - 0.5) : this.sideOf(q) });
-    const { x, y, slot } = at(p);
+    const at = (q: THREE.Vector3): { x: number; y: number; slot: number } => ({ x: Math.floor(q.x), y: Math.floor(q.z), slot: rule.place === 'center' ? CENTER + s.clutterTurn : rule.rampart && world.isLand(Math.floor(q.x), Math.floor(q.z)) && world.structureAt(Math.floor(q.x), Math.floor(q.z)) ? rampartSide(world, Math.floor(q.x), Math.floor(q.z), q.x - Math.floor(q.x) - 0.5, q.z - Math.floor(q.z) - 0.5) : this.edgeSide(q, rule.water === true) });
+    let { x, y, slot } = at(p);
+    // Schodům stačí ukázat i na vodu těsně pod hranou.
+    const above = rule.edge !== undefined && world.isLand(x, y) && !edgeOf(world, x, y, slot) ? edgeAbove(world, x, y, slot) : null;
+    if (above) ({ x, y, slot } = above);
     if (this.drag && this.drag.done.size === 0 && !rule.joins && this.turnItem(x, y, slot)) { this.drag.done.add(slotKey(world, x, y, slot)); this.drag.turned = true; }
     if (this.drag?.turned) { this.showGhost([], []); this.overlay.set(world, [world.tile(x, y)], []); return; }
     if (!world.isLand(x, y)) { this.showGhost([], []); this.overlay.set(world, [], []); return; }
     const key = slotKey(world, x, y, slot);
     const why = clutterProblem(world, s.clutterKind, x, y, slot);
-    this.overlay.set(world, [world.tile(x, y)], [], why === null);
+    // Rámeček leží na zemi, pod molem by tedy byl na dně; tam stačí náhled věci.
+    this.overlay.set(world, pierAt(world, x, y) ? [] : [world.tile(x, y)], [], why === null);
     this.showGhost(world.clutter.get(key) === s.clutterKind ? [] : [[key, s.clutterKind]], [], why === null);
     if (this.drag && !this.drag.done.has(key)) {
       // Tažením se pokládá po čtvercích; na obsazené místo podruhé nic nepřijde.
@@ -927,10 +1035,7 @@ class Game {
   }
 
   /** Nastavení vzoru mozaiky s náhledem; vzory, které už na mapě leží, jdou převzít kliknutím. */
-  private mosaicOptions(
-    select: <T>(label: string, value: T, options: [T, string][], set: (v: T) => void) => HTMLElement,
-    range: (label: (v: number) => string, value: number, min: number, max: number, step: number, set: (v: number) => void) => HTMLElement,
-  ): HTMLElement[] {
+  private mosaicOptions(): HTMLElement[] {
     const { s } = this;
     const m = s.mosaic;
     const show = swatch(m, 240, 120, 2.5);
@@ -940,25 +1045,29 @@ class Game {
     const laid = this.world.laidMosaics().map((l) => l.design);
     return [
       show,
-      el('button', { onclick: () => take(randomMosaic(Math.floor(Math.random() * 1e6), undefined, s.mosaic.size)) }, '🎲 Náhodný vzor'),
-      select<Net>('Síť', m.net, (Object.entries(NETS) as [Net, { name: string }][]).map(([id, n]): [Net, string] => [id, n.name]), (net) => { s.mosaic = mosaicOf({ ...s.mosaic, net }); this.refreshOptions(); }),
-      select<Tint>('Barvy', m.tint, (Object.entries(TINTS) as [Tint, { name: string }][]).map(([id, t]): [Tint, string] => [id, t.name]), (tint) => set({ tint })),
-      range((v) => `Ostrost hvězd: ${v}°`, m.angle, ANGLES[0], ANGLES[1], 1, (angle) => set({ angle })),
-      ...(NETS[m.net].n >= 8 ? [range((v) => `Propletení: ${['prosté', 'dvojité', 'husté'][v - 1]!}`, m.depth, 1, 3, 1, (depth) => set({ depth }))] : []),
-      range((v) => `Šířka pásků: ${Math.round(v * 100)} %`, m.strap, 0, 1, 0.05, (strap) => set({ strap })),
-      range((v) => `Rozteč hvězd: ${num(v, 2)} čtverce`, m.size, 0.5, 4, 0.25, (size) => set({ size })),
-      el('button', { onclick: () => set({ seed: (s.mosaic.seed + 1) % 10000 }) }, 'Prohodit barvy'),
-      ...(laid.length > 0 ? [el('fieldset', { className: 'laid' }, el('legend', {}, 'Vzory na mapě'), ...laid.map((o) => {
-        const b = el('button', { title: `${NETS[o.net].name}, ${TINTS[o.tint].name}`, onclick: () => take(o) }, swatch(o, 80, 80, 1.6 * o.size));
-        b.classList.toggle('active', sameMosaic(o, s.mosaic));
+      pair(
+        el('button', { type: 'button', onclick: () => take(randomMosaic(Math.floor(Math.random() * 1e6), undefined, s.mosaic.size)) }, '🎲 Nový vzor'),
+        el('button', { type: 'button', onclick: () => set({ seed: (s.mosaic.seed + 1) % 10000 }) }, 'Prohodit barvy'),
+      ),
+      ...(laid.length > 0 ? [el('div', { className: 'field' }, el('span', {}, 'Převzít vzor z mapy'), el('div', { className: 'laid' }, ...laid.map((o) => {
+        const b = el('button', { type: 'button', title: `${NETS[o.net].name}, ${TINTS[o.tint].name}`, ariaLabel: `${NETS[o.net].name}, ${TINTS[o.tint].name}`, onclick: () => take(o) }, swatch(o, 80, 80, 1.6 * o.size));
+        b.setAttribute('aria-pressed', String(sameMosaic(o, s.mosaic)));
         return b;
-      }))] : []),
+      })))] : []),
+      this.fold('tune', 'Doladit vzor',
+        select<Net>('Hvězdy', m.net, (Object.entries(NETS) as [Net, { name: string }][]).map(([id, n]) => [id, n.name] as const), (net) => { s.mosaic = mosaicOf({ ...s.mosaic, net }); this.refreshOptions(); }),
+        select<Tint>('Barvy', m.tint, (Object.entries(TINTS) as [Tint, { name: string }][]).map(([id, t]) => [id, t.name] as const), (tint) => set({ tint })),
+        range((v) => `Rozteč hvězd: ${num(v, 2)} čtv.`, m.size, 0.5, 4, 0.25, (size) => set({ size })),
+        range((v) => `Ostrost hvězd: ${v}°`, m.angle, ANGLES[0], ANGLES[1], 1, (angle) => set({ angle })),
+        range((v) => `Šířka pásků: ${Math.round(v * 100)} %`, m.strap, 0, 1, 0.05, (strap) => set({ strap })),
+        ...(NETS[m.net].n >= 8 ? [segments('Propletení', m.depth, [[1, 'prosté'], [2, 'dvojité'], [3, 'husté']], (depth) => set({ depth }))] : []),
+      ),
     ];
   }
 
   private useOnTiles(tool: ToolId, tiles: number[]): void {
     const { s } = this;
-    if (tool === 'house' && s.housePaint) {
+    if (tool === 'house' && this.repainting()) {
       this.command({ type: 'plaster', tiles, plaster: s.housePlaster });
       this.command({ type: 'dress', tiles, quoins: s.houseQuoins, tall: s.houseTall, craft: s.houseCraft });
     }
@@ -968,12 +1077,12 @@ class Game {
       if (fresh.length > 0) this.command({ type: 'build', structure: 'house', tiles: fresh, ruined: s.ruined, free: s.free, spec: this.spec('house') });
     } else if (tool === 'tower') this.command({ type: 'build', structure: tool, tiles, ruined: s.ruined, free: s.free, spec: this.spec(tool) });
     else if (tool === 'gate' || tool === 'bridge') this.command({ type: 'build', structure: tool, tiles, free: s.free, spec: this.spec(tool) });
-    else if (tool === 'erase') this.command({ type: 'erase', tiles, whole: s.eraseWhole });
+    else if (tool === 'erase') this.command({ type: 'erase', tiles, whole: s.eraseWhole, clutterOnly: s.eraseClutter });
     else if (tool === 'tree') this.plant(tiles);
     else if (tool === 'soil') this.command({ type: 'soil', tiles, soil: s.soil });
     else if (tool === 'road') {
       const known = this.world.laidMosaics().length;
-      this.command({ type: 'road', tiles, road: s.road, mosaic: s.mosaic });
+      this.command({ type: 'road', tiles, road: s.road, mosaic: s.mosaic, quay: s.quay, quayLevel: s.quayLevel });
       if (this.world.laidMosaics().length !== known) this.refreshOptions();
     }
     else {
@@ -1067,7 +1176,7 @@ class Game {
         return;
       }
       if (this.s.tool === 'measure') { this.toggleGauge(); return; }
-      if (this.s.tool === 'gully' || this.s.tool === 'moat') { const g = this.target(); if (g) this.carve(g); return; }
+      if (SHAPERS.includes(this.s.tool) && this.s.tool !== 'hill' && this.s.tool !== 'terrace') { const g = this.target(); if (g) this.carve(g); return; }
       const p = this.target();
       if (!p) return;
       const v = Math.round(p.z) * (this.world.w + 1) + Math.round(p.x);
@@ -1105,7 +1214,7 @@ class Game {
       this.drag = null;
       if (this.s.tool === 'bridge' && this.s.spanKind !== null) this.command({ type: 'span', kind: this.s.spanKind, x0: Math.floor(d.from.x), y0: Math.floor(d.from.z), x1: Math.floor(p.x), y1: Math.floor(p.z), free: this.s.free, ...(this.s.spanEnd ? { end: this.s.spanEnd } : {}) });
       if (this.s.tool === 'wall') this.command({ type: 'build', structure: 'wall', tiles: this.wallTiles(d.from, p), free: this.s.free, spec: this.spec('wall') });
-      if (this.layingRoad()) this.command({ type: 'road', tiles: this.wallTiles(d.from, p), road: this.s.road });
+      if (this.layingRoad()) this.command({ type: 'road', tiles: this.wallTiles(d.from, p), road: this.s.road, quay: this.s.quay, quayLevel: this.s.quayLevel });
       if (this.s.tool === 'clutter') this.dropClutter(d.from, p);
       if (this.s.tool === 'level') this.command({ type: 'level', ...this.levelRect(d.from, p), level: this.s.level ?? d.level });
     });
@@ -1114,16 +1223,20 @@ class Game {
     c.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.walker) this.rig.distance *= Math.exp(e.deltaY * 0.0011); }, { passive: false });
     for (const type of ['keydown', 'keyup'] as const) addEventListener(type, (e) => { this.shift = e.shiftKey; });
     addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || $<HTMLDialogElement>('dialog').open || (e.target as HTMLElement).matches?.('input, select')) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || $<HTMLDialogElement>('dialog').open || (e.target as HTMLElement).matches?.('select, input:not([type="range"]):not([type="checkbox"])')) return;
+      // Posuvník si nechá šipky a políčko mezerník, ostatní zkratky platí i po kliknutí do panelu.
+      if ((e.target as HTMLElement).matches?.('input') && /^(Arrow|Home|End|Page|Space|Enter)/.test(e.code)) return;
       this.keys.add(e.code);
       if (this.walker && e.code === 'Space') e.preventDefault();
       if (e.repeat) return;
       if (this.walker) { this.walkKey(e); return; }
       if (e.code === 'KeyV') { this.setWalking(true); return; }
-      const tool = TOOLS.find((t) => (e.code === `Digit${t.key}` || e.code === `Key${t.key}`));
+      // Y a Z jsou na české klávesnici prohozené, platí písmeno na klávese.
+      const code = /^[yz]$/i.test(e.key) ? `Key${e.key.toUpperCase()}` : e.code;
+      const tool = TOOLS.find((t) => (code === `Digit${t.key}` || code === `Key${t.key}`));
       if (tool) this.setTool(tool.id);
       else if (e.code === 'Space') { e.preventDefault(); this.setSpeed(this.speed === 0 ? 1 : 0); } else if (e.code === 'KeyR') this.reset(); else if (e.code === 'KeyT') this.setArrows(!this.arrows.checked);
-      else if (e.code === 'Escape') { this.drag = null; this.setTool('unit'); } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+      else if (e.code === 'Escape') { this.drag = null; this.chosen = null; this.setTool('inspect'); } else if (e.code === 'Delete' && this.s.tool === 'inspect') this.removeChosen(); else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
         const by = e.code === 'BracketRight' ? 1 : -1;
         if (this.s.tool === 'hill') this.s.hill.radius = Math.min(MAX_RADIUS, Math.max(1, this.s.hill.radius + by));
         else this.s.brush = Math.min(7, Math.max(1, this.s.brush + by));
@@ -1140,7 +1253,7 @@ class Game {
     for (const { name, tools } of TOOL_GROUPS) {
       const group = el('div', { role: 'group', ariaLabel: name }, el('h2', {}, name), ...tools.map((id) => {
         const t = toolInfo(id);
-        const b = el('button', { title: `${t.name} (klávesa ${t.key})`, onclick: () => this.setTool(id) }, el('span', { className: 'icon' }, t.icon), el('span', {}, t.name), el('kbd', {}, t.key));
+        const b = el('button', { title: `${t.name} (klávesa ${t.key})`, onclick: () => this.setTool(id) }, toolIcon(id), el('span', {}, t.name), el('kbd', {}, t.key));
         b.dataset.tool = id;
         return b;
       }));
@@ -1176,7 +1289,7 @@ class Game {
     $('about').onclick = () => { $('about').blur(); $('hint').hidden = !$('hint').hidden; };
     // Horní lišta se v úzkém okně zalomí a panely pod ní uhnou.
     new ResizeObserver(() => document.documentElement.style.setProperty('--top', `${$('top').offsetHeight + 18}px`)).observe($('top'));
-    this.setTool('unit');
+    this.setTool('inspect');
     this.setSpeed(1);
   }
 
@@ -1203,21 +1316,34 @@ class Game {
   }
 
   private refreshOptions(): void {
+    // Při startu se nástroj vybírá dřív, než je načtená mapa.
+    if (!this.world) return;
     const { s } = this;
     const box = $('options');
-    const scroll = box.dataset.tool === s.tool ? box.scrollTop : 0;
+    const same = box.dataset.tool === s.tool;
+    const scroll = same ? box.scrollTop : 0;
+    // Kdo ovládá panel klávesnicí, nesmí po překreslení přijít o místo.
+    const name = (e: Element): string => `${e.tagName}${(e.closest('label') ?? e).textContent}`;
+    const focus = same && document.activeElement?.matches('#options button, #options input[type="checkbox"]') ? name(document.activeElement) : null;
     box.dataset.tool = s.tool;
     this.fillOptions(box);
-    const tips = [...box.querySelectorAll<HTMLElement>(':scope > .tip')].filter((p) => p.textContent);
-    box.querySelectorAll(':scope > .tip').forEach((p) => p.remove());
-    if (tips.length > 0) {
-      const more = el('details', { open: this.panels.tips, ontoggle: () => this.keepPanel('tips', more.open) }, el('summary', {}, 'Tipy a pravidla'), ...tips);
-      box.append(more);
-    }
+    const tips = [...box.querySelectorAll<HTMLElement>('.tip')].filter((p) => p.textContent);
+    box.querySelectorAll('.tip').forEach((p) => p.remove());
+    if (tips.length > 0) box.append(this.fold('tips', 'Tipy a pravidla', ...tips));
     const costs = [...box.querySelectorAll<HTMLElement>(':scope > .cost')];
     if (costs.length > 0) box.append(el('div', { className: 'costs' }, ...costs));
     box.scrollTop = scroll;
+    if (focus) [...box.querySelectorAll<HTMLElement>('button, input[type="checkbox"]')].find((e) => name(e) === focus)?.focus({ preventScroll: true });
   }
+
+  /** Skládací část panelu; jestli je otevřená, si pamatuje prohlížeč. */
+  private fold(name: keyof Game['panels'], title: string, ...parts: HTMLElement[]): HTMLElement {
+    const d = el('details', { open: this.panels[name], ontoggle: () => { if (d.open !== this.panels[name]) this.keepPanel(name, d.open); } }, el('summary', {}, title), ...parts);
+    return d;
+  }
+
+  /** Ceny jako ikony surovin s počtem. */
+  private price(list: [string, number][]): string { return list.map(([r, n]) => `${this.rules.resources[r]?.icon ?? r} ${n}`).join('  ') || 'nic'; }
 
   /** Rozbalené části panelů; pamatuje si je prohlížeč. */
   private keepPanel(name: keyof Game['panels'], open: boolean): void {
@@ -1227,186 +1353,178 @@ class Game {
 
   private fillOptions(box: HTMLElement): void {
     const { s } = this;
+    const { rules } = this.world;
     const t = toolInfo(s.tool);
-    const select = <T,>(label: string, value: T, items: [T, string][], set: (v: T) => void, disabled = false): HTMLElement => {
-      const e = el('select', { disabled, onchange: () => { set(items[e.selectedIndex]![0]); e.blur(); } }, ...items.map(([, n]) => el('option', {}, n)));
-      e.selectedIndex = Math.max(0, items.findIndex(([v]) => v === value));
-      return el('label', {}, label, e);
-    };
-    const roof = (auto: string, value: boolean | null, set: (v: boolean | null) => void, disabled = false): HTMLElement => select<boolean | null>('Střecha', value, [[null, auto], [true, 'se střechou'], [false, 'bez střechy']], set, disabled);
-    const pair = (...parts: HTMLElement[]): HTMLElement => el('div', { className: 'pair' }, ...parts);
-    const check = (label: string, value: boolean, set: (v: boolean) => void, disabled = false): HTMLElement => {
-      const e = el('input', { type: 'checkbox', checked: value, disabled, onchange: () => set(e.checked) });
-      return el('label', { className: 'check' }, e, ' ', label);
-    };
-    const range = (label: (v: number) => string, value: number, min: number, max: number, step: number, set: (v: number) => void): HTMLElement => {
-      const text = el('span', {}, label(value));
-      const e = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), oninput: () => { set(Number(e.value)); text.textContent = label(Number(e.value)); } });
-      e.value = String(value);
-      return el('label', {}, text, e);
-    };
-    box.replaceChildren(el('h2', {}, `${t.icon} ${t.name}`), ...(s.tool === 'inspect' && this.chosen ? [] : [el('p', {}, t.hint)]), tip(t.more ?? ''));
-    if (t.brush && !this.layingRoad()) box.append(range((v) => `Štětec: ${v} (klávesy [ a ])`, s.brush, 1, 7, 1, (v) => { s.brush = v; }));
-    if (s.tool === 'raise' || s.tool === 'lower') box.append(range((v) => `O kolik úrovní: ${v}`, s.step, 1, 5, 1, (v) => { s.step = v; }));
-    if (s.tool === 'inspect') this.inspectOptions(box);
-    if (SHAPERS.includes(s.tool)) this.shapeOptions(box, select, check, range);
-    if (s.tool === 'clutter') this.clutterOptions(box, select, check, range);
-    if (s.tool === 'measure') {
-      box.append(tip('Výšky i hloubky jsou v úrovních terénu, 0 je těsně nad mořem.'));
-      box.append(el('button', { onclick: () => { this.gauges.forEach((g) => g.box.remove()); this.gauges = []; } }, 'Sebrat všechny vodočty'));
-    }
-    if (s.tool === 'level') box.append(select<number | null>('Cílová úroveň', s.level, [[null, 'podle začátku tažení'], ...Array.from({ length: MAX_LEVEL - MIN_LEVEL + 1 }, (_, i): [number, string] => [MAX_LEVEL - i, `úroveň ${String(MAX_LEVEL - i).replace('-', '−')}`])], (v) => { s.level = v; }));
-    if (s.tool === 'tree') {
+    const again = (): void => this.refreshOptions();
+    const kind = s.road === null ? null : rules.roads[s.road]!;
+    const hint = s.tool === 'road' ? (kind === null ? 'Táhni přes cestu nebo dlažbu a zmizí.' : kind.half === null ? 'Maluj štětcem. Dlažba vyplní celý čtverec a dojde až ke zdem domů.' : t.hint)
+      : s.tool === 'bridge' ? (s.bridgeTower ? 'Klikni na kterýkoli dílek hotového mostu. Dalším kliknutím bránu ve věži zavřeš nebo otevřeš.' : s.spanKind === null ? 'Klikni na příkop nebo mezi ochoz a věž. Dalším kliknutím most zvedneš nebo spustíš.' : 'Táhni z jednoho břehu na druhý.')
+        : s.tool === 'house' && this.repainting() ? 'Klikni na stojící domy nebo přes ně táhni. Změní se jen vzhled, podlaží nepřibude.' : t.hint;
+    box.replaceChildren(el('h2', {}, toolIcon(t.id), t.name, el('kbd', { title: 'Klávesa nástroje' }, t.key)), ...(s.tool === 'inspect' && this.chosen ? [] : [el('p', {}, hint)]), tip(t.more ?? ''));
+    if (s.tool === 'road') {
+      const list = Object.entries(rules.roads);
+      const set = (v: string): void => { s.road = v; again(); };
+      const short = (n: string): string => { const v = n.replace(/^Náměstí: /, ''); return v[0]!.toUpperCase() + v.slice(1); };
       box.append(
-        ...this.speciesPicker(check('Les: holé kmeny, malé koruny', s.treeForest, (v) => { s.treeForest = v; })),
-        range((v) => `Velikost: ${['náhodná', 'nejmenší', 'menší', 'větší', 'největší'][v]!}`, s.treeSize === null ? 0 : s.treeSize + 1, 0, 4, 1, (v) => { s.treeSize = v === 0 ? null : v - 1; }),
-        range((v) => (v === 0 ? 'Odchylka dolů: žádná' : `Odchylka dolů: až o ${v} %`), Math.round(s.treeShrink * 100), 0, 60, 5, (v) => { s.treeShrink = v / 100; }),
-        check('Sázet i do vody', s.treeWater, (v) => { s.treeWater = v; }),
-        select<ToolSettings['treeState']>('Stav', s.treeState, [['alive', 'živá'], ['dead', 'suchá, holé větve'], ['stump', 'pařez']], (v) => { s.treeState = v; }),
-      );
+        chips<string | null>('Cesty', s.road, list.filter(([, r]) => r.half !== null).map(([id, r]) => [id, short(r.name), r.color] as const), (v) => set(v!)),
+        chips<string | null>('Náměstí a ulice', s.road, list.filter(([, r]) => r.half === null).map(([id, r]) => [id, short(r.name), r.color] as const), (v) => set(v!)),
+        segments<string | null>('', s.road, [[null, 'Odstranit cestu']], (v) => { s.road = v; again(); }),
+        ...(kind?.quay ? [segments<QuayWish>('U vody', s.quay, [['auto', 'nábřeží'], ['on', 'i na suchu'], ['off', 'podle terénu']], (v) => { s.quay = v; again(); }),
+          ...(s.quay === 'off' ? [] : [auto('Výška nábřeží', 'podle břehu', s.quayLevel, 1, signed, MIN_LEVEL, MAX_LEVEL, (v) => { s.quayLevel = v; }), tip('Dlažba u vody se srovná a k vodě spadne kolmou zdí, prkna dřevěnou na kůlech. Kamenné věci na prkna nepatří. Od hotového nábřeží jde dláždit i dál do vody. Na šikmém břehu se rohy samy doplní do rovného kraje.')])] : []),
+        tip('Dveře domů se obracejí k cestě a nejraději k náměstí. Velký městský dům s kamenným přízemím tam dostane podloubí.'));
     }
+    if (s.tool === 'erase') box.append(segments('Mazat', s.eraseClutter, [[false, 'všechno'], [true, 'jen vybavení']], (v) => { s.eraseClutter = v; again(); }));
+    if (s.tool === 'erase' && !s.eraseClutter) box.append(segments('Domy bourat', s.eraseWhole, [[false, 'po částech'], [true, 'celé']], (v) => { s.eraseWhole = v; again(); }));
+    if (t.brush && !this.layingRoad()) box.append(range((v) => `Štětec: ${v === 1 ? '1 čtverec' : `šířka ${v}`}`, s.brush, 1, 7, 1, (v) => { s.brush = v; }, '[ ]'));
+    if (kind?.look === 'mosaic' && s.tool === 'road') box.append(...this.mosaicOptions());
+    if (s.tool === 'raise' || s.tool === 'lower') box.append(range((v) => `O kolik: ${levelsText(v)}`, s.step, 1, 5, 1, (v) => { s.step = v; }));
+    if (s.tool === 'inspect') this.inspectOptions(box);
+    if (SHAPERS.includes(s.tool)) this.shapeOptions(box);
+    if (s.tool === 'clutter') this.clutterOptions(box);
+    if (s.tool === 'measure') {
+      const n = this.gauges.length;
+      box.append(tip('Výšky i hloubky jsou v úrovních terénu, 0 je těsně nad mořem.'),
+        el('button', { disabled: n === 0, onclick: () => { this.gauges.forEach((g) => g.box.remove()); this.gauges = []; again(); } }, n === 0 ? 'Žádný vodočet zatím nestojí' : `Sebrat všechny vodočty (${n})`));
+    }
+    if (s.tool === 'level') box.append(auto('Úroveň', 'podle místa, kde začneš táhnout', s.level, 1, signed, MIN_LEVEL, MAX_LEVEL, (v) => { s.level = v; }));
+    if (s.tool === 'tree') box.append(
+      ...this.speciesPicker(check('Lesní tvar: holý kmen, malá koruna', s.treeForest, (v) => { s.treeForest = v; })),
+      range((v) => `Velikost: ${['náhodná', 'nejmenší', 'menší', 'větší', 'největší'][v]!}`, s.treeSize === null ? 0 : s.treeSize + 1, 0, 4, 1, (v) => { s.treeSize = v === 0 ? null : v - 1; }),
+      segments<ToolSettings['treeState']>('Stav', s.treeState, [['alive', 'živá'], ['dead', 'suchá'], ['stump', 'pařez']], (v) => { s.treeState = v; }),
+      this.fold('more', 'Další možnosti',
+        range((v) => `Některé menší: ${v === 0 ? 'ne' : `až o ${v} %`}`, Math.round(s.treeShrink * 100), 0, 60, 5, (v) => { s.treeShrink = v / 100; }),
+        check('Sázet i do vody', s.treeWater, (v) => { s.treeWater = v; })),
+    );
     if (s.tool === 'soil') {
-      const rules = this.world.rules.soils;
-      const soils = Object.entries(rules);
-      if (!rules[s.soil]) s.soil = soils[0]![0];
-      const info = el('p');
-      const describe = (): void => {
-        const r = rules[s.soil]!;
-        info.textContent = r.soak === 0 ? 'Nepropustný: voda po něm jen stéká.'
-          : `Vsákne ${num((r.soak * 60) / LEVEL_H, 2)} úrovně za minutu, pojme ${num(r.capacity / LEVEL_H, 2)}.`;
-      };
-      describe();
-      box.append(select('Povrch', s.soil, soils.map(([id, r]): [string, string] => [id, r.name]), (v) => { s.soil = v; describe(); }), info, el('button', { onclick: () => this.soilDialog() }, 'Upravit povrchy…'));
-      if (!this.world.climate.soaking) box.append(el('p', {}, 'Vsakování je teď vypnuté, zapneš ho v panelu Počasí.'));
+      const soils = Object.entries(rules.soils);
+      if (!rules.soils[s.soil]) s.soil = soils[0]![0];
+      const r = rules.soils[s.soil]!;
+      box.append(
+        chips('Druh', s.soil, soils.map(([id, o]) => [id, o.name.replace(' (nepropustný)', ''), o.color ?? '#86a251'] as const), (v) => { s.soil = v; again(); }),
+        el('p', {}, r.soak === 0 ? 'Nepropustný: voda po něm jen stéká.' : `Vsákne ${num((r.soak * 60) / LEVEL_H, 2)} úrovně za minutu, pojme ${num(r.capacity / LEVEL_H, 2)}.`),
+        ...(this.world.climate.soaking ? [] : [el('p', { className: 'warn' }, 'Vsakování je teď vypnuté, zapneš ho v panelu Počasí.')]),
+        el('button', { onclick: () => this.soilDialog() }, 'Upravit druhy povrchu…'));
     }
-    if (s.tool === 'road') box.append(select<string | null>('Druh', s.road, [...Object.entries(this.world.rules.roads).map(([id, r]): [string, string] => [id, r.name]), [null, 'Odstranit cestu']], (v) => { s.road = v; this.refreshOptions(); }), ...(s.road !== null && this.world.rules.roads[s.road]!.look === 'mosaic' ? this.mosaicOptions(select, range) : []), tip('Dveře domů se obracejí k cestě a nejraději k náměstí. Velký městský dům s kamenným přízemím tam dostane podloubí.'));
-    if (s.tool === 'source') box.append(range((v) => `Vydatnost: ${v.toFixed(1)} za sekundu`, s.rate, 0.1, 3, 0.1, (v) => { s.rate = v; }));
-    if (s.tool === 'erase') box.append(check('Domy zbourat celé', s.eraseWhole, (v) => { s.eraseWhole = v; }), tip('Jinak klik na horní patro nebo střechu strhne podlaží a klik na zeď níž vyřízne lodžii. Širší štětec strhává jen patra.'));
+    if (s.tool === 'source') box.append(range((v) => `Vydatnost: ${num(v)} za sekundu`, s.rate, 0.1, 3, 0.1, (v) => { s.rate = v; }));
+    if (s.tool === 'erase') box.append(el('p', {}, s.eraseClutter ? 'Klik smaže jednu lavičku, plot, člun nebo pole, tažením i víc. Stavby, stromy a dlažba zůstanou.' : s.eraseWhole ? 'Jeden klik zbourá celý dům.' : s.brush > 1 ? 'Širší štětec strhává z domů jen horní patra.' : 'Klik na horní patro nebo střechu strhne podlaží, klik na zeď níž vyřízne lodžii.'));
     if (s.tool === 'door') box.append(
-      select<ToolSettings['doorKind']>('Druh', s.doorKind, [['dvere', 'Dveře'], ['dvirka', 'Malá dvířka'], ['vrata', 'Vrata'], ['zadne', 'Zazdít: tady dveře nebudou'], [null, 'Zrušit ruční volbu']], (v) => { s.doorKind = v; }),
+      segments<ToolSettings['doorKind']>('Co na zeď přijde', s.doorKind, [['dvere', 'Dveře'], ['dvirka', 'Malá dvířka'], ['vrata', 'Vrata'], ['zadne', 'Zazdít'], [null, 'Vrátit podle domu']], (v) => { s.doorKind = v; again(); }, 2),
+      ...(s.doorKind === 'zadne' ? [el('p', {}, 'Na téhle zdi dveře nikdy nevzniknou, ani samy.')] : s.doorKind === null ? [el('p', {}, 'Zruší tvou volbu a dům si o dveřích zase rozhodne sám.')] : []),
       tip('Klikni přímo na zeď v tom podlaží, kde mají dveře být. V patře k nim přibude balkon, u vrat trám s kladkou.'),
       tip('Uzavřené nádvoří hradu dostane průjezd samo. Když na zeď hradu dáš vrata, povede průjezd právě tudy.'));
-    if (s.tool === 'loggia') {
-      box.append(
-        select<CutLook | null>('Tvar', s.cutLook, [[null, 'podle zástavby domu'], ...(Object.entries(CUT_LOOKS) as [CutLook, string][])], (v) => { s.cutLook = v; }),
-        check('Doplňky podle domu', s.cutExtras === null, (v) => { s.cutExtras = v ? null : []; this.refreshOptions(); }),
-        ...(s.cutExtras === null ? [] : [el('fieldset', {}, el('legend', {}, 'Doplňky'), ...(Object.entries(CUT_EXTRAS) as [CutExtra, string][]).map(([id, name]) => check(name, s.cutExtras!.includes(id), (on) => { s.cutExtras = on ? [...s.cutExtras!, id] : s.cutExtras!.filter((e) => e !== id); })))]),
-        tip('Oblouky a kružby jsou ze zdiva, trámy se vzpěrami ze dřeva. Sloupky a mříž umí obojí. Balkon a truhlíky dostane jen patro, přízemí se otevře až na ulici.'),
-        tip('Podpěry sílí podle toho, kolik pater nesou. Vyříznout jde od kraje dovnitř a několik bloků vedle sebe se spojí.'),
-      );
-    }
-    if (s.tool === 'house') this.houseOptions(box, select, check);
-    if (s.tool === 'house' || s.tool === 'tower') box.append(check('Postavit rovnou jako trosky', s.ruined, (v) => { s.ruined = v; }));
-    if (s.tool === 'bridge') {
-      const { spans } = this.world.rules;
-      const price = (list: [string, number][]): string => list.map(([r, n]) => `${this.rules.resources[r]?.icon ?? r} ${n}`).join('  ');
-      const cost = price(costOf(this.world.rules, 'bridge', this.world.completeSpec('bridge', 0, 0, { dir: 0 })));
-      if (s.spanKind !== null && !spans[s.spanKind]) s.spanKind = Object.keys(spans)[0]!;
-      box.append(select<string | null>('Druh', s.bridgeTower ? TOWER : s.spanKind, [...Object.entries(spans).map(([id, r]): [string, string] => [id, r.name]), [TOWER, 'Mostní věž s bránou'], [null, 'Padací most (1 dílek)']], (v) => { s.bridgeTower = v === TOWER; if (!s.bridgeTower) s.spanKind = v; this.refreshOptions(); }));
-      const kind = s.spanKind === null ? null : spans[s.spanKind]!;
-      if (s.bridgeTower) {
-        box.append(
-          select('Výška', s.bridgeTowerHigh, TOWER_HEIGHTS.map((n, i): [number, string] => [i, n]), (v) => { s.bridgeTowerHigh = v; this.refreshOptions(); }),
-          roof('podle mostu', s.bridgeTowerRoof, (v) => { s.bridgeTowerRoof = v; }),
-          el('p', {}, 'Klikni na kterýkoli dílek mostu, na kraji i uprostřed. Podoba se řídí mostem a pilíř pod věží se sám zesílí. Dalším kliknutím bránu zavřeš nebo otevřeš.'),
-          ...Object.values(spans).map((r) => costLine(`${r.name}: ${price(bridgeTowerCost(r, s.bridgeTowerHigh))}`)),
-        );
-      } else if (kind) {
-        box.append(
-          select<ToolSettings['spanEnd']>('Druhý konec', s.spanEnd, [[null, 'na druhém břehu'], ['molo', 've vodě: molo'], ['stavba', 've vodě: nedokončený most']], (v) => { s.spanEnd = v; this.refreshOptions(); }),
-          ...(s.spanEnd ? [el('p', {}, 'Začni na břehu a táhni nad vodu. Most skončí tam, kde pustíš myš.')] : []),
-          tip('Nedokončený most prodloužíš tažením od jeho volného konce. Na druhý břeh ho dostavíš stejně, nebo pravým tlačítkem.'),
-          tip(`Pilíře nejvýš ${kind.maxHeight} ${kind.maxHeight < 5 ? 'úrovně' : 'úrovní'}${kind.material === 'stone' ? ', po třech úrovních přibude patro oblouků a cesta nahoře se zúží: dvě patra pro povoz, tři jen lávka' : ''}. Konce se smí výškou lišit o 1. ${kind.material === 'stone' ? 'Unese každou hradbu.' : kind.maxWall < 2 ? 'Unese jen dřevěnou hradbu, ne tu pro povoz.' : 'Unese jen dřevěnou hradbu.'}`),
-          costLine(`Cena za dílek${kind.material === 'stone' ? ' a patro' : ''}: ${price(Object.entries(kind.cost))}`),
-        );
-      } else box.append(
-        select('Výška', s.bridgeSize, BRIDGES.map((n, i): [number, string] => [i, n]), (v) => { s.bridgeSize = v; }),
-        select<number | null>('Natočení', s.bridgeDir, [[null, 'podle okolí'], [1, 'sever–jih'], [0, 'východ–západ']], (v) => { s.bridgeDir = v; }),
-        costLine(`Cena: ${cost}`),
-      );
-    }
-    if (s.tool === 'tower' || s.tool === 'wall' || s.tool === 'gate') {
-      const { tool } = s;
-      const { walls } = this.world.rules;
-      const fort = tool === 'tower' || tool === 'gate';
-      if (!walls[s.wallKind]) s.wallKind = Object.keys(walls)[0]!;
-      if (!walls[s.fortKind]) s.fortKind = Object.keys(walls)[0]!;
-      const own = fort && !s.fortAuto ? 'fortKind' : 'wallKind';
-      const info = costLine('');
-      const describe = (): void => {
-        const spec = { kind: s[own], ...this.gateShape(tool), size: tool === 'tower' ? s.towerSize : s.gateSize, dir: 0, walkway: tool === 'gate' && s.gateSize >= WATER_GATE && s.gateWalkway };
-        const cost = costOf(this.world.rules, tool, spec).map(([r, n]) => `${this.rules.resources[r]?.icon ?? r} ${n}`).join('  ');
-        info.textContent = `Pevnost ${strengthOf(walls[s[own]]!, tool, spec)}. Cena: ${cost || 'nic'}`;
-      };
-      const numbered = (names: readonly string[]): [number, string][] => names.map((n, i) => [i, n]);
-      // Co se přebírá z hradby, zůstane vidět, ale vybrat se nedá.
-      const taken = fort && s.fortAuto;
-      const byWall: [null, string][] = [[null, 'podle hradby']];
-      if (tool === 'gate') box.append(select('Velikost', s.gateSize, numbered(GATES), (v) => { s.gateSize = v; this.refreshOptions(); }),
-        check('Dřevěná lávka na vratech', s.gateWalkway && s.gateSize >= WATER_GATE, (v) => { s.gateWalkway = v; describe(); }, s.gateSize < WATER_GATE),
-        roof('podle materiálu', s.gateRoof, (v) => { s.gateRoof = v; }, !canRoof('gate', s.gateSize)));
-      if (fort) box.append(check(tool === 'gate' ? 'Převzít vlastnosti hradby' : 'Převzít materiál z hradby', s.fortAuto, (v) => {
-        s.fortAuto = v;
-        if (!v) { s.fortKind = s.wallKind; s.gateThick = s.thick; s.gateHigh = s.high; }
-        this.refreshOptions();
-      }));
-      const locked = (...names: string[]): HTMLElement => pair(...names.map((n) => select(n, null, byWall, () => undefined, true)));
-      if (taken) box.append(tool === 'gate' ? locked('Materiál', 'Tloušťka', 'Výška', 'Natočení') : select('Materiál', null, byWall, () => undefined, true));
-      else box.append(select('Materiál', s[own], Object.entries(walls).map(([id, r]): [string, string] => [id, r.name]), (v) => { s[own] = v; if (tool === 'tower') this.refreshOptions(); else describe(); }));
-      if (tool === 'tower') {
-        box.append(select('Velikost', s.towerSize, numbered(TOWERS), (v) => { s.towerSize = v; describe(); }));
-        const top = roof('podle materiálu', s.towerRoof, (v) => { s.towerRoof = v; });
-        box.append(s.fortAuto || walls[s.fortKind]!.style !== 'wood' ? pair(select('Tvar', s.towerRound, [[true, 'kulatá'], [false, 'hranatá']], (v) => { s.towerRound = v; }), top) : top);
-        if (s.fortAuto) box.append(tip('Dřevěná věž je vždycky hranatá.'));
-        box.append(select('Vchod u paty', s.towerDoor, [[DOOR_AUTO, 'sám podle okolí'], [1, 'jih'], [0, 'východ'], [3, 'sever'], [2, 'západ'], [DOOR_NONE, 'žádný']], (v) => { s.towerDoor = v; }));
-      }
-      if (tool === 'gate' && taken) box.append(
-        tip(`Kde hradba není, platí nastavení nástroje Hradba: ${walls[s.wallKind]!.name.toLowerCase()}, ${THICKNESS[s.thick]}, ${HEIGHTS[s.high]}.`),
-      );
-      else if (tool !== 'tower') {
-        const [thick, high] = tool === 'gate' ? (['gateThick', 'gateHigh'] as const) : (['thick', 'high'] as const);
-        box.append(pair(select('Tloušťka', s[thick], numbered(THICKNESS), (v) => { s[thick] = v; describe(); }), select('Výška', s[high], HEIGHTS.map((n, i): [number, string] => [i, `${n} (${num(walls[s[own]]!.heights[i]!)} úrovně)`]), (v) => { s[high] = v; describe(); })));
-      }
-      if (taken && tool === 'tower') box.append(tip(`Bez hradby vedle bude materiál jako u nástroje Hradba: ${walls[s.wallKind]!.name}.`));
-      if (tool === 'gate' && !taken) {
-        box.append(select<number | null>('Natočení', s.gateDir, [[null, 'podle okolí'], [0, 'průchod sever–jih'], [1, 'průchod východ–západ']], (v) => { s.gateDir = v; }));
-      }
-      describe();
-      box.append(info);
-      box.append(el('button', { onclick: () => this.wallDialog() }, 'Upravit hradby…'));
-    }
+    if (s.tool === 'loggia') box.append(
+      select<CutLook | null>('Tvar', s.cutLook, [[null, 'podle zástavby domu'], ...(Object.entries(CUT_LOOKS) as [CutLook, string][])], (v) => { s.cutLook = v; }),
+      check('Doplňky vybrat podle domu', s.cutExtras === null, (v) => { s.cutExtras = v ? null : []; again(); }),
+      ...(s.cutExtras === null ? [] : [el('fieldset', {}, el('legend', {}, 'Doplňky'), ...(Object.entries(CUT_EXTRAS) as [CutExtra, string][]).map(([id, name]) => check(name, s.cutExtras!.includes(id), (on) => { s.cutExtras = on ? [...s.cutExtras!, id] : s.cutExtras!.filter((e) => e !== id); })))]),
+      tip('Oblouky a kružby jsou ze zdiva, trámy se vzpěrami ze dřeva. Sloupky a mříž umí obojí. Balkon a truhlíky dostane jen patro, přízemí se otevře až na ulici.'),
+      tip('Podpěry sílí podle toho, kolik pater nesou. Vyříznout jde od kraje dovnitř a několik bloků vedle sebe se spojí.'),
+    );
+    if (s.tool === 'house') this.houseOptions(box);
+    if (s.tool === 'bridge') this.bridgeOptions(box);
+    if (s.tool === 'tower' || s.tool === 'wall' || s.tool === 'gate') this.fortOptions(box, s.tool);
   }
 
-  private shapeOptions(
-    box: HTMLElement,
-    select: <T>(label: string, value: T, items: [T, string][], set: (v: T) => void, disabled?: boolean) => HTMLElement,
-    check: (label: string, value: boolean, set: (v: boolean) => void) => HTMLElement,
-    range: (label: (v: number) => string, value: number, min: number, max: number, step: number, set: (v: number) => void) => HTMLElement,
-  ): void {
+  private bridgeOptions(box: HTMLElement): void {
+    const { s } = this;
+    const { spans } = this.world.rules;
+    if (s.spanKind !== null && !spans[s.spanKind]) s.spanKind = Object.keys(spans)[0]!;
+    box.append(select<string | null>('Druh', s.bridgeTower ? TOWER : s.spanKind, [...Object.entries(spans).map(([id, r]): [string, string] => [id, r.name]), [null, 'Padací most, 1 dílek'], [TOWER, 'Mostní věž s bránou']], (v) => { s.bridgeTower = v === TOWER; if (!s.bridgeTower) s.spanKind = v; this.refreshOptions(); }));
+    const kind = s.spanKind === null ? null : spans[s.spanKind]!;
+    if (s.bridgeTower) {
+      box.append(
+        segments('Výška', s.bridgeTowerHigh, TOWER_HEIGHTS.map((n, i): [number, string] => [i, n]), (v) => { s.bridgeTowerHigh = v; this.refreshOptions(); }),
+        roof('podle mostu', s.bridgeTowerRoof, (v) => { s.bridgeTowerRoof = v; }),
+        tip('Podoba věže se řídí mostem a pilíř pod ní se sám zesílí.'),
+        ...Object.values(spans).map((r) => costLine(`${r.name}: ${this.price(bridgeTowerCost(r, s.bridgeTowerHigh))}`)),
+      );
+      return;
+    }
+    if (!kind) {
+      box.append(
+        segments('Výška', s.bridgeSize, [[0, 'na zemi'], [1, 'na ochozu']], (v) => { s.bridgeSize = v; }),
+        segments<number | null>('Natočení', s.bridgeDir, [[null, 'samo'], [1, 'S–J'], [0, 'V–Z']], (v) => { s.bridgeDir = v; }),
+        costLine(`Cena: ${this.price(costOf(this.world.rules, 'bridge', this.world.completeSpec('bridge', 0, 0, { dir: 0 })))}`),
+      );
+      return;
+    }
+    const stone = kind.material === 'stone';
+    box.append(
+      segments<ToolSettings['spanEnd']>('Kde most skončí', s.spanEnd, [[null, 'na břehu'], ['molo', 'molem'], ['stavba', 'rozestavěný']], (v) => { s.spanEnd = v; this.refreshOptions(); }),
+      ...(s.spanEnd ? [el('p', {}, 'Začni na břehu a táhni nad vodu. Most skončí tam, kde pustíš myš.')] : []),
+      tip('Rozestavěný most prodloužíš tažením od jeho volného konce. Na druhý břeh ho dostavíš stejně, nebo pravým tlačítkem.'),
+      tip(`Pilíře nejvýš ${levelsText(kind.maxHeight)}${stone ? ', po třech úrovních přibude patro oblouků a cesta nahoře se zúží: dvě patra pro povoz, tři jen lávka' : ''}. Konce se smí výškou lišit o 1. ${stone ? 'Unese každou hradbu.' : kind.maxWall < 2 ? 'Unese jen dřevěnou hradbu, ne tu pro povoz.' : 'Unese jen dřevěnou hradbu.'}`),
+      costLine(`Cena za dílek${stone ? ' a patro' : ''}: ${this.price(Object.entries(kind.cost))}`),
+    );
+  }
+
+  /** Hradba, věž a brána. Co si stavba bere z hradby, se tu jen řekne větou, zamčená pole by překážela. */
+  private fortOptions(box: HTMLElement, tool: 'tower' | 'wall' | 'gate'): void {
+    const { s } = this;
+    const { walls } = this.world.rules;
+    const fort = tool !== 'wall';
+    if (!walls[s.wallKind]) s.wallKind = Object.keys(walls)[0]!;
+    if (!walls[s.fortKind]) s.fortKind = Object.keys(walls)[0]!;
+    const own = fort && !s.fortAuto ? 'fortKind' : 'wallKind';
+    const taken = fort && s.fortAuto;
+    const info = costLine('');
+    const describe = (): void => {
+      const spec = { kind: s[own], ...this.gateShape(tool), size: tool === 'tower' ? s.towerSize : s.gateSize, dir: 0, walkway: tool === 'gate' && s.gateSize >= WATER_GATE && s.gateWalkway };
+      info.textContent = `Pevnost ${strengthOf(walls[s[own]]!, tool, spec)}. Cena: ${this.price(costOf(this.world.rules, tool, spec))}`;
+    };
+    const numbered = (names: readonly string[]): [number, string][] => names.map((n, i) => [i, n]);
+    if (tool === 'gate') box.append(
+      select('Velikost', s.gateSize, numbered(GATES), (v) => { s.gateSize = v; this.refreshOptions(); }),
+      ...(s.gateSize >= WATER_GATE ? [check('Dřevěná lávka na vratech', s.gateWalkway, (v) => { s.gateWalkway = v; describe(); })] : []));
+    if (tool === 'tower') box.append(segments('Velikost', s.towerSize, numbered(TOWERS), (v) => { s.towerSize = v; describe(); }));
+    if (fort) {
+      const wall = walls[s.wallKind]!.name.toLowerCase();
+      box.append(check(tool === 'gate' ? 'Převzít tvar i materiál z hradby' : 'Převzít materiál z hradby', s.fortAuto, (v) => {
+        s.fortAuto = v;
+        if (!v) { s.fortKind = s.wallKind; s.gateThick = s.thick; s.gateHigh = s.high === BATTLEMENT ? 0 : s.high; }
+        this.refreshOptions();
+      }), ...(taken ? [el('p', {}, tool === 'gate' ? `Převezme materiál, tloušťku, výšku i natočení. Mimo hradbu bude jako v nástroji Hradba: ${wall}, ${THICKNESS[s.thick]}, ${HEIGHTS[s.high === BATTLEMENT ? 0 : s.high]}.` : `Mimo hradbu bude jako v nástroji Hradba: ${wall}.`)] : []));
+    }
+    if (!taken) box.append(chips('Materiál', s[own], Object.entries(walls).map(([id, r]) => [id, r.name, r.color] as const), (v) => { s[own] = v; this.refreshOptions(); }));
+    if (tool === 'tower') {
+      if (s.fortAuto || walls[s.fortKind]!.style !== 'wood') box.append(segments('Tvar', s.towerRound, [[true, 'kulatá'], [false, 'hranatá']], (v) => { s.towerRound = v; }));
+      box.append(
+        ...(s.fortAuto ? [tip('Dřevěná věž je vždycky hranatá.')] : []),
+        roof('podle materiálu', s.towerRoof, (v) => { s.towerRoof = v; }),
+        this.fold('more', 'Další možnosti',
+          select('Vchod u paty', s.towerDoor, [[DOOR_AUTO, 'sám podle okolí'], [1, 'jih'], [0, 'východ'], [3, 'sever'], [2, 'západ'], [DOOR_NONE, 'žádný']], (v) => { s.towerDoor = v; }),
+          check('Postavit rovnou jako trosky', s.ruined, (v) => { s.ruined = v; })));
+    } else if (!taken) {
+      const [thick, high] = tool === 'gate' ? (['gateThick', 'gateHigh'] as const) : (['thick', 'high'] as const);
+      box.append(
+        segments('Tloušťka', s[thick], numbered(THICKNESS), (v) => { s[thick] = v; describe(); }),
+        segments('Výška', s[high], (tool === 'gate' ? [0, 1] : [BATTLEMENT, 0, 1]).map((i): [number, string] => [i, i === BATTLEMENT ? HEIGHTS[i]! : `${HEIGHTS[i]}, ${num(walls[s[own]]!.heights[i]!)} úr.`]), (v) => { s[high] = v; describe(); }));
+    }
+    if (tool === 'gate') box.append(
+      ...(taken ? [] : [segments<number | null>('Průchod', s.gateDir, [[null, 'sám'], [0, 'S–J'], [1, 'V–Z']], (v) => { s.gateDir = v; })]),
+      ...(canRoof('gate', s.gateSize) ? [roof('podle materiálu', s.gateRoof, (v) => { s.gateRoof = v; })] : []));
+    describe();
+    box.append(info, el('button', { onclick: () => this.wallDialog() }, 'Upravit druhy hradeb…'));
+  }
+
+  private shapeOptions(box: HTMLElement): void {
     const { hill, gully, moat, terrace, tool } = this.s;
-    const levels = (v: number): string => `${v} ${v === 1 ? 'úroveň' : v < 5 ? 'úrovně' : 'úrovní'}`;
-    const modes = (items: [boolean, string][], value: boolean, set: (v: boolean) => void): HTMLElement => el('div', { className: 'kinds' }, ...items.map(([v, name]) => {
-      const b = el('button', { type: 'button', onclick: () => { set(v); this.refreshOptions(); } }, name);
-      b.setAttribute('aria-pressed', String(v === value));
-      return b;
-    }));
     if (tool === 'hill') {
       const steep = el('p');
       const describe = (): void => { const run = hill.radius * (1 - hill.flat); const k = hill.height / run; steep.textContent = `Svah stoupá průměrně o ${num(k)} úrovně na čtverec${k > MAX_WALK_STEP ? ', dělník ho nevyjde.' : '.'}`; };
       describe();
       box.append(
-        modes([[false, 'Kopec'], [true, 'Údolí']], hill.valley, (v) => { hill.valley = v; }),
-        range((v) => `Poloměr: ${v} (klávesy [ a ])`, hill.radius, 1, MAX_RADIUS, 1, (v) => { hill.radius = v; describe(); }),
-        range((v) => `${hill.valley ? 'Hloubka' : 'Výška'}: ${levels(v)}`, hill.height, 1, 15, 1, (v) => { hill.height = v; describe(); }),
+        segments('', hill.valley, [[false, 'Kopec'], [true, 'Údolí']], (v) => { hill.valley = v; this.refreshOptions(); }),
+        range((v) => `Poloměr: ${v} čtv.`, hill.radius, 1, MAX_RADIUS, 1, (v) => { hill.radius = v; describe(); }, '[ ]'),
+        range((v) => `${hill.valley ? 'Hloubka' : 'Výška'}: ${levelsText(v)}`, hill.height, 1, 15, 1, (v) => { hill.height = v; describe(); }),
         range((v) => (v === 0 ? `Rovné ${hill.valley ? 'dno' : 'temeno'}: žádné` : `Rovné ${hill.valley ? 'dno' : 'temeno'}: ${v} % poloměru`), Math.round(hill.flat * 100), 0, 90, 10, (v) => { hill.flat = v / 100; describe(); }),
-        select<MoundForm>('Svahy', hill.form, [['cone', 'rovný kužel'], ['dome', 'oblé'], ['peak', 'strmý vršek, dlouhá pata']], (v) => { hill.form = v; }),
+        segments<MoundForm>('Tvar svahů', hill.form, [['cone', 'kužel'], ['dome', 'oblý'], ['peak', 'špičatý']], (v) => { hill.form = v; }),
         steep,
       );
     }
     if (tool === 'gully') box.append(
-      range((v) => `Hloubka: ${levels(v)}`, gully.depth, 1, 5, 1, (v) => { gully.depth = v; }),
-      select('Šířka', gully.width, [[1, 'úzké'], [2, 'střední'], [3, 'široké']], (v) => { gully.width = v; }),
-      range((v) => (v === 0 ? 'Náhoda: žádná, přesně po spádu' : `Náhoda: ${v} %`), Math.round(gully.wild * 100), 0, 100, 10, (v) => { gully.wild = v / 100; }),
+      range((v) => `Hloubka: ${levelsText(v)}`, gully.depth, 1, 5, 1, (v) => { gully.depth = v; }),
+      segments('Šířka', gully.width, [[1, 'úzké'], [2, 'střední'], [3, 'široké']], (v) => { gully.width = v; }),
+      range((v) => (v === 0 ? 'Klikatost: žádná' : `Klikatost: ${v} %`), Math.round(gully.wild * 100), 0, 100, 10, (v) => { gully.wild = v / 100; }),
       range((v) => (v === 0 ? 'Přítoky: žádné' : `Přítoky: až ${v}`), gully.branches, 0, 5, 1, (v) => { gully.branches = v; }),
       check('Na začátku nechat pramen', gully.spring, (v) => { gully.spring = v; }),
       el('button', { type: 'button', title: 'Náhled na stejném místě povede jinudy', onclick: () => { gully.seed++; } }, '🎲 Jiná varianta'),
@@ -1415,60 +1533,73 @@ class Game {
       const soils = Object.entries(this.world.rules.soils);
       if (moat.lining !== null && !this.world.rules.soils[moat.lining]) moat.lining = sealingSoil(this.world.rules);
       box.append(
-        range((v) => `Hloubka: ${levels(v)}`, moat.depth, 1, 8, 1, (v) => { moat.depth = v; }),
-        range((v) => (v === 0 ? 'Rovné dno: žádné, zářez do V' : `Rovné dno: ${v} čtv.`), moat.width, 0, 4, 1, (v) => { moat.width = v; }),
-        range((v) => (v === 0 ? 'Odstup od hradby: hned u paty' : `Odstup od hradby: ${v} čtv.`), moat.gap, 0, 3, 1, (v) => { moat.gap = v; }),
-        select<MoatSide>('Strana', moat.side, [['outer', 'vnější'], ['inner', 'vnitřní'], ['both', 'obě']], (v) => { moat.side = v; }),
+        range((v) => `Hloubka: ${levelsText(v)}`, moat.depth, 1, 8, 1, (v) => { moat.depth = v; }),
+        range((v) => (v === 0 ? 'Rovné dno: zářez do V' : `Rovné dno: ${v} čtv.`), moat.width, 0, 4, 1, (v) => { moat.width = v; }),
+        range((v) => (v === 0 ? 'Odstup od hradby: žádný, kolmá stěna' : `Odstup od hradby: ${v} čtv.`), moat.gap, 0, 3, 1, (v) => { moat.gap = v; }),
+        segments<MoatSide>('Strana hradby', moat.side, [['outer', 'vnější'], ['inner', 'vnitřní'], ['both', 'obě']], (v) => { moat.side = v; }),
         select<string | null>('Vrstva na dně a stěnách', moat.lining, [...soils.map(([id, r]): [string, string] => [id, r.name]), [null, 'nechat původní povrch']], (v) => { moat.lining = v; this.refreshOptions(); }),
         check('Dno všude stejně vysoko', moat.even, (v) => { moat.even = v; }),
         check('Před branou nechat hráz', moat.dam, (v) => { moat.dam = v; }),
+        tip('Po obou stranách smí jít kolmo jen jedna, na druhé začne svah u paty. Hradba by jinak neměla na čem stát.'),
         tip('Se dnem stejně vysoko stojí voda v celém příkopu. Jinak dno sleduje svah a voda steče dolů.'),
       );
-      if (moat.lining === null || this.world.rules.soils[moat.lining]!.soak > 0) box.append(el('p', {}, 'Tímhle povrchem se voda vsakuje.'));
+      if (moat.lining === null || this.world.rules.soils[moat.lining]!.soak > 0) box.append(el('p', { className: 'warn' }, 'Tímhle povrchem se voda vsakuje.'));
+    }
+    if (tool === 'trim') {
+      const { trim } = this.s;
+      box.append(
+        segments('Kde', trim.whole, [[true, 'celá hradba'], [false, 'rovný úsek']], (v) => { trim.whole = v; }),
+        segments<Trim['side']>('Která strana', trim.side, [['low', 'kde je svah'], ['click', 'pod myší']], (v) => { trim.side = v; }),
+        range((v) => `Dosah od zdi: ${v} čtv.`, trim.reach, 1, 10, 1, (v) => { trim.reach = v; }),
+      );
+    }
+    if (tool === 'fill') {
+      const { fill } = this.s;
+      box.append(
+        auto('Výška výplně', 'po vršek hradeb', fill.level, 3, signed, MIN_LEVEL, MAX_LEVEL, (v) => { fill.level = v; }),
+        check('Vršek hradeb nechat, kde je', fill.keep, (v) => { fill.keep = v; }),
+        check('Uzavřený prostor vyplnit celý', fill.all, (v) => { fill.all = v; }),
+        tip('Výška hradby se počítá od vyšší strany terénu. Když má vršek zůstat na místě, zbude po zasypání až po ochoz jen nízké cimbuří. Jinak hradby vyrostou i s výplní.'),
+        tip('Bez poslední volby se vyplní jen pruh mezi dvěma nejbližšími hradbami. V otevřeném prostoru to platí vždycky.'),
+      );
     }
     if (tool === 'terrace') {
+      const cost = costLine('');
+      const price = (): void => { cost.textContent = `Cena za díl hradby: ${this.price(costOf(this.world.rules, 'wall', this.world.completeSpec('wall', 1, 1, { ...this.spec('wall'), high: this.s.terraceHigh })))}`; };
+      price();
       const kind = this.world.rules.walls[this.s.wallKind] ?? Object.values(this.world.rules.walls)[0]!;
       box.append(
         range((v) => (v === 1 ? 'Stupně: 1, jedna lavice' : `Stupně: ${v}`), terrace.steps, 1, 8, 1, (v) => { terrace.steps = v; }),
-        select<number | null>('Výška prvního stupně', terrace.level, [[null, 'podle začátku tažení'], ...Array.from({ length: MAX_LEVEL - MIN_LEVEL + 1 }, (_, i): [number, string] => [MAX_LEVEL - i, `úroveň ${String(MAX_LEVEL - i).replace('-', '−')}`])], (v) => { terrace.level = v; }),
-        select<number | null>('Každý další stupeň', terrace.rise, [[null, 'podle svahu'], ...[5, 4, 3, 2, 1, -1, -2, -3, -4, -5].map((v): [number, string] => [v, `o ${levels(Math.abs(v))} ${v > 0 ? 'výš' : 'níž'}`])], (v) => { terrace.rise = v; }),
-        select<Terraces['axis']>('Směr stupňů', terrace.axis, [['auto', 'podle svahu'], ['x', 'východ–západ'], ['y', 'sever–jih']], (v) => { terrace.axis = v; }),
-        select<Terraces['walls']>('Hradba po stranách', terrace.walls, [['need', 'kde je schod'], ['all', 'dokola'], ['none', 'žádná, jen svahy']], (v) => { terrace.walls = v; this.refreshOptions(); }),
+        auto('První stupeň', 've výšce, kde začneš táhnout', terrace.level, 1, signed, MIN_LEVEL, MAX_LEVEL, (v) => { terrace.level = v; }),
+        select<number | null>('Každý další stupeň', terrace.rise, [[null, 'podle svahu'], ...[5, 4, 3, 2, 1, -1, -2, -3, -4, -5].map((v): [number, string] => [v, `o ${levelsText(Math.abs(v))} ${v > 0 ? 'výš' : 'níž'}`])], (v) => { terrace.rise = v; }),
+        segments<Terraces['axis']>('Směr stupňů', terrace.axis, [['auto', 'po svahu'], ['x', 'V–Z'], ['y', 'S–J']], (v) => { terrace.axis = v; }),
+        segments<Terraces['walls']>('Hradba', terrace.walls, [['need', 'kde je schod'], ['all', 'dokola'], ['none', 'žádná']], (v) => { terrace.walls = v; this.refreshOptions(); }),
       );
       if (terrace.walls !== 'none') box.append(
+        segments('Výška hradby', this.s.terraceHigh, [[BATTLEMENT, 'jen cimbuří'], [0, 'nízká'], [1, 'vysoká']], (v) => { this.s.terraceHigh = v; price(); }),
         check('Uprostřed nechat průchod', terrace.ramp, (v) => { terrace.ramp = v; }),
-        el('p', {}, `Hradba: ${kind.name.toLowerCase()}, ${THICKNESS[this.s.thick]}, ${HEIGHTS[this.s.high]}.`),
-        el('button', { type: 'button', onclick: () => this.setTool('wall') }, 'Změnit hradbu…'),
+        el('p', {}, `Hradba: ${kind.name.toLowerCase()}, ${THICKNESS[this.s.thick]}.`),
+        el('button', { type: 'button', onclick: () => this.setTool('wall') }, 'Změnit materiál a tloušťku…'),
         tip('Průchod vznikne jen u schodu do dvou úrovní, vyšší by dělník nevyšel.'),
-        costLine(`Cena za díl hradby: ${costOf(this.world.rules, 'wall', this.world.completeSpec('wall', 1, 1, this.spec('wall'))).map(([r, n]) => `${this.rules.resources[r]?.icon ?? r} ${n}`).join('  ')}`),
+        cost,
       );
     }
   }
 
-  private clutterOptions(
-    box: HTMLElement,
-    select: <T>(label: string, value: T, items: [T, string][], set: (v: T) => void) => HTMLElement,
-    check: (label: string, value: boolean, set: (v: boolean) => void) => HTMLElement,
-    range: (label: (v: number) => string, value: number, min: number, max: number, step: number, set: (v: number) => void) => HTMLElement,
-  ): void {
+  private clutterOptions(box: HTMLElement): void {
     const { s } = this;
     const { items, crops, groups } = this.world.rules.clutter;
-    const modes = ([['one', 'Po kusu'], ['area', 'Náhodně'], ['clear', 'Vyklidit']] as const).map(([mode, name]) => {
-      const b = el('button', { type: 'button', onclick: () => { s.clutterMode = mode; this.refreshOptions(); } }, name);
-      b.setAttribute('aria-pressed', String(s.clutterMode === mode));
-      return b;
-    });
-    box.append(el('div', { className: 'kinds three' }, ...modes));
+    box.append(segments<ToolSettings['clutterMode']>('', s.clutterMode, [['one', 'Po kusu'], ['area', 'Náhodně'], ['clear', 'Vyklidit']], (v) => { s.clutterMode = v; this.refreshOptions(); }));
     if (s.clutterMode === 'clear') { box.append(el('p', {}, 'Táhni přes oblast. Zmizí z ní drobnosti, ploty i pole, stavby a stromy zůstanou.')); return; }
     if (s.clutterMode === 'one') {
       const crop = s.clutterKind.startsWith(CROP) ? crops[s.clutterKind.slice(CROP.length)] : undefined;
       const rule = items[s.clutterKind];
       const how = crop ? 'Táhni přes oblast a zaseje se. Vzhled se mění s ročním obdobím.' : rule!.place === 'edge' ? (isWicket(rule!) ? 'Klikni na hranu čtverce, třeba do hotového plotu. Brankou se projde.' : 'Klikni na hranu čtverce, nebo táhni a plot povede po mřížce. Shift drží rovný směr. Dělník ho přeleze, ale radši jde brankou.')
-        : rule!.rampart ? 'Klikni na ochoz hradby, na bránu nebo na věž bez střechy, u tenké zdi není kde stát. Tažením po hradbě přibudou další. Po celých hradbách je rozestaví režim Náhodně.' : rule!.place === 'side' ? 'Postaví se zády k té straně čtverce, ke které je myš nejblíž. Dalším klikem ji přestavíš k další straně.' : rule!.water && rule!.joins ? 'Patří na vodu. Táhni přes víc čtverců a mola na sebe naváží; na břeh povede lávka.' : rule!.water ? 'Patří na vodu hlubokou aspoň 12 cm. Dalším klikem ji otočíš o čtvrt kruhu.' : rule!.joins && rule!.group === 'tabor' ? (s.clutterKind === 'stan_arab' ? 'Klikej nebo táhni: stany vedle sebe se spojí do jednoho velkého a čtyři do čtverce udělají kulatou jurtu.' : 'Klikej nebo táhni přes víc čtverců: stany vedle sebe se spojí do jednoho velkého.') : rule!.joins ? 'Klikej nebo táhni přes víc čtverců: stejné nádrže vedle sebe se spojí do jedné. Ve větší je uprostřed i větší kašna.' : 'Stojí uprostřed čtverce. Dalším klikem ji otočíš o čtvrt kruhu.';
+        : rule!.rampart ? 'Klikni na ochoz hradby, na bránu nebo na věž bez střechy, u tenké zdi není kde stát. Tažením po hradbě přibudou další. Po celých hradbách je rozestaví režim Náhodně.' : rule!.edge !== undefined ? 'Klikni na dlažbu u hrany nábřeží nebo na kraj mola. Dolů dosáhne samo až pod hladinu. Pod hranou nesmí být uvázaná loď.' : rule!.place === 'side' ? 'Postaví se zády k té straně čtverce, ke které je myš nejblíž. Dalším klikem ji přestavíš k další straně.' : rule!.water && rule!.joins ? 'Patří na vodu. Táhni přes víc čtverců a mola na sebe naváží; na břeh povede lávka.' : rule!.water ? 'Patří na vodu hlubokou aspoň 12 cm. Dalším klikem ji otočíš o čtvrt kruhu.' : rule!.joins && rule!.group === 'tabor' ? (s.clutterKind === 'stan_arab' ? 'Klikej nebo táhni: stany vedle sebe se spojí do jednoho velkého a čtyři do čtverce udělají kulatou jurtu.' : 'Klikej nebo táhni přes víc čtverců: stany vedle sebe se spojí do jednoho velkého.') : rule!.joins ? 'Klikej nebo táhni přes víc čtverců: stejné nádrže vedle sebe se spojí do jedné. Ve větší je uprostřed i větší kašna.' : 'Stojí uprostřed čtverce. Dalším klikem ji otočíš o čtvrt kruhu.';
       box.append(
         el('div', { className: 'chosen' }, el('img', { src: picture(this.world.rules, s.clutterKind, this.world.climate.season), alt: '' }), el('strong', {}, crop?.name ?? rule!.name)), badges(this.world.rules, (crop ?? rule!).tags),
-        el('button', { type: 'button', onclick: () => this.openCatalog() }, 'Otevřít katalog…'), el('p', {}, how),
-        ...(rule?.place === 'center' && !rule.joins ? [select('Natočení', s.clutterTurn, [[0, '0°'], [1, '90°'], [2, '180°'], [3, '270°']], (v) => { s.clutterTurn = v; })] : []));
+        el('button', { type: 'button', onclick: () => this.openCatalog() }, 'Vybrat jinou věc z katalogu…'), el('p', {}, how),
+        ...(rule?.place === 'center' && !rule.joins ? [segments('Natočení', s.clutterTurn, [[0, '0°'], [1, '90°'], [2, '180°'], [3, '270°']], (v) => { s.clutterTurn = v; })] : []));
       return;
     }
     box.append(
@@ -1489,11 +1620,13 @@ class Game {
     });
   }
 
-  private houseOptions(
-    box: HTMLElement,
-    select: (label: string, value: string, items: [string, string][], set: (v: string) => void) => HTMLElement,
-    check: (label: string, value: boolean, set: (v: boolean) => void) => HTMLElement,
-  ): void {
+  /** Mění nástroj Dům jen vzhled? Zástavba bez omítek a nároží nemá co měnit. */
+  private repainting(): boolean {
+    const style = this.world.rules.houses.styles[this.s.houseStyle];
+    return this.s.housePaint && !!style && (style.plaster || style.rank === 'castle');
+  }
+
+  private houseOptions(box: HTMLElement): void {
     const { s } = this;
     const { styles, materials } = this.world.rules.houses;
     if (!styles[s.houseStyle]) s.houseStyle = Object.keys(styles)[0]!;
@@ -1503,32 +1636,40 @@ class Game {
     if (s.houseCraft !== null && s.houseCraft !== NO_CRAFT && crafts[s.houseCraft]?.rank !== style.rank) s.houseCraft = null;
     const craft = s.houseCraft === null ? null : crafts[s.houseCraft];
     const material = materials[s.houseMaterial]!;
-    const choice = (label: string, value: boolean | null, set: (v: boolean | null) => void): HTMLElement => select(label, String(value), [['null', 'podle domu'], ['true', 'ano'], ['false', 'ne']], (v) => set(v === 'null' ? null : v === 'true'));
+    const paints = style.plaster || style.rank === 'castle';
+    const paint = this.repainting();
+    const choice = (label: string, value: boolean | null, set: (v: boolean | null) => void): HTMLElement => segments<boolean | null>(label, value, [[null, 'podle domu'], [true, 'ano'], [false, 'ne']], set);
     const names = (list: [string, { name: string }][]): [string, string][] => list.map(([id, r]) => [id, r.name]);
     const above = Object.entries(materials).filter(([id, r]) => id !== s.houseMaterial && r.weight <= material.weight).map(([, r]) => r.name.toLowerCase());
-    const cost = floorCost(this.world.rules, s.houseMaterial).map(([r, n]) => `${this.rules.resources[r]?.icon ?? r} ${n}`).join('  ');
     const size = style.row ? `Domy se dotýkají, každý má 1 až ${style.tiles} čtverců${style.bends ? ' a může se zalomit' : ' v řadě'}.${style.leans ? ' K rovné hradbě se přilepí.' : ''}` : `Sousední čtverce se spojí v jeden dům, nejvýš ${style.tiles}.`;
+    const { plasters } = this.world.rules.houses;
     box.append(
+      ...(paints ? [segments('', paint, [[false, 'Stavět'], [true, 'Změnit vzhled']], (v) => { s.housePaint = v; this.refreshOptions(); })] : []),
       select('Zástavba', s.houseStyle, names(Object.entries(styles)), (v) => { s.houseStyle = v; this.refreshOptions(); }),
-      select('Materiál podlaží', s.houseMaterial, names(Object.entries(materials)), (v) => { s.houseMaterial = v; this.refreshOptions(); }),
-      tip(`${size} Podlaží ${style.minFloors} až ${style.maxFloors}${style.minFloors > 1 ? `, na volném místě se postaví rovnou ${style.minFloors}` : ''}.`),
-      tip(`${material.name} unese i se sebou ${floorsText(material.carries)}${above.length > 0 ? `. Nahoru může přijít i ${above.join(', ')}` : ', nahoru už nic lehčího není'}. Přidávané podlaží se řídí zástavbou domu, na který klikneš.`),
-      ...(style.plaster ? [
-        select('Omítka', s.housePlaster ?? '', [['', 'Každý dům jinou'], ...names(Object.entries(this.world.rules.houses.plasters)), [NO_PLASTER, 'Bez omítky']], (v) => { s.housePlaster = v || null; this.refreshOptions(); }),
+      ...(paint ? [] : [
+        chips('Materiál podlaží', s.houseMaterial, Object.entries(materials).map(([id, r]) => [id, r.name.replace(' zdivo', ''), r.color] as const), (v) => { s.houseMaterial = v; this.refreshOptions(); }),
+        ...(style.block > 0 ? [check('Spojit do jedné velké budovy', s.houseBig, (v) => { s.houseBig = v; }), tip(`Čtverce velké budovy se spojí do bloku, nejvýš ${style.block}.${style.porch ? ' Od 2 × 3 čtverců, s kamenným přízemím a aspoň dvěma podlažími má k náměstí podloubí.' : ''}`)] : []),
+        tip(`${size} Podlaží ${style.minFloors} až ${style.maxFloors}${style.minFloors > 1 ? `, na volném místě se postaví rovnou ${style.minFloors}` : ''}.`),
+        tip(`${material.name} unese i se sebou ${floorsText(material.carries)}${above.length > 0 ? `. Nahoru může přijít i ${above.join(', ')}` : ', nahoru už nic lehčího není'}. Přidávané podlaží se řídí zástavbou domu, na který klikneš.`),
+      ]),
+      ...(style.plaster ? [el('div', { className: 'field' },
+        el('span', { className: 'value' }, el('span', {}, 'Omítka'), el('strong', {}, s.housePlaster === null ? 'každý dům jinou' : s.housePlaster === NO_PLASTER ? 'žádná' : plasters[s.housePlaster]?.name.toLowerCase() ?? '')),
         this.swatches(),
-      ] : []),
+        segments<string | null>('', s.housePlaster, [[null, 'Každý jinou'], [NO_PLASTER, 'Bez omítky']], (v) => { s.housePlaster = v; this.refreshOptions(); }))] : []),
       ...(style.rank === 'town' || style.rank === 'village' ? [
-        select(style.rank === 'town' ? 'Vývěsní štít' : 'Řemeslo', s.houseCraft ?? '', [['', 'Podle domu a okolí'], ...names(Object.entries(crafts).filter(([, r]) => r.rank === style.rank)), [NO_CRAFT, 'Žádné']], (v) => { s.houseCraft = v || null; this.refreshOptions(); }),
+        select(style.rank === 'town' ? 'Vývěsní štít a řemeslo' : 'Řemeslo', s.houseCraft ?? '', [['', 'podle domu a okolí'], ...names(Object.entries(crafts).filter(([, r]) => r.rank === style.rank)), [NO_CRAFT, 'žádné']], (v) => { s.houseCraft = v || null; this.refreshOptions(); }),
         tip(craft ? `Samo vznikne: ${craftText(this.world.rules, craft)}. Pozná se podle toho: ${craft.look}.` : s.houseCraft === null ? `${style.rank === 'town' ? 'Dům u vody dostane molo a vchod z vody. ' : ''}Řemeslo vznikne samo, když mu dům a okolí odpovídá.` : ''),
-        ...(s.houseCraft === null ? [el('button', { onclick: () => this.craftDialog() }, 'Přehled řemesel')] : []),
+        el('button', { onclick: () => this.craftDialog() }, 'Přehled řemesel…'),
       ] : []),
-      ...(style.rank === 'town' || style.rank === 'castle' ? [el('div', { className: 'pair' }, choice('Nárožní kameny', s.houseQuoins, (v) => { s.houseQuoins = v; }), choice('Okna přes dvě patra', s.houseTall, (v) => { s.houseTall = v; })),
-        tip('Vysoká okna potřebují zděný dům aspoň o třech podlažích. Sám si je pořídí jen velký palác, který je všude stejně vysoký.')] : []),
-      ...(style.plaster || style.rank === 'castle' ? [check('Jen změnit vzhled stojících domů', s.housePaint, (v) => { s.housePaint = v; })] : []),
-      ...(material.style === 'wood' && (style.rank === 'town' || style.rank === 'village') ? [tip(style.rank === 'town' ? 'Přízemní dřevěná stavba je ve městě kůlna: má vrata, žádná okna a opře se o hradbu nebo o dům.' : 'Přízemní dřevěný dům přilepený k hradbě nebo ke zděnému domu se změní v kůlnu.')] : []),
-      ...(style.block > 0 ? [check('Velká budova', s.houseBig, (v) => { s.houseBig = v; }), tip(`Čtverce velké budovy se spojí do bloku, nejvýš ${style.block}.${style.porch ? ' Od 2 × 3 čtverců, s kamenným přízemím a aspoň dvěma podlažími má k náměstí podloubí.' : ''}`)] : []),
-      costLine(`Cena podlaží na čtverec: ${cost || 'nic'}`),
+      ...(!paint && material.style === 'wood' && (style.rank === 'town' || style.rank === 'village') ? [tip(style.rank === 'town' ? 'Přízemní dřevěná stavba je ve městě kůlna: má vrata, žádná okna a opře se o hradbu nebo o dům.' : 'Přízemní dřevěný dům přilepený k hradbě nebo ke zděnému domu se změní v kůlnu.')] : []),
     );
+    const extra = [
+      ...(style.rank === 'town' || style.rank === 'castle' ? [choice('Nárožní kameny', s.houseQuoins, (v) => { s.houseQuoins = v; }), choice('Okna přes dvě patra', s.houseTall, (v) => { s.houseTall = v; }),
+        tip('Vysoká okna potřebují zděný dům aspoň o třech podlažích. Sám si je pořídí jen velký palác, který je všude stejně vysoký.')] : []),
+      ...(paint ? [] : [check('Postavit rovnou jako trosky', s.ruined, (v) => { s.ruined = v; })]),
+    ];
+    if (extra.length > 0) box.append(this.fold('more', 'Další možnosti', ...extra));
+    if (!paint) box.append(costLine(`Cena podlaží na čtverec: ${this.price(floorCost(this.world.rules, s.houseMaterial))}`));
   }
 
   /** Vzorky omítek; klepnutím se barva vybere. */
@@ -1709,7 +1850,7 @@ class Game {
     const part = (title: string, rows: [string, string][]): HTMLElement[] => [el('h3', {}, title), el('dl', { className: 'keys' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))];
     const keys = [
       ...part('Myš', [['Levé tlačítko', 'použít vybraný nástroj'], ['Pravé tlačítko', 'klik pošle dělníka, na věži, bráně nebo mostu otevře nabídku; tažení posune mapu'], ['Prostřední tlačítko', 'otočit a naklonit kameru'], ['Kolečko', 'přiblížit']]),
-      ...part('Klávesy', [['W A S D, šipky', 'posun mapy'], ['Q a E', 'otáčení'], ['PageUp, PageDown', 'náklon'], ['Nástroje', 'klávesa je napsaná v rohu každého tlačítka'], ['[ a ]', 'velikost štětce'], ['Mezerník', 'pauza'], ['T', 'šipky toku'], ['R', 'mapa znovu'], ['Esc', 'zpět k dělníkovi']]),
+      ...part('Klávesy', [['W A S D, šipky', 'posun mapy'], ['Q a E', 'otáčení'], ['PageUp, PageDown', 'náklon'], ['Nástroje', 'klávesa je napsaná v rohu každého tlačítka'], ['Esc, Delete', 'nástroj Vybrat, smazat vybranou věc'], ['[ a ]', 'velikost štětce'], ['Mezerník', 'pauza'], ['T', 'šipky toku'], ['R', 'mapa znovu']]),
       ...part('Procházka (V)', [['Myš, W A S D', 'rozhlížení a chůze'], ['Shift', 'běh'], ['Mezerník', 'skok, dvakrát létání'], ['F', 'létání: mezerník nahoru, C dolů'], ['E', 'otevřít bránu'], ['V nebo Esc', 'zpět k pohledu shora']]),
     ];
     d.replaceChildren(el('h2', {}, 'Ovládání'), ...keys, el('h3', {}, 'Jak to funguje'), el('p', {}, 'Dělník přejde převýšení nejvýš 2 úrovně na čtverec a mělkou vodu. Hradbou projde jen otevřenou bránou, na ochoz vyjde věží. Přes příkop a vodu ho převede spuštěný padací most, přes údolí velký most; pod vysokým mostem projde i dole. Dům voda zboří, jakmile vystoupá nad podezdívku. Moře kolem mapy vodu pohlcuje.'), el('h3', {}, 'Kolmá stěna v terénu'), el('ol', {},

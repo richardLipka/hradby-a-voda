@@ -22,10 +22,14 @@ body.free #stock { opacity: 0.5; }
 #tools > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 #tools h2 { grid-column: 1 / -1; margin: 0; font-size: 12px; font-weight: 600; color: var(--dim); }
 #tools button { position: relative; display: grid; justify-items: center; gap: 1px; padding: 4px 0 3px; font-size: 12px; line-height: 1.25; }
-#tools .icon { font-size: 18px; line-height: 1.2; }
+#tools .icon { width: 26px; height: 24px; }
+.icon svg { display: block; width: 100%; height: 100%; }
 #tools kbd { position: absolute; top: 2px; right: 5px; font: 10px ui-monospace, monospace; opacity: 0.7; }
 #options { left: 224px; top: var(--top); width: 248px; display: grid; gap: 8px; }
-#options h2 { font-size: 14px; margin: 0; }
+#options h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0; }
+#options h2 .icon { width: 28px; height: 28px; }
+#options kbd { font: 11px ui-monospace, monospace; padding: 1px 5px; border: 1px solid var(--line); border-radius: 4px; color: var(--dim); }
+#options h2 kbd { margin-left: auto; }
 #options label { display: grid; gap: 3px; }
 #options { grid-template-columns: minmax(0, 1fr); max-height: calc(100vh - var(--top) - 10px); overflow-y: auto; }
 summary { cursor: pointer; font-weight: 600; }
@@ -46,7 +50,7 @@ body.free #options .costs::after { content: 'Teď se staví zdarma.'; font-size:
 #options label.check { display: flex; align-items: flex-start; gap: 4px; }
 #options label.check input { flex: none; }
 #options label:has(:disabled) { opacity: 0.5; }
-#menu button:disabled { opacity: 0.45; cursor: default; }
+#menu button:disabled, #options .menu button:disabled { opacity: 0.45; cursor: default; }
 #options p { margin: 0; color: var(--dim); font-size: 13px; }
 #options h3 { font-size: 13px; margin: 4px 0 0; }
 #options dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
@@ -123,16 +127,16 @@ dialog.wide { width: min(860px, 94vw); }
 .pair select, .pair input:not([type='color']) { width: 100%; }
 @media (max-width: 700px) { .soils, .walls { grid-template-columns: 1fr; } }
 #menu { position: fixed; z-index: 3; display: grid; gap: 5px; width: 236px; background: #2b251e; border: 1px solid var(--line); border-radius: 8px; padding: 10px; box-shadow: 0 6px 20px rgb(0 0 0 / 45%); }
-#menu strong { font-size: 14px; }
-#menu button { display: flex; align-items: center; gap: 8px; text-align: left; }
-#menu button span:last-child:not(:first-child) { margin-left: auto; opacity: 0.75; }
-#menu .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line); flex: none; }
-#menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
-#menu small { color: var(--dim); }
-#menu .field { display: grid; gap: 3px; }
-#menu .pair button { justify-content: center; }
+#menu strong, #options .menu strong { font-size: 14px; }
+#menu button, #options .menu button { display: flex; align-items: center; gap: 8px; text-align: left; }
+#menu button span:last-child:not(:first-child), #options .menu button span:last-child:not(:first-child) { margin-left: auto; opacity: 0.75; }
+#menu .swatch, #options .menu .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line); flex: none; }
+#menu hr, #options .menu hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 2px 0; }
+#menu small, #options .menu small { color: var(--dim); }
+#menu .field, #options .menu .field { display: grid; gap: 3px; }
+#menu .pair button, #options .menu .pair button { justify-content: center; }
 /* Dlouhé názvy stran v seznamu nesmí nabídku roztáhnout. */
-#menu .field, #menu .field select { min-width: 0; width: 100%; }
+#menu .field, #menu .field select, #options .menu .field, #options .menu .field select { min-width: 0; width: 100%; }
 #menu { grid-template-columns: minmax(0, 1fr); }
 #options .swatches { display: flex; flex-wrap: wrap; gap: 5px; }
 #options .swatches button { width: 20px; height: 20px; padding: 0; border-radius: 5px; border: 1px solid var(--line); }
@@ -159,8 +163,26 @@ span.tag.drahe { background: #8a6200; }
 #options .kinds.three button { padding: 4px 2px; }
 
 /* Náhled mozaiky a vzory, které už na mapě leží. */
-#options canvas.mosaic { display: block; width: 100%; border-radius: 6px; margin-bottom: 8px; }
-#options .laid { display: flex; flex-wrap: wrap; }
-#options .laid button { padding: 2px; margin: 0 4px 4px 0; line-height: 0; width: auto; border: 2px solid transparent; }
-#options .laid button.active { border-color: #e0a63a; }
-#options .laid canvas { width: 40px; height: 40px; border-radius: 4px; }
+#options canvas.mosaic { display: block; width: 100%; border-radius: 6px; }
+#options .laid { display: flex; flex-wrap: wrap; gap: 4px; }
+#options .laid button { padding: 2px; line-height: 0; border-width: 2px; }
+#options .laid canvas { width: 36px; height: 36px; border-radius: 3px; }
+
+/* Prvky panelu nástroje (src/ui/fields.ts) */
+#options .field { display: grid; gap: 4px; }
+#options .value { display: flex; align-items: center; gap: 6px; }
+#options .value strong { margin-left: auto; font-weight: 600; text-align: right; }
+#options .segments { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 3px; }
+#options .segments button { padding: 5px 3px; font-size: 13px; line-height: 1.2; }
+#options .chipset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+#options .chipset button { display: flex; align-items: center; gap: 7px; padding: 4px 6px; font-size: 13px; line-height: 1.2; text-align: left; }
+#options .dot { flex: none; width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgb(0 0 0 / 45%); }
+#options p.warn { color: #ffb68a; }
+#options details > :not(summary) { margin-top: 8px; }
+#options button:disabled { opacity: 0.55; cursor: default; }
+#options .swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(19px, 1fr)); gap: 4px; }
+#options .swatches button { width: auto; min-width: 0; }
+#options .menu { display: grid; gap: 5px; grid-template-columns: minmax(0, 1fr); }
+#options .menu > strong { display: none; }
+#options .menu label:not(.field) { display: flex; align-items: flex-start; gap: 6px; }
+#options .menu .pair button { padding: 5px 4px; }

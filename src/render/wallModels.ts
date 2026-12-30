@@ -5,7 +5,7 @@ import { type Exit, exitsOf, houseStyle, housesMeet, SIDES, wallMeetsHouse } fro
 import { platform } from './church';
 import { bridgeAt, endToward } from '../sim/bridges';
 import { PIPE_HEIGHT } from '../sim/water';
-import { BIG_R, isRound, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
+import { BATTLEMENT, BIG_R, isRound, levelSide, riseOf, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
 import { deckOf, towerBeside } from '../sim/viaducts';
 import type { Structure, World } from '../sim/world';
 import { hash, type MeshBuilder, type V3 } from './meshBuilder';
@@ -37,7 +37,7 @@ const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => c
 export function wallModel(m: MeshBuilder, w: World, x: number, y: number, s: Structure): void {
   const k = skin(w.rules.walls[s.kind]!);
   const deck = w.viaductAt(x, y);
-  const low = deck ? Math.min(deckOf(deck, x, y), deckOf(deck, x + 1, y + 1)) - 0.02 : Math.min(...w.corners(x, y)) - 0.15;
+  const low = deck ? Math.min(deckOf(deck, x, y), deckOf(deck, x + 1, y + 1)) - 0.02 : w.lowest(x, y) - 0.15;
   const on = links(w, x, y).map((v, d) => v || towerBeside(w, x, y, d) || wallMeetsHouse(w, x, y, d));
   const passage = isPassage(s);
   // Od středu vede rameno ke každému sousedovi a končí přesně na hraně čtverce, kde ho převezme rameno souseda.
@@ -113,6 +113,8 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
       const dist = (Math.max(from, i * 0.25) + (i + 1) * 0.25) / 2 * len;
       const size = ((i + 1) * 0.25 - Math.max(from, i * 0.25)) * len;
       if (size > 0.02) m.box(cx + ux * dist, cz + uz * dist, size, a.half * 2 + 0.05, top(dist) - 0.01, top(dist) + 0.035, tone(k.walk, 0.16, x, y, d, i), angle);
+      // Samotné cimbuří u země: na desce stojí aspoň nízké zuby.
+      if (size > 0.02 && w.structureAt(x, y)?.high === BATTLEMENT) m.box(cx + ux * dist, cz + uz * dist, size * 0.55, a.half * 2, top(dist), top(dist) + 0.13, tone(k.base, k.vary, x, y, d, i, 5), angle);
     }
     return;
   }
@@ -120,7 +122,7 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
     // proti padacímu mostu zůstane v zábradlí mezera
     [-1, 1].filter((side) => d % 2 === 0 && bridgeAt(w, x, y, (d + side * 2 + 8) % 8, 1)),
     // K hradu, který stojí hned vedle, se z ochozu přechází po celé délce.
-    [-1, 1].filter((side) => d % 2 === 0 && beside(w, x, y, (d + side * 2 + 8) % 8)));
+    [-1, 1].filter((side) => (d % 2 === 0 && beside(w, x, y, (d + side * 2 + 8) % 8)) || levelSide(w, x, y, d + side * 2, d, 0.3)));
 }
 
 /** O kolik se zeď protáhne za hranu čtverce, aby dosáhla až ke zdi domu. */
@@ -155,22 +157,26 @@ function parapet(m: MeshBuilder, k: Skin, half: number, from: number, to: number
   }
 }
 
+/** Z kůlů se cimbuří udělat nedá, místo něj je nízký plůtek. */
+const LOW_STAKES = 0.22;
+
 /** Palisáda: řada zašpičatělých kůlů s příčným trámem. */
 function palisade(m: MeshBuilder, w: World, x: number, y: number, d: number, a: Arm, low: number, from: number): void {
   const k = skin(a.rule);
   const [dx, dy] = DIRS[d]!;
   const len = Math.hypot(dx, dy);
+  const high = Math.max(a.height, LOW_STAKES);
   const n = d % 2 === 1 ? 7 : 5;
   const angle = Math.atan2(dy, dx);
   for (let i = 0; i < n; i++) {
     const t = ((i + 0.5) / n) * 0.5;
     if (t < from - 1e-6) continue;
-    stake(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, low, crest(w, x, y, d, t) + a.height, a.half * 0.62, x * 8 + d, y * 8 + i);
+    stake(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, low, crest(w, x, y, d, t) + high, a.half * 0.62, x * 8 + d, y * 8 + i);
   }
   const more = beyond(w, x, y, d);
-  if (more > 0) stake(m, k, x + 0.5 + dx * (0.5 + more / 2), y + 0.5 + dy * (0.5 + more / 2), low, crest(w, x, y, d, 0.5) + a.height, a.half * 0.62, x * 8 + d, y * 8 + n);
+  if (more > 0) stake(m, k, x + 0.5 + dx * (0.5 + more / 2), y + 0.5 + dy * (0.5 + more / 2), low, crest(w, x, y, d, 0.5) + high, a.half * 0.62, x * 8 + d, y * 8 + n);
   const t = (from + 0.5) / 2;
-  const h = crest(w, x, y, d, t) + a.height - 0.17;
+  const h = crest(w, x, y, d, t) + high - 0.17;
   const size = (0.5 - from) * len;
   if (Math.abs(crest(w, x, y, d, 0.5) - crest(w, x, y, d, 0)) < 0.05) m.box(x + 0.5 + dx * t, y + 0.5 + dy * t, size, a.half * 1.5, h, h + 0.05, tone(PLANK, 0.2, x, y, d), angle);
 }
@@ -185,10 +191,10 @@ function stake(m: MeshBuilder, k: Skin, px: number, pz: number, low: number, top
 /** Rohy, konce a křížení spojí pilíř; rovný průběh ho nepotřebuje. */
 function hub(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: Skin, low: number, on: boolean[]): void {
   const count = on.filter(Boolean).length;
-  const top = crestMiddle(w, x, y) + k.rule.heights[s.high]! * LEVEL_H;
+  const top = crestMiddle(w, x, y) + riseOf(k.rule, s.high);
   const a = armOfStructure(w, s, on.some((v, d) => v && d % 2 === 1));
   if (s.thick === 0 && k.rule.style === 'wood') {
-    if (count !== 2 || !on.some((v, d) => d < 4 && v && on[d + 4])) stake(m, k, x + 0.5, y + 0.5, low, top + 0.04, a.half * 0.85, x, y);
+    if (count !== 2 || !on.some((v, d) => d < 4 && v && on[d + 4])) stake(m, k, x + 0.5, y + 0.5, low, Math.max(top, top - riseOf(k.rule, s.high) + LOW_STAKES) + 0.04, a.half * 0.85, x, y);
     return;
   }
   if (count === 2 && on.some((v, d) => d < 4 && v && on[d + 4])) return;
@@ -196,7 +202,7 @@ function hub(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: Sk
   courses(m, k, x + 0.5, y + 0.5, 8, r, low, top + 0.025, Math.PI / 8, x * 16 + y);
   if (s.thick === 0 || k.rule.parapet === 'none') return;
   for (let d = 0; d < 8; d++) {
-    if (on[d] || bridgeAt(w, x, y, d, 1) || (count > 1 && d % 2 === 1)) continue; // směrem k navazující hradbě zůstane průchod
+    if (on[d] || bridgeAt(w, x, y, d, 1) || (count > 1 && d % 2 === 1) || levelSide(w, x, y, d)) continue; // směrem k navazující hradbě zůstane průchod
     const [dx, dy] = DIRS[d]!;
     const l = Math.hypot(dx, dy);
     const size = k.rule.parapet === 'merlons' ? 0.12 : 0.15;
@@ -302,7 +308,7 @@ function waterGate(m: MeshBuilder, w: World, x: number, y: number, s: Structure,
   const planks = wide ? 7 : 3;
   // Vrata přes dva čtverce mají střed na hraně mezi nimi.
   const shift = s.size === WIDE_WATER_GATE ? 0.5 : 0;
-  const low = Math.min(lowHere, ...footprint('gate', s.size, s.dir).flatMap(([ox, oy]) => w.corners(x + ox, y + oy)).map((h) => h - 0.15));
+  const low = Math.min(lowHere, ...footprint('gate', s.size, s.dir).map(([ox, oy]) => w.lowest(x + ox, y + oy)).map((h) => h - 0.15));
   const angle = s.dir === 0 ? 0 : Math.PI / 2;
   const at = (u: number, v: number): [number, number] => [x + 0.5 + (s.dir === 0 ? u + shift : -v), y + 0.5 + (s.dir === 0 ? v : u + shift)];
   const floor = Math.min(...(wide ? [-0.5, 0, 0.5] : [0]).flatMap((u) => [-0.01, 0.01].map((v) => { const [px, pz] = at(u, v); return w.ground(px, pz); })));
@@ -367,7 +373,7 @@ function tower(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: 
   const main = s.type === 'gate' || (s.at[0] === 0 && s.at[1] === 0);
   const seed = hash(cx, cz);
   if (main) {
-    const bottom = big ? Math.min(...[0, 1].flatMap((i) => [0, 1].flatMap((j) => w.corners(x + i, y + j)))) - 0.15 : low;
+    const bottom = big ? Math.min(...[0, 1].flatMap((i) => [0, 1].map((j) => w.lowest(x + i, y + j)))) - 0.15 : low;
     body(m, k, cx, cz, n, out, turn, bottom, top, s.ruined, hasRoof(k.rule, s), seed);
   }
   if (s.ruined) return;

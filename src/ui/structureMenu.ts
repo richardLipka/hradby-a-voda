@@ -20,7 +20,9 @@ export interface StructureMenuOptions {
 export class StructureMenu {
   private box: HTMLElement | null = null;
 
-  constructor() {
+  /** S pinned se kreslí natrvalo do panelu výběru, bez něj je to plovoucí nabídka. */
+  constructor(private readonly pinned?: HTMLElement) {
+    if (pinned) { this.box = pinned; return; }
     addEventListener('pointerdown', (e) => { if (this.box && !this.box.contains(e.target as Node)) this.close(); }, true);
     addEventListener('wheel', (e) => { if (this.box && !this.box.contains(e.target as Node)) this.close(); }, { capture: true, passive: true });
     addEventListener('blur', () => this.close());
@@ -32,7 +34,8 @@ export class StructureMenu {
     }, true);
   }
 
-  close(): void { this.box?.remove(); this.box = null; }
+  close(): void { if (this.pinned) return; this.box?.remove(); this.box = null; }
+  show(o: StructureMenuOptions): void { this.draw(o); }
 
   open(x: number, y: number, o: StructureMenuOptions): void {
     this.close();
@@ -54,7 +57,7 @@ export class StructureMenu {
     if (!this.box || !s || (s.type !== 'tower' && s.type !== 'gate')) { this.close(); return; }
     const { type } = s;
     const title = s.type === 'tower' ? `Věž, ${TOWERS[s.size]}` : `Brána, ${GATES[s.size]}`;
-    this.box.setAttribute('aria-label', title);
+    if (!this.pinned) this.box.setAttribute('aria-label', title);
     const run = (c: Command): void => { o.command(c); this.draw(o); };
     const wall = world.wallKindAt(tile);
     const auto = el('input', { type: 'checkbox', checked: s.auto, onchange: () => { run({ type: 'material', tile, auto: auto.checked, free: o.free() }); this.box?.querySelector('input')?.focus(); } });
@@ -113,7 +116,7 @@ export class StructureMenu {
       ...(here ? [button(v.open ? 'Zvednout padací díl' : 'Spustit padací díl', o.toggleGate)] : []),
       ...(v.draw >= 0 ? [button('Nahradit padací díl pevným', () => o.command({ type: 'draw', tile, on: false, free: o.free() }))] : []),
       ...((here && !v.open) || tower?.open === false ? [] : [button('Poslat sem dělníka', o.send)]));
-    this.box!.querySelector('button')?.focus();
+    if (!this.pinned) this.box!.querySelector('button')?.focus();
   }
 
   /** Tvar a vchod věže. */

@@ -34,6 +34,21 @@ function hull(m: MeshBuilder, h: Hull): void {
   for (const i of [0, n]) { const p = at(i); m.box(p.x * 0.985, 0, 0.02, p.b * 2, -0.03, p.y, h.color); }
 }
 
+/** Člunek pro dva; upside = leží na břehu dnem vzhůru. */
+export function smallBoat(m: MeshBuilder, seed: number, upside = false): void {
+  const paint = [c('#8a5a34'), c('#4d6f7d'), c('#8c3f33'), c('#5d7447')][seed % 4]!;
+  if (upside) {
+    const n = 10;
+    const ring = (i: number): V3[] => { const t = (i / n) * 2 - 1; const b = 0.1 * Math.max(0.1, Math.sqrt(1 - Math.abs(t) ** 3)); return [[t * 0.33, 0.04, b], [t * 0.31, 0.125, b * 0.6], [t * 0.31, 0.125, -b * 0.6], [t * 0.33, 0.04, -b]]; };
+    for (let i = 0; i < n; i++) { const [p, q] = [ring(i), ring(i + 1)]; for (let k = 0; k < 3; k++) m.quad(p[k]!, q[k]!, q[k + 1]!, p[k + 1]!, tint(paint, k === 1 ? 1.1 : 0.9 + 0.08 * (i % 2))); }
+    m.box(0, 0, 0.6, 0.014, 0.12, 0.14, tint(paint, 0.7));
+    return;
+  }
+  hull(m, { half: 0.32, beam: 0.09, side: 0.065, rise: 0.045, full: 3, color: paint, rim: tint(paint, 1.35) });
+  for (const x of [-0.17, 0.2]) m.box(x, 0, 0.045, 0.14, 0.045, 0.058, PLANK);
+  for (const k of [-1, 1]) m.branch([-0.2, 0.075, k * 0.035], [0.17, 0.08, k * 0.045], 0.006, 0.009, tint(PLANK, 1.3), 4);
+}
+
 export function gondola(m: MeshBuilder): void {
   hull(m, { half: 0.5, beam: 0.07, side: 0.05, rise: 0.12, full: 4, color: c('#23262b'), rim: c('#3a3d42') });
   // Železný hřeben na přídi, stočená záď, sedátko a veslo.

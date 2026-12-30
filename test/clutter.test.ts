@@ -29,12 +29,12 @@ describe('data a modely', () => {
       expect(p.every(Number.isFinite), id).toBe(true);
       // Živý plot sousední díl trochu překryje.
       expect(Math.max(-lo(x), hi(x)), id).toBeLessThan(r.place === 'edge' ? 0.6 : 0.56);
-      // Mola a kůly stojí na dně.
-      expect(lo(y), id).toBeGreaterThan(r.water ? -1 : -0.2);
+      // Mola a kůly stojí na dně, schody a žebříky visí z hrany dolů.
+      expect(lo(y), id).toBeGreaterThan(r.edge !== undefined ? -1.1 : r.water ? -1 : -0.2);
       // Krucifix na zeď jediný visí; sloupy a sochy na podstavci jsou vyšší než ostatní.
       if (id !== 'krucifix_zed') expect(lo(y), id).toBeLessThan(0.03);
       expect(hi(y), id).toBeLessThan(r.group === 'krize' ? 2 : 1.35);
-      if (r.place === 'side') { expect(lo(z), id).toBeGreaterThan(-0.05); expect(hi(z), id).toBeLessThan(0.4); } else expect(Math.max(-lo(z), hi(z)), id).toBeLessThan(0.52);
+      if (r.edge !== undefined) { expect(lo(z), id).toBeGreaterThan(-0.75); expect(hi(z), id).toBeLessThan(0.16); } else if (r.place === 'side') { expect(lo(z), id).toBeGreaterThan(-0.05); expect(hi(z), id).toBeLessThan(0.4); } else expect(Math.max(-lo(z), hi(z)), id).toBeLessThan(0.52);
     }
   });
   it('kraj má pět plodin a každá se s ročním obdobím mění', () => {

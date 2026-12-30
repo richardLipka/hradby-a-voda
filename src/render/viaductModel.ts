@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { LEVEL_H } from '../sim/constants';
 import type { SpanRule } from '../sim/rules';
 import { type BridgeTower, type Pier, pierHalf, piersOf, towerRoof, segments, spanTile, TIER_H, tierHalf, towerAt, towerSizeOf, type Viaduct } from '../sim/viaducts';
-import { crestMiddle } from '../sim/walls';
+import { crestMiddle, riseOf } from '../sim/walls';
 import { houseHeight, unitBase } from '../sim/houses';
 import type { World } from '../sim/world';
 import { endPlace, looseEnd } from './bridgeEnds';
@@ -516,7 +515,7 @@ export function viaductTop(w: World, x: number, z: number): number {
   if (wall) {
     const k = w.rules.walls[wall.kind]!;
     const across = v.dir === 0 ? z - tz : x - tx;
-    return Math.abs(across - 0.5) <= k.widths[wall.thick]! / 2 ? crestMiddle(w, tx, tz) + k.heights[wall.high]! * LEVEL_H : deck;
+    return Math.abs(across - 0.5) <= k.widths[wall.thick]! / 2 ? crestMiddle(w, tx, tz) + riseOf(k, wall.high) : deck;
   }
   if (Math.floor(s) === v.draw && !v.open) return s - v.draw < 0.12 ? deck + 1 : -Infinity;
   return deck;

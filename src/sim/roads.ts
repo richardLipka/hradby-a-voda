@@ -18,6 +18,8 @@ export function roadAt(w: World, x: number, y: number): RoadRule | null {
   return s && !isPassage(s) ? null : w.rules.roads[w.roadIds[k - 1]!]!;
 }
 
+/** Cesta nebo podlaha z prken. */
+export const isWooden = (r: RoadRule | null): boolean => r?.look === 'planks' || r?.look === 'deck';
 export const isPaved = (r: RoadRule | null): boolean => r !== null && r.half === null;
 
 /** Na které z osmi sousedů navazuje cesta na jinou cestu; šikmo jen tehdy, když nejde spojit do pravého úhlu. Dlažba nenavazuje, ta má celý čtverec. */

@@ -1,4 +1,5 @@
 import { DX, SUB } from '../sim/constants';
+import { bevelHeight, isQuay, onBevel } from '../sim/quays';
 import type { World } from '../sim/world';
 
 /**
@@ -63,6 +64,9 @@ export class WaterSurface {
   private cU = 0;
   private cV = 0;
 
+  /** Výška nábřeží, na kterém buňka leží; mimo nábřeží −∞. */
+  private readonly deck: Float64Array;
+
   constructor(private readonly world: World) {
     this.nx = world.water.nx;
     this.ny = world.water.ny;
@@ -84,6 +88,7 @@ export class WaterSurface {
     this.cache = new Float32Array(this.corner.length * 4);
     this.cached = new Int32Array(this.corner.length);
     this.solid = new Uint8Array(n);
+    this.deck = new Float64Array(n);
     this.kind = new Uint8Array(n);
     this.u = new Float32Array(n);
     this.v = new Float32Array(n);
@@ -101,6 +106,21 @@ export class WaterSurface {
         this.solid[i] = world.water.bed[i]! > world.ground((x + 0.5) * DX, (y + 0.5) * DX) + 0.02 ? 1 : 0;
       }
     }
+    // Hrana nábřeží je kolmá: hladina pod ní a voda na něm spolu nesouvisí.
+    this.deck.fill(-Infinity);
+    world.quays.forEach((_, t) => {
+      const [tx, ty] = [t % world.w, Math.floor(t / world.w)];
+      const bevel = world.bevels[t]!;
+      if (!isQuay(world, tx, ty) && bevel === 0) return;
+      const h = bevel ? bevelHeight(world, tx, ty) : world.corners(tx, ty)[0];
+      for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) if (!bevel || onBevel(bevel, (i + 0.5) * DX, (j + 0.5) * DX)) this.deck[(ty * SUB + j) * nx + tx * SUB + i] = h;
+      for (let j = 0; j <= SUB; j++) for (let i = 0; i <= SUB; i++) {
+        if (!bevel && i > 0 && j > 0 && i < SUB && j < SUB) continue;
+        const [px, py] = [tx + i * DX, ty + j * DX];
+        const e = 1e-4;
+        this.corner[(ty * SUB + j) * (nx + 1) + tx * SUB + i] = Math.min(...[-e, e].flatMap((a) => [-e, e].map((b) => world.ground(px + a, py + b))));
+      }
+    });
     // Buňka vody potřebuje jeden čtyřúhelník, přepad přes stavbu až pět.
     let at = 0;
     for (let b = 0; b < this.used.length; b++) {
@@ -199,6 +219,13 @@ export class WaterSurface {
     return x >= 0 && y >= 0 && x < this.nx && y < this.ny && this.kind[y * this.nx + x] === 1;
   }
 
+  /** Navazuje hladina dvou buněk? Přes hranu nábřeží jen tehdy, když ji voda celou zalila. */
+  private meets(i: number, j: number): boolean {
+    if (this.deck[i] === this.deck[j]) return true;
+    const { water } = this.world;
+    return this.kind[i] === 1 && this.kind[j] === 1 && Math.abs(water.surface(i) - water.surface(j)) < 0.05;
+  }
+
   private blocked(x: number, y: number): boolean {
     return x < 0 || y < 0 || x >= this.nx || y >= this.ny || this.kind[y * this.nx + x]! >= 2;
   }
@@ -210,6 +237,7 @@ export class WaterSurface {
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         if ((dx === 0 && dy === 0) || !this.wetAt(x + dx, y + dy)) continue;
+        if (!this.meets(y * this.nx + x, (y + dy) * this.nx + x + dx)) continue;
         if (dx !== 0 && dy !== 0 && this.blocked(x + dx, y) && this.blocked(x, y + dy)) continue;
         s += this.world.water.surface((y + dy) * this.nx + x + dx);
         n++;
@@ -238,9 +266,10 @@ export class WaterSurface {
     const oy = vy * 2 - 1 - y;
     const inX = ox >= 0 && ox < nx;
     const inY = oy >= 0 && oy < this.ny;
-    const a = inX && kind[y * nx + ox]! < 2;
-    const b = inY && kind[oy * nx + x]! < 2;
-    const d = (a || b) && inX && inY && kind[oy * nx + ox]! < 2;
+    const own = y * nx + x;
+    const a = inX && kind[y * nx + ox]! < 2 && this.meets(own, y * nx + ox);
+    const b = inY && kind[oy * nx + x]! < 2 && this.meets(own, oy * nx + x);
+    const d = (a || b) && inX && inY && kind[oy * nx + ox]! < 2 && this.meets(own, oy * nx + ox);
     for (let k = 0; k < 4; k++) {
       if ((k === 1 && !a) || (k === 2 && !b) || (k === 3 && !d)) continue;
       const i = (k & 2 ? oy : y) * nx + (k & 1 ? ox : x);
@@ -262,7 +291,7 @@ export class WaterSurface {
     this.cU = u / n;
     this.cV = v / n;
 
-    const ground = corner[vy * (nx + 1) + vx]!;
+    const ground = Math.max(this.deck[own]!, corner[vy * (nx + 1) + vx]!);
     let h = sumH / n;
     const shore = highDry >= h; // vedle je suchý břeh vyšší než hladina: hladina pokračuje vodorovně do něj
     if (lowDry < h - 1e-3) h = Math.min(h, ground + sumD / n); // čelo či bok tenkého proudu: drží se terénu
@@ -298,7 +327,7 @@ export class WaterSurface {
       const l = hs[(k + 3) % 4]!;
       const r = hs[(k + 1) % 4]!;
       const level = !Number.isNaN(l) && !Number.isNaN(r) ? (l + r) / 2 : !Number.isNaN(l) ? l : !Number.isNaN(r) ? r : Number.isNaN(hs[(k + 2) % 4]!) ? dryLevel : hs[(k + 2) % 4]!;
-      const h = Math.min(level, this.corner[ys[k]! * (this.nx + 1) + xs[k]!]! - 0.01);
+      const h = Math.min(level, Math.max(this.deck[y * this.nx + x]!, this.corner[ys[k]! * (this.nx + 1) + xs[k]!]!) - 0.01);
       this.vertex(q * 4 + k, xs[k]! * DX, h, ys[k]! * DX, 0, 0, 0);
     }
   }
