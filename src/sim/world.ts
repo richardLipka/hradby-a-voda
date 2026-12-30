@@ -12,7 +12,7 @@ import { type Basin, drain, dryOut, type Pool, poolAt, pour, resetBalance } from
 import { Rng } from './rng';
 import { evaporationAt, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
 import { along, bridgeAt, bridgeDir, endToward, spanOf } from './bridges';
-import { type Merlon, MERLONS, BATTLEMENT, HEIGHTS, wallExtras, canRoof, riseOf, stepsOnto, isFort, isRound, arm, costOf, crest, crestMiddle, footprint, DOOR_AUTO, DOOR_NONE, gateSize, groundDoor, groupBase, hasWalk, isPassage, isTower, links, structure, towerTop, walkHeight, isGateSide, isWaterGate, walkwayCost, WATER_GATE, WIDE_WATER_GATE, waterGateTop, type WallSpec } from './walls';
+import { type Merlon, MERLONS, BATTLEMENT, HEIGHTS, wallExtras, canRoof, riseOf, stepsOnto, isFort, isRound, arm, bankDoor, bankTower, towerCorner, towerGap, costOf, crest, crestMiddle, footprint, DOOR_AUTO, DOOR_NONE, gateSize, groundDoor, groupBase, hasWalk, isPassage, isTower, links, structure, towerTop, walkHeight, isGateSide, isWaterGate, walkwayCost, WATER_GATE, WIDE_WATER_GATE, waterGateTop, type WallSpec } from './walls';
 import {
   type EndLook, isLoose, allPiers, pierHalf, bridgeTowerCost, clearBelow, deckMiddle, deckOf, deckSpot, isDeck, isMiddle, landing, laneOf, pierBetween, planSpan, reachOf, sliceOf, spanTiles, TIER_H, tierHalf, tiersOf, towerAt, towerBeside,
   houseOnSpan, housesOnSlice, type Viaduct, wallOnSpan,
@@ -766,13 +766,14 @@ export class World {
     const v = this.viaductAt(x, y);
     if (!v || !isDeck(this.spanRule(v), v, x, y)) return false;
     // Věž zabere celou šířku, projde se jen středem. Zavřená brána se hlídá až při kroku do ní.
-    return towerAt(v, x, y) ? isMiddle(this.spanRule(v), v, x, y) : sliceOf(v, x, y) !== v.draw || v.open;
+    // Krajním dílkem se do ní vejde jen z hradby, která k ní vede z břehu.
+    return towerAt(v, x, y) ? isMiddle(this.spanRule(v), v, x, y) || DIRS.some(([dx, dy], d) => bankDoor(this, x + dx, y + dy, (d + 4) % 8)) : sliceOf(v, x, y) !== v.draw || v.open;
   }
 
   /** Volná mostovka, kterou nezalila voda ani nezahradila brána věže. */
   private deckWalkable(x: number, y: number, wade: number): boolean {
     const v = this.structureAt(x, y) ? null : this.viaductAt(x, y);
-    return v !== null && this.hasUp(x, y) && towerAt(v, x, y)?.open !== false && this.ground(x + 0.5, y + 0.5) + this.depthAt(x + 0.5, y + 0.5) <= deckMiddle(v, x, y) + wade;
+    return v !== null && this.hasUp(x, y) && (!towerAt(v, x, y) || (towerAt(v, x, y)!.open && isMiddle(this.spanRule(v), v, x, y))) && this.ground(x + 0.5, y + 0.5) + this.depthAt(x + 0.5, y + 0.5) <= deckMiddle(v, x, y) + wade;
   }
 
   /** Vede ze čtverce věže ve směru d mostovka, na kterou se dá vyjít? */
@@ -860,6 +861,14 @@ export class World {
           for (let i = 0; i < span.tiers; i++) if (o <= pierHalf(rule, span, p, i) + 0.05) { raise(cx, cy, deckOf(span, px, py) - i * TIER_H); break; }
         }
       }
+      // Hradba z břehu pokračuje až k věži, která na širokém mostě stojí za krajním dílkem.
+      if (towerAt(span, x, y)) SIDES.forEach(([dx, dy], i) => {
+        const d = (i * 2 + 4) % 8;
+        if (!this.isLand(x + dx, y + dy) || !bankTower(this, x + dx, y + dy, d)) return;
+        const a = arm(this, x + dx, y + dy, d)!;
+        const z = crest(this, x + dx, y + dy, d, 0.5) + a.height;
+        for (let k = 0; k < Math.ceil(towerGap(this, span, d) * SUB - 0.1); k++) for (let q = -a.rows; q <= a.rows; q++) raise(mid + dx * (mid - k) + q * Math.abs(dy), mid + dy * (mid - k) + q * Math.abs(dx), z);
+      });
     }
     if (s?.type === 'house') {
       const z = unitBase(this, x, y) + (s.ruined ? this.rules.buildings.house.ruinHeight : cutAt(this, x, y, 0) ? 0 : houseHeight(this, s));
@@ -1618,8 +1627,11 @@ export class World {
     });
     // Do hradu, který na ochoz navazuje.
     SIDES.forEach(([dx, dy], d) => { const n = this.tile(x + dx, y + dy); if (this.structures[n]?.type === 'house' && passages(this).out.has(n * 4 + ((d + 2) % 4))) visit(tiles + n, 1); });
-    // Z ochozu na mostě vedou dveře do mostní věže.
-    for (const [d, [dx, dy]] of DIRS.entries()) if (towerBeside(this, x, y, d)) visit(tiles + this.tile(x + dx, y + dy), 1);
+    // Z ochozu na mostě i z břehu vedou dveře do mostní věže.
+    for (const [d, [dx, dy]] of DIRS.entries()) {
+      if (towerBeside(this, x, y, d)) visit(tiles + this.tile(x + dx, y + dy), 1);
+      if (bankDoor(this, x, y, d)) visit(tiles + this.tile(x + dx, y + dy), d % 2 === 1 ? 1.4142 : 1);
+    }
     const door = groundDoor(this, x, y);
     if (door && door.x === x && door.y === y) {
       const [dx, dy] = DIRS[door.d]!;
@@ -1631,6 +1643,16 @@ export class World {
   private deckSteps(v: Viaduct, x: number, y: number, wade: number, visit: (next: number, cost: number) => void): void {
     const tiles = this.w * this.h;
     const tower = towerAt(v, x, y);
+    if (tower) {
+      for (const [d, [dx, dy]] of DIRS.entries()) {
+        if (!this.isLand(x + dx, y + dy)) continue;
+        const wall = bankDoor(this, x + dx, y + dy, (d + 4) % 8);
+        // Uvnitř věže širokého mostu se přejde z kraje na střed.
+        const inside = d % 2 === 0 && !along(v.dir, d) && this.viaductAt(x + dx, y + dy) === v && this.hasUp(x + dx, y + dy);
+        if (wall || inside) visit(tiles + this.tile(x + dx, y + dy), d % 2 === 1 ? 1.4142 : 1);
+      }
+      if (!isMiddle(this.spanRule(v), v, x, y)) return;
+    }
     for (const [d, [dx, dy]] of DIRS.entries()) {
       const nx = x + dx;
       const ny = y + dy;
@@ -1663,7 +1685,7 @@ export class World {
     const deck = s ? null : this.viaductAt(tx, ty);
     if (deck) return deckOf(deck, x, y);
     if (s?.type === 'house') return passages(this).inside.get(this.tile(tx, ty)) ?? this.ground(x, y);
-    if (!s || !hasWalk(s)) return this.ground(x, y);
+    if (!s || !hasWalk(s)) return towerCorner(this, tx, ty) ?? this.ground(x, y);
     if (isTower(s)) return u.path.length === 0 ? towerTop(this, tx, ty) : walkHeight(this, tx, ty);
     if (isPassage(s)) return walkHeight(this, tx, ty);
     if (s.type === 'bridge') {
@@ -2693,6 +2715,7 @@ export class World {
     // Z prahu domu se vykročí ven dveřmi.
     if (!u.up && this.structures[here]?.type === 'house' && homeAt(this, Math.floor(u.x), Math.floor(u.y))?.doors.some((e) => this.tile(e.x + SIDES[e.d]![0], e.y + SIDES[e.d]![1]) === next % tiles)) return true;
     if (here === next % tiles || (this.over[here] === 0 && this.over[next % tiles] === 0 && this.structures[here]?.type !== 'bridge' && this.structures[next % tiles]?.type !== 'bridge')) return true;
+    if (u.up && next >= tiles && towerCorner(this, Math.floor(u.x), Math.floor(u.y)) !== null) return true;
     let ok = false;
     this.steps(here + (u.up ? tiles : 0), wade, (n) => { if (n === next) ok = true; });
     return ok;
@@ -2753,7 +2776,7 @@ export class World {
     // Hradba pod nohama zmizela: jednotka je zpátky na zemi.
     // (Kdo zrovna vychází dveřmi věže, má jako další uzel přízemí a jde dál.)
     const leaving = u.path.length > 0 && u.path[0]! < this.w * this.h;
-    if (u.up && !leaving && !this.hasUp(Math.floor(u.x), Math.floor(u.y))) { u.up = false; u.path = []; if (u.job.type === 'move') u.job = { type: 'idle' }; }
+    if (u.up && !leaving && !this.hasUp(Math.floor(u.x), Math.floor(u.y)) && (u.path.length === 0 || towerCorner(this, Math.floor(u.x), Math.floor(u.y)) === null)) { u.up = false; u.path = []; if (u.job.type === 'move') u.job = { type: 'idle' }; }
     if (u.path.length > 0) {
       delete u.post;
       u.working = false;

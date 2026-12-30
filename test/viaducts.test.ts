@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { structuresGeometry } from '../src/render/structureModels';
 import { allPiers, bridgeTowerCost, finishAt, planSpan, spanCost, spanHeight, tierHalf, tiersOf, type Viaduct } from '../src/sim/viaducts';
+import { bankDoor, bankTower } from '../src/sim/walls';
 import { type MapFile, World } from '../src/sim/world';
 import { custom, loadMap, rules, run } from './helpers';
 
@@ -348,6 +349,71 @@ describe('mostní věže', () => {
       gate(w, x, true);
       expect(visit(w, 2, 8)).toBe(true);
     }
+  });
+
+  describe.each(['lavka', 'povozy', 'kamenny', 'velky'])('%s: hradba z břehu', (kind) => {
+    /** Kde hradba k věži na začátku mostu přijde a kterým směrem se k ní dotáhne; e je počet čtverců od středu mostu. */
+    const side = rules.spans[kind]!.tiles === 3 ? 2 : 1;
+    const cases: [string, [number, number][], number][] = [
+      ['zboku', [[4, 8 - side], [4, 7 - side]], 2],
+      ['z druhé strany', [[4, 8 + side], [4, 9 + side]], 6],
+      ['zepředu', [[3, 9 - side], [2, 9 - side]], 0],
+      ...(side === 1 ? [['šikmo k nároží', [[3, 7], [3, 6]], 1]] as [string, [number, number][], number][] : []),
+    ];
+    const built = (tiles: [number, number][], spec = {}): World => {
+      const w = make(3);
+      span(w, kind);
+      w.apply({ type: 'build', structure: 'wall', tiles: tiles.map(([x, y]) => w.tile(x, y)), free: true, spec: { kind: 'kamen', thick: 1, high: 1, ...spec } });
+      expect(w.structureAt(...tiles[0]!)?.type).toBe('wall');
+      return w;
+    };
+    it.each(cases)('%s navazuje i s ochozem', (_, tiles, d) => {
+      const w = built(tiles);
+      const [x, y] = tiles[0]!;
+      const next = (t: number): number[] => { const out: number[] = []; w.steps(t, 0.3, (n) => out.push(n)); return out; };
+      const [up, inside] = [w.w * w.h + w.tile(x, y), w.w * w.h + w.tile(4, side === 1 ? 8 : y < 8 ? 7 : 9)];
+      const size = structuresGeometry(w).getAttribute('position').count;
+      expect(bankTower(w, x, y, d)).toBeNull();
+      expect(next(up)).not.toContain(inside);
+      tower(w, 4);
+      expect(bankTower(w, x, y, d)).toBe(w.viaducts[0]);
+      expect(next(up)).toContain(inside);
+      if (side === 1) expect(next(inside)).toContain(up);
+      expect(structuresGeometry(w).getAttribute('position').count).toBeGreaterThan(size);
+      // Postupné kreslení dá totéž co nové od začátku.
+      const fresh = World.load(JSON.parse(JSON.stringify(w.save())), rules);
+      expect(structuresGeometry(fresh).getAttribute('position').array).toEqual(structuresGeometry(w).getAttribute('position').array);
+      expect([...fresh.water.bed]).toEqual([...w.water.bed]);
+      // Zeď přes cestu úzkého mostu dělníka na most nepustí, jinak se věží vyjde na ochoz a zase dolů.
+      if (d !== 0 || side === 2) {
+        expect(visit(w, 4, 8, true)).toBe(true);
+        expect(visit(w, x, y, true)).toBe(true);
+        expect(visit(w, 1, 8)).toBe(true);
+      }
+      w.apply({ type: 'bridgeTower', tile: w.tile(4, 8), on: false, high: 0, free: true });
+      expect(bankTower(w, x, y, d)).toBeNull();
+      expect(structuresGeometry(w).getAttribute('position').count).toBe(size);
+    });
+    it('nízká hradba pod mostem dojde jen k pilíři kamenného mostu a dveře do věže nemá', () => {
+      const w = make(6);
+      if (span(w, kind) !== undefined) return;
+      w.apply({ type: 'build', structure: 'wall', tiles: [w.tile(8, 8 - side)], free: true, spec: { kind: 'kamen', thick: 1, high: 0 } });
+      tower(w, 8);
+      expect(w.viaducts[0]!.towers).toHaveLength(1);
+      expect(bankTower(w, 8, 8 - side, 2) !== null).toBe(rules.spans[kind]!.material === 'stone');
+      expect(bankDoor(w, 8, 8 - side, 2)).toBe(false);
+    });
+  });
+
+  it('mezera mezi břehovou hradbou a věží širokého mostu je utěsněná', () => {
+    const w = make(3);
+    span(w, 'velky');
+    w.apply({ type: 'build', structure: 'wall', tiles: [w.tile(4, 6), w.tile(4, 5)], free: true, spec: { kind: 'kamen', thick: 1, high: 1 } });
+    const at = (z: number): number => w.water.bed[w.cellAt(4.5, z)]!;
+    const before = at(7.1);
+    tower(w, 4);
+    for (const z of [6.9, 7.1, 7.3]) expect(at(z), `${z}`).toBeGreaterThan(4.5);
+    expect(at(7.1)).toBeGreaterThan(before);
   });
 
   it('brána se nezavře na jednotce a jednotka před zavřenou zastaví', () => {

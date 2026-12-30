@@ -2,7 +2,7 @@ import { DIRS, LEVEL_H } from './constants';
 import type { Rules, StructureType, WallRule } from './rules';
 import { along, bridgeAt, endToward, spanOf } from './bridges';
 import { type HouseTile, houseTile, unitBase, wallMeetsHouse } from './houses';
-import { deckMiddle, deckOf, towerBeside } from './viaducts';
+import { deckMiddle, deckOf, sliceOf, towerAt, towerBeside, towerSizeOf, type Viaduct } from './viaducts';
 import { INNER_AUTO, INNER_OUT, innerSide, innerToward } from './innerWalk';
 import type { Structure, World } from './world';
 
@@ -216,8 +216,51 @@ export function armOfStructure(w: World, s: Structure, diagonal: boolean): Arm {
   return { rule, thick: s.thick, half: diagonal && rule.style === 'wood' ? Math.max(half, 0.15) : half, rows: s.thick === 2 ? 1 : 0, height: riseOf(rule, s.high), gallery: s.gallery ?? false, loops: s.loops ?? false, crenel: s.crenel ?? false, side: 0 };
 }
 
+/**
+ * Most, k jehož věži se hradba z břehu ve směru d dotáhne: zboku, zepředu, nebo od konce úzkého mostu šikmo k nároží.
+ * Pod kamennou věží je pevný pilíř, a tak se napojí i hradba, která končí pod mostovkou; dřevěná stojí jen na kůlech.
+ */
+export function bankTower(w: World, x: number, y: number, d: number): Viaduct | null {
+  const [dx, dy] = DIRS[d]!;
+  const v = w.isLand(x + dx, y + dy) ? w.viaductAt(x + dx, y + dy) : null;
+  if (!v || !towerAt(v, x + dx, y + dy) || w.viaductAt(x, y)) return null;
+  const s = w.structureAt(x, y);
+  if (!isFort(s) || s.ruined || !isBody(s)) return null;
+  if (s.type === 'gate' && (s.dir === 0 ? dy !== 0 : dx !== 0)) return null;
+  if (d % 2 === 1) {
+    const i = sliceOf(v, x, y);
+    if ((i >= 0 && i < v.len) || w.spanRule(v).tiles > 1) return null;
+    if (joins(w, x + dx, y) || joins(w, x, y + dy) || w.net?.seams.has((y + (dy > 0 ? 1 : 0)) * (w.w + 1) + x + (dx > 0 ? 1 : 0))) return null;
+    // Vedle šikmého ramene se k věži nedostane jiný čtverec mostu, na který by hradba navázala rovně.
+    if (bankTower(w, x, y, (d + 1) % 8) || bankTower(w, x, y, (d + 7) % 8)) return null;
+  }
+  return w.spanRule(v).material === 'stone' || aboveDeck(w, x, y, v, x + dx, y + dy) ? v : null;
+}
+const aboveDeck = (w: World, x: number, y: number, v: Viaduct, i: number, j: number): boolean => { const s = w.structureAt(x, y)!; return crestMiddle(w, x, y) + riseOf(w.rules.walls[s.kind]!, s.high) > deckMiddle(v, i, j) + 0.05; };
+/** Vedou z ochozu ve směru d dveře do mostní věže? Jen když ochoz není pod mostovkou. */
+export function bankDoor(w: World, x: number, y: number, d: number): boolean {
+  const v = bankTower(w, x, y, d);
+  return v !== null && hasWalk(w.structureAt(x, y)) && aboveDeck(w, x, y, v, x + DIRS[d]![0], y + DIRS[d]![1]);
+}
+/** Mostovka u věže, ke které kolem rohu prázdného čtverce vede šikmá hradba; kdo po ní jde, roh čtverce seřízne. Jinak null. */
+export function towerCorner(w: World, x: number, y: number): number | null {
+  if (w.structureAt(x, y) || w.viaductAt(x, y)) return null;
+  for (const [ax, ay] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) for (const k of [1, -1]) {
+    // Hradba na jedné straně čtverce, věž na vedlejší.
+    const [bx, by] = [ay * k, ax * k];
+    const d = DIRS.findIndex(([dx, dy]) => dx === bx - ax && dy === by - ay);
+    const v = w.isLand(x + ax, y + ay) ? bankTower(w, x + ax, y + ay, d) : null;
+    if (v && bankDoor(w, x + ax, y + ay, d)) return deckMiddle(v, x + bx, y + by);
+  }
+  return null;
+}
+/** O kolik za hranou čtverce (v násobcích směru d) začíná zeď mostní věže; široký most má věž až za krajním dílkem. */
+export function towerGap(w: World, v: Viaduct, d: number): number {
+  const rule = w.spanRule(v);
+  return d % 2 === 0 && along(v.dir, d) ? 0.005 : rule.tiles / 2 - towerSizeOf(rule, v, 0).half;
+}
 /** Dotýká se díl ve směru d domu nebo mostní věže, i když s nimi není spojený jako s hradbou? */
-export const wallMeets = (w: World, x: number, y: number, d: number): boolean => towerBeside(w, x, y, d) || wallMeetsHouse(w, x, y, d);
+export const wallMeets = (w: World, x: number, y: number, d: number): boolean => towerBeside(w, x, y, d) || bankTower(w, x, y, d) !== null || wallMeetsHouse(w, x, y, d);
 
 /** Rameno zdi od středu čtverce ve směru d, nebo null. */
 export function arm(w: World, x: number, y: number, d: number, on = links(w, x, y)[d]!): Arm | null {
@@ -225,7 +268,7 @@ export function arm(w: World, x: number, y: number, d: number, on = links(w, x, 
   if (!isFort(s)) return null;
   const [dx, dy] = DIRS[d]!;
   const lengthwise = (isPassage(s) || isGateSide(s)) && (s.dir === 0 ? dy === 0 : dx === 0);
-  if (!on && !lengthwise && !towerBeside(w, x, y, d) && !wallMeetsHouse(w, x, y, d)) return null;
+  if (!on && !lengthwise && !wallMeets(w, x, y, d)) return null;
   const o = w.structureAt(x + dx, y + dy);
   // Mezi čtverci široké vodní brány zeď není, jen vrata.
   if (lengthwise && s.size >= WATER_GATE && footprint('gate', s.size, s.dir).some(([ox, oy]) => ox === s.at[0] + dx && oy === s.at[1] + dy)) return null;

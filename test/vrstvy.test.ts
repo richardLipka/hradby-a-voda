@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { zapni, zrusKrivku } from '../src/render/krivka';
 import { CENTER, SLOTS } from '../src/sim/clutter';
-import { LEVEL_H } from '../src/sim/constants';
+import { DIRS, LEVEL_H } from '../src/sim/constants';
+import { bankTower } from '../src/sim/walls';
 import { DEFAULT_MOSAIC } from '../src/sim/mosaic';
 import { Brehy } from '../src/sit/brehy';
 import { type Mrizka, vytvor } from '../src/sit/generator';
+import { MAPKA } from '../src/sit/mapka';
 import { postavHradbu } from '../src/sit/hradby';
 import { Krajina, rovina, stredBunky, type Teren } from '../src/sit/krajina';
 import { padaciDil, postavMost, prepniMost, smazZMostu, vezNaMost, zamkyMostu } from '../src/sit/mosty';
@@ -83,6 +85,29 @@ describe('mosty na síti', () => {
     expect([...o.mosty.values()][0]!.v.towers[0]!.open).toBe(!open);
     expect(smazBunku(os, o, b, false, true)).toBeNull();
     expect([...o.mosty.values()][0]!.v.towers).toHaveLength(0);
+  });
+  it('hradba z břehu naváže na mostní věž zboku i na síti', () => {
+    const g = ctverce();
+    const { os, o } = kraj(g, (x) => (Math.abs(x) < 1.6 ? 0 : 3));
+    expect(postavMost(os, o, 'kamenny', nejblizsiBunka(g, -2.5, 0.5), nejblizsiBunka(g, 2.5, 0.5), null)).toBeNull();
+    const vez = [...o.mosty.values()][0]!.bunky[0]!.b;
+    const [x, z] = stredBunky(g, vez);
+    const zed = nejblizsiBunka(g, x, z - 1);
+    expect(postavHradbu(os, o, zed, 'wall', { kind: 'kamen', thick: 1, high: 1 })).toBeNull();
+    /** Navazuje hradba na věž a dá se do ní z ochozu vejít? */
+    const navazuje = (): boolean => {
+      const m = os.mapka([zed])!;
+      const w = os.nahraj(m, o, true);
+      const [t, T] = [m.pole[0]!, MAPKA * MAPKA];
+      let vejde = false;
+      w.steps(t + T, 0.3, (n) => { if (n >= T && m.bunka[n - T] === vez) vejde = true; });
+      expect(DIRS.some((_, d) => bankTower(w, t % MAPKA, Math.floor(t / MAPKA), d) !== null)).toBe(vejde);
+      return vejde;
+    };
+    expect(navazuje()).toBe(false);
+    expect(vezNaMost(os, o, vez, 0, null)).toBeNull();
+    expect(navazuje()).toBe(true);
+    nakresli(os, o);
   });
   it('propustek patří do hradby a voda jím proteče', () => {
     const g = ctverce();

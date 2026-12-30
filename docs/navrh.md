@@ -197,7 +197,10 @@ zůstávají. Staví se tažením z břehu na břeh, rovné kusy břehu se samy 
   a něco na něm stojí, nejde to.
 - Mostní věž s bránou může stát na kterémkoli dílku kromě padacího, i uprostřed. Má dvě výšky a podobu podle mostu: rám se
   stříškou na lávce, roubená věž, kamenná s cimbuřím, na velkém mostě s nárožními věžičkami. Zabere celou šířku a zavřená brána
-  nepustí nikoho. Vrata má na obou koncích a zavírají se naráz. Střecha jde přidat i sundat. Z věže se vyjde na ochoz hradby, která na ni na mostě navazuje; smazat jde dřív než most.
+  nepustí nikoho. Vrata má na obou koncích a zavírají se naráz. Střecha jde přidat i sundat. Z věže se vyjde na ochoz hradby, která na ni navazuje; smazat jde dřív než most.
+- Na mostní věž navazuje hradba na mostě i hradba z břehu (`bankTower`): zboku, zepředu a u úzkého mostu i šikmo k nároží. Zeď se protáhne
+  až k věži a těsní i proti vodě. Dveře na ochoz jsou jen tam, kde ochoz není pod mostovkou (`bankDoor`). Nižší hradba dojde ke kamennému
+  pilíři, k dřevěné věži na kůlech ne.
 - Pod mostní věží se sám postaví zesílený pilíř: kamenný je široký jako věž, nahradí blízké běžné pilíře a na kraji sroste
   s opěrou; dřevěný jsou silnější kůly s kříži. Kamenný zahradí vodu i cestu pod svým dílkem, mezi věžemi vedle sebe ale voda
   vždycky proteče. Úsek kratší než 2 dílky podepřou opěry. Když pod mostem na tom místě někdo stojí, věž se nepostaví.

@@ -7,8 +7,8 @@ import { bridgeAt, endToward } from '../sim/bridges';
 import { PIPE_HEIGHT } from '../sim/water';
 import { climbKind, climbOf, LANDING } from '../sim/climbs';
 import { armsOn, CROSS, crossing, INNER_OUT } from '../sim/innerWalk';
-import { type Merlon, merlonOf, hatchSpot, BATTLEMENT, GALLERY_HALF, walkHalf, BIG_R, isRound, levelSide, riseOf, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
-import { deckOf, towerBeside } from '../sim/viaducts';
+import { bankTower, towerGap, wallMeets, type Merlon, merlonOf, hatchSpot, BATTLEMENT, GALLERY_HALF, walkHalf, BIG_R, isRound, levelSide, riseOf, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
+import { deckOf } from '../sim/viaducts';
 import type { Structure, World } from '../sim/world';
 import { hash, type MeshBuilder, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
 import { surfaceFor } from './surfaces';
@@ -43,8 +43,9 @@ const tone = (c: THREE.Color, vary: number, ...seed: number[]): THREE.Color => p
 export function wallModel(m: MeshBuilder, w: World, x: number, y: number, s: Structure): void {
   const k = skin(w.rules.walls[s.kind]!, s);
   const deck = w.viaductAt(x, y);
-  const low = deck ? Math.min(deckOf(deck, x, y), deckOf(deck, x + 1, y + 1)) - 0.02 : w.lowest(x, y) - 0.15;
-  const on = links(w, x, y).map((v, d) => v || towerBeside(w, x, y, d) || wallMeetsHouse(w, x, y, d));
+  // Zeď protažená k věži širokého mostu stojí i na terénu pod jeho krajem.
+  const low = deck ? Math.min(deckOf(deck, x, y), deckOf(deck, x + 1, y + 1)) - 0.02 : Math.min(w.lowest(x, y), ...DIRS.flatMap(([dx, dy], d) => (bankTower(w, x, y, d) ? [w.lowest(x + dx, y + dy)] : []))) - 0.15;
+  const on = links(w, x, y).map((v, d) => v || wallMeets(w, x, y, d));
   const passage = isPassage(s);
   // Od středu vede rameno ke každému sousedovi a končí přesně na hraně čtverce, kde ho převezme rameno souseda.
   DIRS.forEach((_, d) => {
@@ -147,7 +148,7 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
     return;
   }
   if (a.gallery) {
-    const on = links(w, x, y).map((v, e) => v || towerBeside(w, x, y, e) || wallMeetsHouse(w, x, y, e));
+    const on = links(w, x, y).map((v, e) => v || wallMeets(w, x, y, e));
     // Kde stojí roh nebo konec, zábradlí kolem středu dokreslí hub.
     const straight = !wall || (on.filter(Boolean).length === 2 && on[(d + 4) % 8]);
     const start = Math.max(from * len, straight ? 0 : d % 2 === 1 ? 0.1 : GALLERY_HALF);
@@ -174,8 +175,10 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
     [-1, 1].filter((side) => (d % 2 === 0 && beside(w, x, y, (d + side * 2 + 8) % 8)) || levelSide(w, x, y, d + side * 2, d, 0.3)));
 }
 
-/** O kolik se zeď protáhne za hranu čtverce, aby dosáhla až ke zdi domu. */
+/** O kolik se zeď protáhne za hranu čtverce, aby dosáhla až ke zdi domu nebo mostní věže. */
 function beyond(w: World, x: number, y: number, d: number): number {
+  const span = bankTower(w, x, y, d);
+  if (span) return towerGap(w, span, d) + 0.02;
   if (!wallMeetsHouse(w, x, y, d)) return 0;
   const [dx, dy] = DIRS[d]!;
   return houseStyle(w, w.structureAt(x + dx, y + dy)!).inset + 0.02;
@@ -377,7 +380,10 @@ function palisade(m: MeshBuilder, w: World, x: number, y: number, d: number, a: 
     stake(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, low, crest(w, x, y, d, t) + high + ((door && t * len < 0.2) || (open && t * len < CROSS) ? -0.07 : cover), a.half * 0.62, x * 8 + d, y * 8 + i);
   }
   const more = beyond(w, x, y, d);
-  if (more > 0) stake(m, k, x + 0.5 + dx * (0.5 + more / 2), y + 0.5 + dy * (0.5 + more / 2), low, crest(w, x, y, d, 0.5) + high, a.half * 0.62, x * 8 + d, y * 8 + n);
+  for (let i = 0, q = more > 0 ? Math.max(1, Math.round((more * len) / 0.12)) : 0; i < q; i++) {
+    const t = 0.5 + (more * (i + 0.5)) / q;
+    stake(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, low, crest(w, x, y, d, 0.5) + high, a.half * 0.62, x * 8 + d, y * 8 + n + i);
+  }
   if (a.side !== 0) {
     innerGallery(m, w, x, y, d, a, from);
     if (a.loops && !door && !open) for (const t of [0.15, 0.35]) if (t > from) loophole(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, crest(w, x, y, d, t) + high + 0.07, false, angle, a.half * 1.5, 0.13, DECKING);
