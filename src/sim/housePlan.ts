@@ -202,7 +202,7 @@ export function planKey(w: World, tiles: [number, number][]): string {
     // Kolik věže vyčnívá, záleží i na výšce sousedů, kteří stojí dál.
     key += `t${towerRise(w, x, y)}`;
     for (const e of w.structureAt(x, y)!.house!.shore ?? []) key += `b${e.d}${e.kind}`;
-    for (const e of w.structureAt(x, y)!.house!.doors ?? []) key += `r${e.d}${e.k}${e.kind}`;
+    for (const e of w.structureAt(x, y)!.house!.doors ?? []) key += `r${e.d}${e.k}${e.kind}${e.shape ?? ''}`;
     // Arkáda na dvoře navazuje na arkády sousedních domů.
     if (SIDES.some(([dx, dy]) => w.isLand(x + dx, y + dy) && yards[w.tile(x + dx, y + dy)])) for (let j = y - 1; j <= y + 1; j++) for (let i = x - 1; i <= x + 1; i++) { const o = w.isLand(i, j) && !all.has(w.tile(i, j)) ? w.structureAt(i, j) : null; if (o?.type === 'house') key += `s${i - x},${j - y},${o.house!.style},${o.house!.floors},${o.ruined},${unitBase(w, i, j)}`; }
     key += SIDES.map(([dx, dy]) => (w.isLand(x + dx, y + dy) ? inner[w.tile(x + dx, y + dy)] : 0)).join('');

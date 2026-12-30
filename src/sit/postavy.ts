@@ -1,3 +1,4 @@
+import { Heap } from '../sim/lakes';
 import { TICKS_PER_SECOND } from '../sim/constants';
 import { climbSpot } from '../sim/climbs';
 import { hash } from '../sim/hash';
@@ -8,7 +9,7 @@ import { deckSpot } from '../sim/viaducts';
 import { innerShift } from '../sim/innerWalk';
 import { hasWalk } from '../sim/walls';
 import { INDOORS, MAX_UNITS, type Unit, type World } from '../sim/world';
-import { Halda, stredBunky, zlomky } from './krajina';
+import { stredBunky, zlomky } from './krajina';
 import { type Mapka, MAPKA } from './mapka';
 import { naSit } from './obecModel';
 import type { Obec, Osada, Prostranstvi } from './osada';
@@ -42,7 +43,6 @@ const xy = (t: number): [number, number] => [t % MAPKA, Math.floor(t / MAPKA)];
 export class Postavy {
   lide: Clovek[] = [];
   /** Kolik čeho dělníci přinesli. */
-  zasoby = { drevo: 0, kamen: 0 };
   private dalsi = 1;
   private cas = 0;
   private useky = new WeakMap<Clovek, Usek>();
@@ -122,14 +122,14 @@ export class Postavy {
     const cena = new Map<number, number>([[od, 0]]);
     const z = new Map<number, number>();
     const hotovo = new Set<number>();
-    const halda = new Halda();
-    halda.pridej(0, od);
-    for (let e = halda.vezmi(); e; e = halda.vezmi()) {
+    const halda = new Heap();
+    halda.push(0, od);
+    for (let e = halda.pop(); e; e = halda.pop()) {
       const [c, u] = e;
       if (hotovo.has(u)) continue;
       hotovo.add(u);
       if (cil(u)) { const out: number[] = []; for (let k = u; k !== od; k = z.get(k)!) out.push(k); return out.reverse(); }
-      for (const [n, krok] of this.kroky(u)) if (c + krok < (cena.get(n) ?? Infinity)) { cena.set(n, c + krok); z.set(n, u); halda.pridej(c + krok, n); }
+      for (const [n, krok] of this.kroky(u)) if (c + krok < (cena.get(n) ?? Infinity)) { cena.set(n, c + krok); z.set(n, u); halda.push(c + krok, n); }
     }
     return null;
   }
@@ -509,14 +509,15 @@ export class Postavy {
       const stromy = o.stromy.get(job.b)!;
       const i = stromy.findIndex((t) => t.state !== 'stump' && (this.os.rules.trees[t.species]?.wood[t.size] ?? 0) > 0);
       const t = stromy[i]!;
-      this.zasoby.drevo += Math.max(1, Math.round(this.os.rules.trees[t.species]!.wood[t.size]! * (t.scale ?? 1)));
+      const kolik = Math.max(1, Math.round(this.os.rules.trees[t.species]!.wood[t.size]! * (t.scale ?? 1)));
+      o.natezeno.wood = (o.natezeno.wood ?? 0) + kolik;
       // Nový seznam, protože ten starý může patřit kroku zpět.
       o.stromy.set(job.b, stromy.map((s, k) => (k === i ? { ...s, state: 'stump' as const } : s)));
       this.zmen();
       return;
     }
     const zbyva = o.skaly.get(job.b)! - 1;
-    this.zasoby.kamen++;
+    o.natezeno.stone = (o.natezeno.stone ?? 0) + 1;
     if (zbyva > 0) o.skaly.set(job.b, zbyva); else { o.skaly.delete(job.b); this.zmen(); }
   }
 

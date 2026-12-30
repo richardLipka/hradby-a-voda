@@ -23,12 +23,13 @@ export class Rain {
     this.mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uTime: { value: 0 }, uSnow: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uLight: { value: 1 } },
+      uniforms: { uTime: { value: 0 }, uSnow: { value: 0 }, uCenter: { value: new THREE.Vector3() }, uLight: { value: 1 }, uWind: { value: new THREE.Vector2() } },
       vertexShader: /* glsl */ `
         attribute float tail;
         uniform float uTime;
         uniform float uSnow;
         uniform vec3 uCenter;
+        uniform vec2 uWind;
         varying float vFade;
         void main() {
           vec3 p;
@@ -38,6 +39,8 @@ export class Rain {
           p.xz += uSnow * 0.35 * vec2(sin(uTime * 0.9 + position.z * 40.0), cos(uTime * 0.7 + position.x * 40.0));
           p.y += tail * mix(0.55, 0.05, uSnow);
           p.x += tail * mix(0.06, 0.05, uSnow);
+          // Vítr srážky nakloní.
+          p.xz -= uWind * p.y * mix(0.55, 1.4, uSnow);
           vFade = mix(1.0 - tail, 1.6, uSnow);
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         }`,
@@ -51,7 +54,8 @@ export class Rain {
     this.lines.renderOrder = 4;
   }
 
-  update(time: number, center: THREE.Vector3, rate: number, snow = false, light = 1): void {
+  update(time: number, center: THREE.Vector3, rate: number, snow = false, light = 1, wind: readonly [number, number] = [0, 0]): void {
+    (this.mat.uniforms.uWind!.value as THREE.Vector2).set(wind[0], wind[1]);
     this.mat.uniforms.uLight!.value = 0.35 + 0.65 * light;
     this.mat.uniforms.uSnow!.value = snow ? 1 : 0;
     this.lines.visible = rate > 0;

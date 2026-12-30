@@ -5,7 +5,7 @@ import { type MapFile, World } from '../src/sim/world';
 const read = (p: string): unknown => JSON.parse(readFileSync(new URL(`../public/data/${p}.json`, import.meta.url), 'utf8'));
 export const rules = {
   resources: read('resources'), buildings: read('buildings'), trees: read('trees'), units: read('units'), water: read('water'),
-  soils: read('soils'), weather: read('weather'), walls: read('walls'), spans: read('bridges'), houses: read('houses'), roads: read('roads'), clutter: read('clutter'),
+  soils: read('soils'), weather: read('weather'), walls: read('walls'), spans: read('bridges'), houses: read('houses'), roads: read('roads'), clutter: read('clutter'), fire: read('fire'),
 } as Rules;
 export const mapIds = read('maps/index') as string[];
 export const loadMap = (id: string): MapFile => read(`maps/${id}`) as MapFile;

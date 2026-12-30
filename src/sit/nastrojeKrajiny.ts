@@ -1,3 +1,6 @@
+import { pics, picture } from '../ui/pictures';
+import { segments } from '../ui/fields';
+import { pit } from '../sim/lakes';
 import { LEVEL_H, MAX_LEVEL, MIN_LEVEL } from '../sim/constants';
 import type { MoundForm } from '../sim/shaping';
 import type { Rules } from '../sim/rules';
@@ -6,7 +9,7 @@ import { type Krajina, MEZE_PRAMENE, OKOLI, type Teren, uroven } from './krajina
 import { cislo, el, napoveda, posuvnik, tlacitko, vyber, zaskrtni } from './prvky';
 import type { Scena } from './scena';
 import type { Bod } from './sit';
-import { cestaUzlu, koryto, pridejKopec, sousedniUzly, uzlyKolem, vyhlad } from './tvarovani';
+import { bunkyVObdelniku, cestaUzlu, koryto, pridejKopec, sousedniUzly, uzlyKolem, vyhlad } from './tvarovani';
 import type { VodaScena } from './vodaScena';
 
 /** Nástroje terénu a vody, společné editoru křivostí a stavění města. */
@@ -38,7 +41,7 @@ export class NastrojeKrajiny {
   jezero = { zpusob: 'okraj' as 'okraj' | 'hladina' | 'vyhloubit', hladina: 1, polomer: 3, hloubka: 3 };
   vydatnost = 0.6;
   // Právě probíhající tah.
-  private tah: { zaklad: Int8Array; hotove: Set<number>; kopec: Map<number, number>; uroven: number; start: number; cesta: number[]; puda: Map<number, string> } | null = null;
+  private tah: { zaklad: Int8Array; hotove: Set<number>; kopec: Map<number, number>; uroven: number; start: number; cesta: number[]; puda: Map<number, string>; /** Srovnat vybírá plochu a zem změní až po puštění. */ plocha: { od: Bod; bunky: number[] } | null } | null = null;
   private okoli: { g: Mrizka; l: number[][] } | null = null;
   private pod = -2;
 
@@ -50,9 +53,9 @@ export class NastrojeKrajiny {
     const m = h.S.zem(e);
     if (!m) return false;
     if (n in NASTROJE_VODY) { if (m.bunka >= 0) this.klik(n as keyof typeof NASTROJE_VODY, m.bunka, e.altKey); return true; }
-    h.pred();
+    if (n !== 'srovnat') h.pred();
     const u = uzlyKolem(h.g, m.bod, 0)[0]!;
-    this.tah = { zaklad: h.teren.urovne.slice(), hotove: new Set(), kopec: new Map(), uroven: h.teren.urovne[u]!, start: u, cesta: [u], puda: new Map(h.teren.pudy) };
+    this.tah = { zaklad: h.teren.urovne.slice(), hotove: new Set(), kopec: new Map(), uroven: h.teren.urovne[u]!, start: u, cesta: [u], puda: new Map(h.teren.pudy), plocha: n === 'srovnat' ? { od: m.bod, bunky: [] } : null };
     this.tahni(n, m.bod, e.altKey);
     return true;
   }
@@ -61,7 +64,22 @@ export class NastrojeKrajiny {
     if (this.tah) { if (m) this.tahni(n, m.bod, e.altKey); return; }
     this.nahled(n, m);
   }
-  nahoru(): void { if (!this.tah) return; this.tah = null; this.h.po('zem', true); }
+  nahoru(): void {
+    const { tah, h } = this;
+    if (!tah) return;
+    this.tah = null;
+    if (tah.plocha) {
+      h.S.ukaz(h.g, []);
+      const cil = this.cil ?? tah.uroven;
+      const uzly = [...new Set(tah.plocha.bunky.flatMap((b) => h.g.quads[b]!))].filter((i) => h.teren.urovne[i] !== cil);
+      if (uzly.length === 0) return;
+      h.pred();
+      for (const i of uzly) h.teren.urovne[i] = cil;
+    }
+    h.po('zem', true);
+  }
+  /** Zahodí vybranou plochu; ostatní tahy už zem změnily a jen skončí. */
+  zrus(): void { if (this.tah?.plocha) { this.tah = null; this.h.S.ukaz(this.h.g, []); } else this.nahoru(); }
   get tahne(): boolean { return this.tah !== null; }
 
   private nahled(n: NastrojKrajiny, m: { bunka: number; bod: Bod } | null): void {
@@ -75,7 +93,7 @@ export class NastrojeKrajiny {
       return;
     }
     this.pod = -2;
-    if (n === 'pramen' || n === 'vysusit') { S.ukaz(g, m.bunka < 0 ? [] : [m.bunka]); return; }
+    if (n === 'srovnat' || n === 'pramen' || n === 'vysusit') { S.ukaz(g, m.bunka < 0 ? [] : [m.bunka]); return; }
     const r = n === 'kopec' ? this.kopec.radius : n === 'jezero' ? this.jezero.polomer : n === 'koryto' ? 0.5 : Math.max(0.35, this.stetec);
     S.ukazKruh(m.bod, r, (x, z) => krajina.vyskaMista(x, z));
   }
@@ -84,9 +102,16 @@ export class NastrojeKrajiny {
     const { h } = this;
     const t = this.tah!;
     const { urovne, pudy } = h.teren;
+    if (t.plocha) {
+      const { S, g } = h;
+      const d = S.camera.position.clone().sub(S.orbit.target);
+      const kraje = [t.plocha.od, bod].map(([x, z]) => S.bunkaV(g, x, z)).filter((b) => b >= 0);
+      t.plocha.bunky = [...new Set([...bunkyVObdelniku(g, t.plocha.od, bod, Math.atan2(d.x, d.z)), ...kraje])];
+      S.ukaz(g, t.plocha.bunky, true, (this.cil ?? t.uroven) * LEVEL_H);
+      return;
+    }
     const kolem = (): number[] => uzlyKolem(h.g, bod, this.stetec).filter((i) => !t.hotove.has(i));
     if (n === 'zvednout' || n === 'snizit') for (const i of kolem()) { t.hotove.add(i); urovne[i] = uroven(t.zaklad[i]! + ((n === 'zvednout') !== alt ? this.krok : -this.krok)); }
-    else if (n === 'srovnat') for (const i of kolem()) { t.hotove.add(i); urovne[i] = this.cil ?? t.uroven; }
     else if (n === 'vyhladit') { const l = kolem(); for (const i of l) t.hotove.add(i); vyhlad(h.g, urovne, l); }
     else if (n === 'kopec') { pridejKopec(h.g, t.kopec, { ...this.kopec, height: alt ? -this.kopec.height : this.kopec.height }, bod); for (const [i, l] of t.kopec) urovne[i] = uroven(t.zaklad[i]! + Math.round(l)); }
     else if (n === 'koryto') {
@@ -127,11 +152,8 @@ export class NastrojeKrajiny {
     const { zpusob, hladina, polomer, hloubka } = this.jezero;
     if (zpusob === 'vyhloubit') {
       const [x, z] = [0, 1].map((c) => h.g.quads[b]!.reduce((s, p) => s + h.g.P[p]![c]!, 0) / 4) as Bod;
-      const dul = new Map<number, number>();
-      pridejKopec(h.g, dul, { radius: polomer, height: -hloubka, flat: 0.45, form: 'dome' }, [x, z]);
-      // Na svahu se dno měří od nejnižšího břehu, jinak by voda vytekla dolů.
-      const breh = Math.min(...uzlyKolem(h.g, [x, z], polomer + 1.2).filter((i) => !dul.has(i)).map((i) => teren.urovne[i]!), teren.urovne[uzlyKolem(h.g, [x, z], 0)[0]!]!);
-      for (const [i, l] of dul) if (Math.round(l) < 0) teren.urovne[i] = uroven(Math.min(teren.urovne[i]!, breh + Math.round(l)));
+      const stred = uzlyKolem(h.g, [x, z], 0)[0]!;
+      for (const [i, l] of pit(teren.urovne, (i) => Math.hypot(h.g.P[i]![0] - x, h.g.P[i]![1] - z), stred, polomer, hloubka)) teren.urovne[i] = uroven(l);
       h.po('zem', true);
     }
     const r = h.krajina.napust(b, zpusob === 'hladina' ? hladina : null);
@@ -147,16 +169,16 @@ export class NastrojeKrajiny {
     switch (n) {
       case 'zvednout': return [stetec, napoveda(`Klik nebo tah zvedne zem o jednu úroveň, s klávesou Alt ji sníží. ${TAZENI}`)];
       case 'snizit': return [stetec, napoveda(`Klik nebo tah sníží zem o jednu úroveň, s klávesou Alt ji zvedne. ${TAZENI}`)];
-      case 'srovnat': return [stetec, napoveda(`Zem dostane výšku místa, kde tah začal. ${TAZENI}`)];
+      case 'srovnat': return [napoveda(`Táhni přes plochu a po puštění dostane celá výšku místa, kde tah začal. Esc výběr zruší. ${TAZENI}`)];
       case 'vyhladit': return [stetec, napoveda(`Uhladí schody a ostré hrany. ${TAZENI}`)];
       case 'kopec': return [
-        vyber('Směr', [[1, 'kopec'], [-1, 'údolí']], kopec.height > 0 ? 1 : -1, (s) => { kopec.height = s * Math.abs(kopec.height); }), vyber('Tvar', FORMY, kopec.form, (f) => { kopec.form = f; }),
+        segments('Směr', kopec.height < 0, pics('kopec', [[false, 'kopec'], [true, 'údolí']]), (dolu) => { kopec.height = (dolu ? -1 : 1) * Math.abs(kopec.height); }), segments('Tvar', kopec.form, pics('svah', FORMY), (f) => { kopec.form = f; }),
         posuvnik('Poloměr', [2, 12, 0.5], kopec.radius, (x) => { kopec.radius = x; }), posuvnik('Výška', [1, 12, 1], Math.abs(kopec.height), (x) => { kopec.height = Math.sign(kopec.height) * x; }, metry), posuvnik('Rovný vršek', [0, 0.9, 0.1], kopec.flat, (x) => { kopec.flat = x; }, (x) => `${Math.round(x * 100)} %`),
         napoveda(`Klik udělá kopec, tažením vznikne hřeben. Alt směr obrátí. ${TAZENI}`)];
       case 'koryto': return [posuvnik('Hloubka', [1, 6, 1], this.koryto.hloubka, (x) => { this.koryto.hloubka = x; }, metry), zaskrtni('Široké', this.koryto.siroke, (on) => { this.koryto.siroke = on; }), napoveda(`Táhni krajinou. Dno klesá od vyššího konce k nižšímu, takže jím voda odteče. ${TAZENI}`)];
       case 'povrch': { const l = Object.entries(h.rules.soils).map(([id, s]): [string, string] => [id, s.name]); return [vyber('Povrch', l, this.puda || l[0]![0], (id) => { this.puda = id; }), stetec, napoveda(`Písek vodu rychle vsákne, ubitý jíl a skála ji drží. Projeví se se zapnutým vsakováním. ${TAZENI}`)]; }
       case 'jezero': return [
-        vyber('Jak', [['okraj', 'naplnit po okraj'], ['hladina', 'naplnit do výšky'], ['vyhloubit', 'vyhloubit a naplnit']], jezero.zpusob, (z) => { jezero.zpusob = z; h.panel(); }),
+        segments('Jak', jezero.zpusob, ([['okraj', 'po okraj', 'edge'], ['hladina', 'do výšky', 'level'], ['vyhloubit', 'vyhloubit', 'dig']] as const).map(([id, name, k]) => [id, name, picture(`jezero.${k}`)] as const), (z) => { jezero.zpusob = z; h.panel(); }),
         ...(jezero.zpusob === 'hladina' ? [posuvnik('Hladina', [MIN_LEVEL * LEVEL_H, MAX_LEVEL * LEVEL_H, 0.1], jezero.hladina, (x) => { jezero.hladina = x; this.pod = -2; })] : []),
         ...(jezero.zpusob === 'vyhloubit' ? [posuvnik('Poloměr', [1.5, 8, 0.5], jezero.polomer, (x) => { jezero.polomer = x; }), posuvnik('Hloubka', [1, 8, 1], jezero.hloubka, (x) => { jezero.hloubka = x; }, metry)] : []),
         napoveda(jezero.zpusob === 'vyhloubit' ? 'Klik vyhloubí jezero a hned ho napustí.' : 'Klikni do prohlubně. Bílý obrys ukazuje, kam voda sahá, červený, že tu stát nemůže. Alt + klik jezero vypustí.')];

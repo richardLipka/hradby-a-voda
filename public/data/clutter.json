@@ -27,6 +27,8 @@
     "sud": { "name": "Sud", "group": "dvur", "place": "side", "lands": ["evropa"], "tags": ["vesnice", "mesto", "nabrezi", "bezne", "evropa"], "slow": 0, "find": { "garden": 3, "yard": 3, "street": 2, "square": 1 } },
     "sudy": { "name": "Sudy na sobě", "group": "dvur", "place": "side", "lands": ["evropa"], "tags": ["vesnice", "mesto", "nabrezi", "bezne", "evropa"], "slow": 0, "find": { "garden": 1, "yard": 2, "street": 1.5, "square": 1 } },
     "bedny": { "name": "Bedny a pytle", "group": "dvur", "place": "side", "lands": ["evropa", "poust"], "tags": ["vesnice", "mesto", "nabrezi", "bezne", "evropa", "islam"], "slow": 0, "find": { "garden": 1, "yard": 2, "street": 2, "square": 1.5 } },
+    "ohorele_tramy": { "name": "Ohořelé trámy", "group": "dvur", "place": "center", "burnt": true, "lands": ["evropa", "poust"], "tags": ["vesnice", "mesto", "bezne"], "slow": 3 },
+    "ohorele_u_zdi": { "name": "Ohořelé zbytky u zdi", "group": "dvur", "place": "side", "burnt": true, "lands": ["evropa", "poust"], "tags": ["vesnice", "mesto", "bezne"], "slow": 0 },
     "drevnik": { "name": "Hranice dřeva", "group": "dvur", "place": "side", "lands": ["evropa"], "tags": ["vesnice", "bezne", "evropa"], "slow": 0, "find": { "garden": 3, "yard": 1 } },
     "spalek": { "name": "Špalek se sekerou", "group": "dvur", "place": "center", "lands": ["evropa"], "tags": ["vesnice", "bezne", "evropa"], "slow": 1, "find": { "garden": 1.5 } },
     "vuz": { "name": "Vůz", "group": "dvur", "place": "center", "lands": ["evropa", "poust"], "tags": ["vesnice", "mesto", "bezne", "evropa", "islam"], "slow": 4, "find": { "garden": 1, "yard": 1, "square": 1 } },
@@ -119,6 +121,7 @@
     "bylinky": { "name": "Bylinky v květináčích", "group": "zelen", "place": "side", "lands": ["evropa", "poust"], "tags": ["vesnice", "mesto", "bezne", "evropa", "islam"], "slow": 0, "find": { "garden": 2, "yard": 3, "street": 1.5 } },
     "palma": { "name": "Palma v květináči", "group": "zelen", "place": "side", "lands": ["poust"], "tags": ["mesto", "drahe", "islam"], "slow": 0, "find": { "square": 3, "street": 1.5, "yard": 4, "garden": 1 } },
 
+    "plot_ohorely": { "name": "Ohořelý plot", "group": "ploty", "place": "edge", "burnt": true, "lands": ["evropa", "poust"], "tags": ["vesnice", "bezne"], "slow": 1, "gate": "plot_ohorely" },
     "plot_drevo": { "name": "Plaňkový plot", "group": "ploty", "place": "edge", "lands": ["evropa"], "tags": ["vesnice", "bezne", "evropa"], "slow": 3, "gate": "branka_drevo" },
     "plot_proutek": { "name": "Proutěný plot", "group": "ploty", "place": "edge", "lands": ["evropa"], "tags": ["vesnice", "bezne", "evropa"], "slow": 3, "gate": "branka_drevo" },
     "zidka": { "name": "Kamenná zídka", "group": "ploty", "place": "edge", "lands": ["evropa"], "tags": ["vesnice", "mesto", "bezne", "evropa"], "stone": true, "slow": 3, "gate": "branka_zidka" },

@@ -11,11 +11,11 @@ async function json<T>(path: string): Promise<T> {
 }
 
 export async function loadRules(): Promise<Rules> {
-  const [resources, buildings, trees, units, water, soils, weather, walls, spans, houses, roads, clutter] = await Promise.all([
+  const [resources, buildings, trees, units, water, soils, weather, walls, spans, houses, roads, clutter, fire] = await Promise.all([
     json<Rules['resources']>('resources'), json<Rules['buildings']>('buildings'), json<Rules['trees']>('trees'), json<Rules['units']>('units'), json<Rules['water']>('water'),
-    json<Rules['soils']>('soils'), json<Rules['weather']>('weather'), json<Rules['walls']>('walls'), json<Rules['spans']>('bridges'), json<Rules['houses']>('houses'), json<Rules['roads']>('roads'), json<Rules['clutter']>('clutter'),
+    json<Rules['soils']>('soils'), json<Rules['weather']>('weather'), json<Rules['walls']>('walls'), json<Rules['spans']>('bridges'), json<Rules['houses']>('houses'), json<Rules['roads']>('roads'), json<Rules['clutter']>('clutter'), json<Rules['fire']>('fire'),
   ]);
-  const rules = { resources, buildings, trees, units, water, soils, weather, walls, spans, houses, roads, clutter };
+  const rules = { resources, buildings, trees, units, water, soils, weather, walls, spans, houses, roads, clutter, fire };
   const errors = validateRules(rules);
   if (errors.length > 0) throw new Error(errors.join('\n'));
   return rules;

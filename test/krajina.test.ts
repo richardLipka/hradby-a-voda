@@ -6,7 +6,7 @@ import { Krajina, nactiTeren, rovina, stredBunky, zapisTeren } from '../src/sit/
 import { ObecModel } from '../src/sit/obecModel';
 import { prstenec } from '../src/sit/opevneni';
 import { Osada, prazdna } from '../src/sit/osada';
-import { cestaUzlu, koryto, nejblizsiBunka, prenes, sousedniUzly, UKAZKY_TERENU } from '../src/sit/tvarovani';
+import { bunkyVObdelniku, cestaUzlu, koryto, nejblizsiBunka, prenes, sousedniUzly, UKAZKY_TERENU } from '../src/sit/tvarovani';
 import { rules } from './helpers';
 
 const sit = (name = 'Townscraper', velikost = 7) => vytvor({ ...PREDVOLBY[name], velikost });
@@ -14,6 +14,15 @@ const bez = (k: Krajina, sekund: number): void => { for (let i = 0; i < sekund *
 const uzamknout = (k: Krajina): void => expect(Math.abs(k.water.balanceError())).toBeLessThan(1e-6);
 
 describe('terén a voda na křivé síti', () => {
+  it('výběr plochy bere buňky v obdélníku, ať se táhne kterýmkoli směrem a kamera je jakkoli natočená', () => {
+    const g = sit();
+    const l = bunkyVObdelniku(g, [-3, -2], [4, 3], 0);
+    expect(l.length).toBeGreaterThan(15);
+    for (let b = 0; b < g.quads.length; b++) { const [x, z] = stredBunky(g, b); expect(l.includes(b)).toBe(x >= -3 && x <= 4 && z >= -2 && z <= 3); }
+    expect(bunkyVObdelniku(g, [4, 3], [-3, -2], 0)).toEqual(l);
+    expect(bunkyVObdelniku(g, [-3, -2], [4, 3], Math.PI / 2)).toEqual(l);
+    expect(bunkyVObdelniku(g, [-3, -2], [4, 3], 0.6)).not.toEqual(l);
+  });
   it.each(['Townscraper', 'Kruhové město', 'Velké 5–7úhelníky', 'Rozety'])('%s: jezero v kotlině stojí klidně a neztratí vodu', (name) => {
     const g = sit(name);
     const k = new Krajina(g, rules, { ...rovina(g), ...UKAZKY_TERENU['Jezero v kotlině']!(g) });

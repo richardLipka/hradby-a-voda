@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { LEVEL_H, OUTER_LEVEL } from '../sim/constants';
+import { MEADOW } from '../render/groundLook';
+import { snowOnTop } from '../render/snow';
 import type { Rules } from '../sim/rules';
 import type { Mrizka } from './generator';
 import { okraj, PLAZ, type Teren, vBunce } from './krajina';
@@ -20,7 +22,10 @@ export function scena(box: HTMLElement) {
   box.prepend(renderer.domElement);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#bfe0ec');
-  scene.add(new THREE.HemisphereLight('#ffffff', '#b8ac8a', 2.1));
+  const hemi = new THREE.HemisphereLight('#ffffff', '#b8ac8a', 2.1);
+  scene.add(hemi);
+  /** Sníh na zemi a kresba povrchů: 0 až 1. */
+  const [snih, kresba] = [{ value: 0 }, { value: 1 }];
   const sun = new THREE.DirectionalLight('#fff1d6', 2.4);
   sun.position.set(14, 24, 10);
   sun.castShadow = true;
@@ -32,7 +37,7 @@ export function scena(box: HTMLElement) {
   const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 700);
   const orbit = new OrbitControls(camera, renderer.domElement);
   orbit.maxPolarAngle = 1.5;
-  const land = new THREE.Mesh(new THREE.BufferGeometry(), rovny(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
+  const land = new THREE.Mesh(new THREE.BufferGeometry(), rovny(snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }), snih, 0.45, undefined, kresba)));
   const lines = new THREE.LineSegments(new THREE.BufferGeometry(), rovny(new THREE.LineBasicMaterial({ color: '#4d5a33' })));
   const dots = new THREE.Points(new THREE.BufferGeometry(), rovny(new THREE.PointsMaterial({ size: 9, sizeAttenuation: false, vertexColors: true })));
   const hover = new THREE.LineSegments(new THREE.BufferGeometry(), rovny(new THREE.LineBasicMaterial({ color: '#ffffff' })));
@@ -63,11 +68,13 @@ export function scena(box: HTMLElement) {
     return { x: (a + c) / 2, z: (b + d) / 2, polomer: Math.max(c - a, d - b) / 2 };
   };
   /** Stín pokryje celou mapu, ať je jakkoli velká a kdekoli má střed. */
+  let dalka = 35;
   const osvetli = (g: Mrizka): void => {
     const { x, z, polomer } = rozmer(g);
     const r = Math.max(26, polomer * 1.45);
     if (sun.target.position.x === x && sun.target.position.z === z && sun.shadow.camera.right === r) return;
     const k = r / 26;
+    dalka = 35 * k;
     sun.target.position.set(x, 0, z);
     sun.position.set(x + 14 * k, 24 * k, z + 10 * k);
     Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, far: 70 * k });
@@ -77,7 +84,9 @@ export function scena(box: HTMLElement) {
   };
 
   return {
-    renderer, scene, camera, orbit, lines, hover, draw, pred, sun,
+    renderer, scene, camera, orbit, lines, hover, draw, pred, sun, hemi, snih, kresba,
+    /** Jak daleko od středu mapy má slunce být, aby stín pokryl celou mapu. */
+    get dalka(): number { return dalka; },
     /** Ukáže celou mapu. */
     pohled(g: Mrizka, shora: boolean): void {
       const { x, z, polomer } = rozmer(g);
@@ -101,7 +110,7 @@ export function scena(box: HTMLElement) {
       draw();
     },
     /** Nakreslí terén a čáry sítě, případně i body tam, kde se nepotkávají čtyři buňky. */
-    sit(g: Mrizka, barvaBunky: (i: number) => THREE.Color, uzly: boolean, teren?: Teren, dlazba: ReadonlyMap<number, Dlazba> = new Map()): void {
+    sit(g: Mrizka, barvaBunky: (i: number) => THREE.Color, uzly: boolean, teren?: Teren, dlazba: ReadonlyMap<number, Dlazba> = new Map(), /** Kresba povrchu buňky (Surface); −1 = okraj sítě. */ povrch: (i: number) => number = () => 0): void {
       osvetli(g);
       dlazby = dlazba;
       vyska = teren ? (p) => teren.urovne[p]! * LEVEL_H : () => 0;
@@ -156,6 +165,7 @@ export function scena(box: HTMLElement) {
         }
       }
       set(land, pos, col, nor);
+      land.geometry.setAttribute('aSurface', new THREE.BufferAttribute(Uint8Array.from(trojuhelniky.flatMap((i) => { const p = i >= 0 && dlazba.get(i) && dlazba.get(i)!.roh === undefined ? 0 : povrch(i); return [p, p, p]; })), 1));
       set(lines, net);
       const deg = new Map<number, number>();
       for (const q of g.quads) for (const p of q) deg.set(p, (deg.get(p) ?? 0) + 1);
@@ -193,10 +203,11 @@ export function scena(box: HTMLElement) {
     bunkaV: (g: Mrizka, x: number, z: number): number => g.quads.findIndex((_, i) => vBunce(g, i, x, z)),
     /** Paprsek z obrazovky, pro hledání postav. */
     paprsek(e: { clientX: number; clientY: number }): THREE.Ray { mir(e); return ray.ray; },
-    /** Přesné místo pod myší: na stavbě (cile), nebo na zemi. */
-    trefa(e: { clientX: number; clientY: number }, cile: THREE.Mesh, cilovaBunka: (trojuhelnik: number) => number): Trefa | null {
+    /** Přesné místo pod myší: na stavbě (cile), nebo na zemi. Průhlednými trojúhelníky paprsek projde. */
+    trefa(e: { clientX: number; clientY: number }, cile: THREE.Mesh, cilovaBunka: (trojuhelnik: number) => number, pruhledny?: (trojuhelnik: number) => boolean): Trefa | null {
       mir(e);
-      const [hit] = cile.geometry.getAttribute('position') ? ray.intersectObject(cile) : [];
+      const hity = cile.geometry.getAttribute('position') ? ray.intersectObject(cile) : [];
+      const hit = pruhledny ? hity.find((h) => !pruhledny(h.faceIndex!)) : hity[0];
       const [dole] = ray.intersectObject(land);
       if (hit && !(dole && dole.distance < hit.distance)) return { bunka: cilovaBunka(hit.faceIndex!), bod: [hit.point.x, hit.point.z], y: hit.point.y, stena: hit.faceIndex! };
       return dole ? { bunka: trojuhelniky[dole.faceIndex!]!, bod: [dole.point.x, dole.point.z], y: dole.point.y, stena: -1 } : null;
@@ -220,7 +231,8 @@ const SKALA = barva('#a79f8d');
 /** Barva země podle povrchu a sklonu; sousední buňky se kousek liší, aby byla síť vidět i bez čar. */
 export function barvaZeme(rules: Pick<Rules, 'soils'>, t: Teren, g: Mrizka, i: number): THREE.Color {
   const puda = rules.soils[t.pudy.get(i) ?? '']?.color;
-  const c = puda ? barva(puda).multiplyScalar(i % 2 ? 1 : 0.96) : i % 2 ? TRAVA : TRAVA2;
+  const c = puda ? barva(puda).multiplyScalar(i % 2 ? 1 : 0.96) : (i % 2 ? TRAVA : TRAVA2).clone();
+  if (!puda && t.obdobi !== 'summer') c.multiply(MEADOW[t.obdobi]);
   const l = g.quads[i]!.map((p) => t.urovne[p]!);
   const strmo = Math.max(...l) - Math.min(...l);
   return strmo > 2 ? c.clone().lerp(SKALA, Math.min(0.85, (strmo - 2) * 0.4)) : c;

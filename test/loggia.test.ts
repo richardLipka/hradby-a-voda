@@ -66,11 +66,11 @@ describe('vyříznutý blok domu', () => {
     expect(clean(w)).toBe(true);
   });
 
-  it('stržené patro vezme lodžii s sebou, nejnižší dům ji zazdí', () => {
+  it('klik shora strhne jen jedno podlaží a lodžie pod ním se zazdí', () => {
     const w = flat(block('mestska', [K!, C!, C!], 1, 1));
     cut(w, 6, 6, 1);
     w.apply({ type: 'erase', tiles: [w.tile(6, 6)] });
-    expect(w.structureAt(6, 6)!.house!.floors).toEqual([K]);
+    expect(w.structureAt(6, 6)!.house!.floors).toEqual([K, C]);
     expect(w.structureAt(6, 6)!.house!.cuts).toBeUndefined();
     const v = flat(block('hradni', [K!, K!, K!], 1, 1));
     cut(v, 6, 6, 1);

@@ -50,11 +50,35 @@ export interface HouseCut { /** Podlaží, 0 = přízemí. */ k: number; /** Kdy
 export const lookFits = (look: CutLook, masonry: boolean): boolean => (masonry ? look !== 'tramy' : ['tramy', 'sloupky', 'mriz'].includes(look));
 /** Dveře umístěné ručně: prosté, zadní dvířka, vrata, nebo zákaz dveří na té zdi. */
 /** „zadne“ zakáže jen dveře, „slepa“ zazdí i okna. */
-export const DOOR_KINDS = ['dvere', 'dvirka', 'vrata', 'zadne', 'slepa'] as const;
+/** „okno“ dá na zeď okna zvoleného tvaru a dveře na ní zakáže. */
+export const DOOR_KINDS = ['dvere', 'dvirka', 'vrata', 'zadne', 'slepa', 'okno'] as const;
 export type DoorKind = (typeof DOOR_KINDS)[number];
 /** Je na zdi zákaz dveří? */
-export const noDoor = (kind: DoorKind | null | undefined): boolean => kind === 'zadne' || kind === 'slepa';
-export interface HouseDoor { /** Strana v pořadí SIDES. */ d: number; /** Podlaží, 0 = přízemí. */ k: number; kind: DoorKind }
+export const noDoor = (kind: DoorKind | null | undefined): boolean => kind === 'zadne' || kind === 'slepa' || kind === 'okno';
+export const DOOR_SHAPES = { rovne: 'Rovný překlad', oblouk: 'Kulatý oblouk', lomeny: 'Lomený oblouk', podkova: 'Podkova', osli: 'Oslí hřbet' } as const;
+export const WINDOW_SHAPES = {
+  okenice: 'S okenicemi', kridla: 'Dvoukřídlé', vysoke_bile: 'Vysoké bílé', male: 'Malé', oblouk: 'Obloukové', kriz: 'S kamenným křížem', sdruzene: 'Sdružené', gotika: 'Gotické', velke: 'Velké s kružbou', bifora: 'Bifora',
+  podkova: 'Podkova', ajimez: 'Dvojitá podkova', mriz: 'Dřevěná mříž', masrabija: 'Mašrabíja', kovana: 'Kovaná mříž', hruba: 'Hrubá mříž', strilna: 'Štěrbina', strilna_kriz: 'Křížová střílna', strilna_klic: 'Klíčová střílna',
+} as const;
+export type DoorShape = keyof typeof DOOR_SHAPES;
+export type WindowShape = keyof typeof WINDOW_SHAPES;
+/** Tvary, které se dají dát dveřím nebo oknu; zákazy žádný nemají. */
+export const shapesOf = (kind: DoorKind | null): Record<string, string> => (kind === 'okno' ? WINDOW_SHAPES : kind === null || noDoor(kind) ? {} : DOOR_SHAPES);
+export interface HouseDoor { /** Strana v pořadí SIDES. */ d: number; /** Podlaží, 0 = přízemí. */ k: number; kind: DoorKind; /** Tvar ze shapesOf; když chybí, vybere ho dům sám. */ shape?: string }
+export interface Opening { kind: DoorKind; shape?: string }
+/** Co na zdi vznikne klikem: jiný otvor se vloží, u stejného se vystřídá tvar a po posledním zase podle domu. Zákaz se druhým klikem zruší. */
+export function nextOpening(old: Opening | null, kind: DoorKind | null, shape: string | null): Opening | null {
+  if (kind === null) return null;
+  const made = (id: string | null | undefined): Opening => ({ kind, ...(id ? { shape: id } : {}) });
+  const list = Object.keys(shapesOf(kind));
+  if (old?.kind !== kind) return made(shape);
+  if (list.length === 0) return null;
+  // Tvar vybraný v menu se napřed použije, střídá se až ten, který už na zdi je.
+  if (shape !== null && shape !== old.shape) return made(shape);
+  return made(list[old.shape === undefined ? 0 : list.indexOf(old.shape) + 1]);
+}
+/** Šířka náhledu otvoru na zdi. */
+export const openingWide = (kind: DoorKind | null): number => (kind === 'vrata' ? 0.42 : kind === 'dvirka' ? 0.16 : kind === 'slepa' || kind === 'okno' ? 0.6 : 0.24);
 export const NO_PLASTER = 'zadna';
 
 /** Východ, jih, západ, sever. */
@@ -77,7 +101,7 @@ export function houseTile(h: Partial<HouseTile> | undefined, rules: Rules): Hous
   const known = (h?.floors ?? []).filter((m) => materials[m]).slice(0, rule.maxFloors);
   const floors = known.length > 0 ? known : [materials.hrazdeni ? 'hrazdeni' : firstKey(materials)];
   while (floors.length < rule.minFloors) floors.push(floors[floors.length - 1]!);
-  const doors = (Array.isArray(h?.doors) ? h.doors : []).filter((e, i, all) => SIDES[e?.d] && Number.isInteger(e.k) && e.k >= 0 && e.k < floors.length && DOOR_KINDS.includes(e.kind) && all.findIndex((o) => o?.d === e.d && o.k === e.k) === i).map(({ d, k, kind }) => ({ d, k, kind }));
+  const doors = (Array.isArray(h?.doors) ? h.doors : []).filter((e, i, all) => SIDES[e?.d] && Number.isInteger(e.k) && e.k >= 0 && e.k < floors.length && DOOR_KINDS.includes(e.kind) && all.findIndex((o) => o?.d === e.d && o.k === e.k) === i).map(({ d, k, kind, shape }): HouseDoor => ({ d, k, kind, ...(shape !== undefined && Object.hasOwn(shapesOf(kind), shape) ? { shape } : {}) }));
   // Horní podlaží vyříznout nejde, nebylo by co podpírat.
   const cuts = (Array.isArray(h?.cuts) ? h.cuts : []).filter((e, i, all) => Number.isInteger(e?.k) && e.k >= 0 && e.k < floors.length - 1 && all.findIndex((o) => o?.k === e.k) === i)
     .map(({ k, look, extras }): HouseCut => ({ k, ...(look !== undefined && look in CUT_LOOKS ? { look } : {}), ...(Array.isArray(extras) ? { extras: extras.filter((e) => e in CUT_EXTRAS) } : {}) }));
@@ -375,8 +399,14 @@ export const wayThrough = (w: World, x: number, y: number, d: number): Way | nul
 /** Ručně umístěné dveře, nebo null. */
 export const doorAt = (w: World, x: number, y: number, d: number, k: number): DoorKind | null => w.structureAt(x, y)?.house?.doors?.find((e) => e.d === d && e.k === k)?.kind ?? null;
 
+/** Celý ručně zvolený otvor i s tvarem. */
+export const openingAt = (w: World, x: number, y: number, d: number, k: number): HouseDoor | null => w.structureAt(x, y)?.house?.doors?.find((e) => e.d === d && e.k === k) ?? null;
+
 /** Vyříznutý blok podlaží k, nebo null. */
 export const cutAt = (w: World, x: number, y: number, k: number): HouseCut | null => (w.isLand(x, y) ? w.structureAt(x, y)?.house?.cuts?.find((e) => e.k === k) ?? null : null);
+/** Dodatek k důvodu, proč mazání blok uvnitř domu nevyřízlo, a k prázdnému bloku. */
+export const FROM_TOP = 'Celé podlaží strhneš klikem na nejvyšší patro nebo střechu.';
+export const ALREADY_CUT = 'Tenhle blok už je prázdný. Zazdíš ho nástrojem Lodžie.';
 /** Proč blok domu vyříznout nejde, nebo null. */
 export function cutProblem(w: World, x: number, y: number, k: number): string | null {
   const s = w.isLand(x, y) ? w.structureAt(x, y) : null;

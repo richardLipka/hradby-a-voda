@@ -1,5 +1,8 @@
+import { type Basin, calm, drain, dryOut, Heap, poolAt, pour, resetBalance, rimOf } from '../sim/lakes';
 import { DX, LEVEL_H, MAX_LEVEL, MIN_LEVEL, OUTER_LEVEL, SEA_LEVEL, SUB, TICKS_PER_SECOND, WATER_SUBSTEPS } from '../sim/constants';
-import { evaporationAt, type Rules } from '../sim/rules';
+import { evaporationAt, type Rules, type Season, SEASONS } from '../sim/rules';
+import { type Fire, FIRE_TICKS, type FireWeather } from '../sim/fire';
+import { fireWeather } from '../sim/fuel';
 import { Water } from '../sim/water';
 import { encodeLevel } from '../sim/world';
 import type { Mrizka } from './generator';
@@ -18,14 +21,18 @@ export interface Teren {
   /** Buňka → vydatnost za sekundu. */ prameny: Map<number, number>;
   /** Napuštěná jezera: buňka a výška hladiny, null = po okraj. */ jezera: Map<number, number | null>;
   okoli: keyof typeof OKOLI; dest: number; vsak: boolean; vypar: boolean; teplota: number;
+  obdobi: Season; /** Hodina od 0 do 24. */ cas: number; /** Plyne čas, nebo stojí? */ plyne: boolean; /** Síla větru 0 až 1. */ vitr: number; /** Kam fouká, směr podle DIRS. */ vitrSmer: number;
 }
-export const rovina = (g: Mrizka): Teren => ({ urovne: new Int8Array(g.P.length), pudy: new Map(), prameny: new Map(), jezera: new Map(), okoli: 'more', dest: 0, vsak: false, vypar: false, teplota: 20 });
+/** Mrzne a místo deště padá sníh. */
+export const snezi = (t: Teren): boolean => t.dest > 0 && t.obdobi === 'winter' && t.teplota <= 0
+export const pocasiOhne = (t: Teren): FireWeather => fireWeather({ rain: t.dest, temperature: t.teplota, season: t.obdobi, wind: t.vitr, windDir: t.vitrSmer });
+export const rovina = (g: Mrizka): Teren => ({ urovne: new Int8Array(g.P.length), pudy: new Map(), prameny: new Map(), jezera: new Map(), okoli: 'more', dest: 0, vsak: false, vypar: false, teplota: 20, obdobi: 'summer', cas: 14.5, plyne: false, vitr: 0, vitrSmer: 0 });
 export const kopieTerenu = (t: Teren): Teren => ({ ...t, urovne: t.urovne.slice(), pudy: new Map(t.pudy), prameny: new Map(t.prameny), jezera: new Map(t.jezera) });
 export const uroven = (n: number): number => Math.min(MAX_LEVEL, Math.max(MIN_LEVEL, Math.round(n)));
 export const MEZE_PRAMENE = [0.1, 3, 0.1] as const;
 
 const KODY = Array.from({ length: MAX_LEVEL - MIN_LEVEL + 1 }, (_, i) => encodeLevel(i + MIN_LEVEL)).join('');
-export type ZapisTerenu = { urovne?: string; pudy?: Record<string, number[]>; prameny?: [number, number][]; jezera?: [number, number | null][] } & Partial<Pick<Teren, 'okoli' | 'dest' | 'vsak' | 'vypar' | 'teplota'>>;
+export type ZapisTerenu = { urovne?: string; pudy?: Record<string, number[]>; prameny?: [number, number][]; jezera?: [number, number | null][] } & Partial<Pick<Teren, 'okoli' | 'dest' | 'vsak' | 'vypar' | 'teplota' | 'obdobi' | 'cas' | 'plyne' | 'vitr' | 'vitrSmer'>>;
 /** Jen to, co se liší od suché roviny u moře. */
 export function zapisTeren(t: Teren): ZapisTerenu {
   const pudy: Record<string, number[]> = {};
@@ -33,7 +40,7 @@ export function zapisTeren(t: Teren): ZapisTerenu {
   return {
     ...(t.urovne.some((n) => n !== 0) ? { urovne: Array.from(t.urovne, encodeLevel).join('') } : {}), ...(t.pudy.size > 0 ? { pudy } : {}),
     ...(t.prameny.size > 0 ? { prameny: [...t.prameny] } : {}), ...(t.jezera.size > 0 ? { jezera: [...t.jezera] } : {}),
-    ...(t.okoli !== 'more' ? { okoli: t.okoli } : {}), ...(t.dest > 0 ? { dest: t.dest } : {}), ...(t.vsak ? { vsak: true } : {}), ...(t.vypar ? { vypar: true } : {}), ...(t.teplota !== 20 ? { teplota: t.teplota } : {}),
+    ...(t.okoli !== 'more' ? { okoli: t.okoli } : {}), ...(t.dest > 0 ? { dest: t.dest } : {}), ...(t.vsak ? { vsak: true } : {}), ...(t.vypar ? { vypar: true } : {}), ...(t.teplota !== 20 ? { teplota: t.teplota } : {}), ...(t.obdobi !== 'summer' ? { obdobi: t.obdobi } : {}), ...(t.cas !== 14.5 ? { cas: Math.round(t.cas * 100) / 100 } : {}), ...(t.vitr > 0 ? { vitr: t.vitr } : {}), ...(t.vitrSmer > 0 ? { vitrSmer: t.vitrSmer } : {}), ...(t.plyne ? { plyne: true } : {}),
   };
 }
 /** Přečte uložený terén; co na síť nepatří, vynechá. */
@@ -51,6 +58,9 @@ export function nactiTeren(g: Mrizka, rules: Pick<Rules, 'soils'>, x: unknown): 
   t.dest = cislo(o.dest, 0, 0.02, 0);
   t.vsak = o.vsak === true; t.vypar = o.vypar === true;
   t.teplota = cislo(o.teplota, -20, 40, 20);
+  if (SEASONS.includes(o.obdobi as Season)) t.obdobi = o.obdobi as Season;
+  t.cas = cislo(o.cas, 0, 24, 14.5) % 24; t.plyne = o.plyne === true;
+  t.vitr = cislo(o.vitr, 0, 1, 0); t.vitrSmer = Math.round(cislo(o.vitrSmer, 0, 7, 0));
   return t;
 }
 
@@ -110,8 +120,11 @@ export class Krajina {
   teren: Teren;
   // Jen kvůli kreslení hladiny kódem hry.
   readonly quays: number[] = [];
+  /** Požár (pozar.ts); null, dokud nic nehořelo. */
+  ohen: Fire | null = null;
+  private tik = 0;
 
-  constructor(readonly g: Mrizka, readonly rules: Rules, teren: Teren) {
+  constructor(readonly g: Mrizka, public rules: Rules, teren: Teren) {
     const [xs, zs] = [g.P.map((p) => p[0]), g.P.map((p) => p[1])];
     this.x0 = Math.floor(Math.min(...xs)) - LEM; this.z0 = Math.floor(Math.min(...zs)) - LEM;
     this.w = Math.ceil(Math.max(...xs)) + LEM - this.x0; this.h = Math.ceil(Math.max(...zs)) + LEM - this.z0;
@@ -215,12 +228,12 @@ export class Krajina {
     for (let k = 0; k < fronta.length && kam.length < 4000; k++) for (const j of [fronta[k]! - 1, fronta[k]! + 1, fronta[k]! - nx, fronta[k]! + nx]) {
       if (j < 0 || j >= n || seen.has(j) || depth[j]! < 0.02) continue;
       seen.add(j);
-      if (sea[j]) { this.water.drained += objem * DX * DX; this.klid(seen); return; }
+      if (sea[j]) { this.water.drained += objem * DX * DX; calm(this.water, seen); return; }
       fronta.push(j);
       kam.push(j);
     }
     if (kam.length === 0) this.water.drained += objem * DX * DX; else for (const j of kam) depth[j]! += objem / kam.length;
-    this.klid(seen);
+    calm(this.water, seen);
   }
 
   /** Výška terénu v bodě jemné mřížky; x a y jsou v dílcích od jejího rohu, jako na mapě hry. */
@@ -242,6 +255,8 @@ export class Krajina {
 
   /** Průměrná hloubka vody v buňce. */
   hloubka(b: number): number { const l = this.polevody[b]!; let n = 0; for (const i of l) n += this.water.depth[i]!; return l.length === 0 ? 0 : n / l.length; }
+  /** Jak je půda v buňce nasáklá, 0 až 1. */
+  vlhkost(b: number): number { let [m, c] = [0, 0]; for (const i of this.polevody[b]!) { m += this.water.moisture[i]!; c += this.water.capacity[i]!; } return c > 0 ? Math.min(1, m / c) : 0; }
   /** Jaký díl buňky je pod vodou. */
   mokro(b: number): number { const l = this.polevody[b]!; return l.length === 0 ? 0 : l.filter((i) => this.water.depth[i]! > 0.05).length / l.length; }
   /** Rozdíl nejvyššího a nejnižšího rohu buňky v úrovních. */
@@ -255,7 +270,8 @@ export class Krajina {
     const { water, teren } = this;
     const dt = 1 / TICKS_PER_SECOND;
     const { weather } = this.rules;
-    if (teren.dest > 0 || teren.vsak || teren.vypar) water.weather(dt, teren.dest, teren.vypar ? evaporationAt(weather, teren.teplota) : 0, weather.soilEvaporation, teren.vsak);
+    if (teren.plyne) teren.cas = (teren.cas + (24 * dt) / weather.dayLength) % 24;
+    if (teren.dest > 0 || teren.vsak || teren.vypar) water.weather(dt, snezi(teren) ? 0 : teren.dest, teren.vypar ? evaporationAt(weather, teren.teplota) : 0, weather.soilEvaporation, teren.vsak);
     for (let k = 0; k < WATER_SUBSTEPS; k++) {
       for (const [b, n] of teren.prameny) {
         const i = this.uprostred(b);
@@ -263,29 +279,13 @@ export class Krajina {
       }
       water.step(dt / WATER_SUBSTEPS);
     }
+    if (this.ohen && ++this.tik % FIRE_TICKS === 0) this.ohen.step(FIRE_TICKS * dt, pocasiOhne(teren));
   }
 
+  /** Kotliny sítě pro společný výpočet jezer. */
+  private get kotliny(): Basin { const { water, kde } = this; return { water, inside: (i) => kde[i]! >= 0, holds: this.teren.okoli === 'drzi' }; }
   /** Nejvyšší hladina, kterou kotlina kolem buňky udrží, než voda přeteče pryč ze sítě. */
-  okrajKotliny(b: number): number {
-    const { water: { bed, sea, nx, n }, kde } = this;
-    const halda = new Halda();
-    const byl = new Uint8Array(n);
-    const start = this.uprostred(b);
-    halda.pridej(bed[start]!, start);
-    byl[start] = 1;
-    let hladina = -Infinity;
-    for (;;) {
-      const dalsi = halda.vezmi();
-      if (!dalsi) return hladina;
-      const [z, i] = dalsi;
-      hladina = Math.max(hladina, z);
-      for (const j of [i - 1, i + 1, i - nx, i + nx]) {
-        // Moře je níž než každá hráz; kde okraj vodu drží, bere se jako přepad vršek jeho nejnižšího místa.
-        if (sea[j] || kde[j]! < 0) return Math.max(hladina, SEA_LEVEL);
-        if (!byl[j]) { byl[j] = 1; halda.pridej(bed[j]!, j); }
-      }
-    }
-  }
+  okrajKotliny(b: number): number { return rimOf(this.kotliny, this.uprostred(b)); }
 
   /** Buňky, kterými poteče voda z pramenů. Pozná se z tvaru dna, takže nezáleží na tom, kam už voda dotekla. */
   tok(): Set<number> {
@@ -295,10 +295,10 @@ export class Krajina {
     // Zaplavuje se od okraje dovnitř: každé místo dostane hladinu, při které voda odteče, a souseda, přes kterého to bude.
     const hladina = new Float64Array(n).fill(NaN);
     const dal = new Int32Array(n).fill(-1);
-    const halda = new Halda();
+    const halda = new Heap();
     const suse = (i: number): boolean => kde[i]! >= 0 && !sea[i];
-    for (let i = 0; i < n; i++) if (suse(i) && [i - 1, i + 1, i - nx, i + nx].some((j) => !suse(j))) { hladina[i] = bed[i]!; halda.pridej(bed[i]!, i); }
-    for (let d = halda.vezmi(); d; d = halda.vezmi()) for (const j of [d[1] - 1, d[1] + 1, d[1] - nx, d[1] + nx]) if (suse(j) && Number.isNaN(hladina[j]!)) { hladina[j] = Math.max(d[0], bed[j]!); dal[j] = d[1]; halda.pridej(hladina[j]!, j); }
+    for (let i = 0; i < n; i++) if (suse(i) && [i - 1, i + 1, i - nx, i + nx].some((j) => !suse(j))) { hladina[i] = bed[i]!; halda.push(bed[i]!, i); }
+    for (let d = halda.pop(); d; d = halda.pop()) for (const j of [d[1] - 1, d[1] + 1, d[1] - nx, d[1] + nx]) if (suse(j) && Number.isNaN(hladina[j]!)) { hladina[j] = Math.max(d[0], bed[j]!); dal[j] = d[1]; halda.push(hladina[j]!, j); }
     const mokre = new Set<number>();
     for (const b of this.teren.prameny.keys()) for (let i = this.uprostred(b); i >= 0 && !mokre.has(i); i = dal[i]!) mokre.add(i);
     // Cestou se naplní prohlubně a potok zabere i dno vedle.
@@ -311,26 +311,8 @@ export class Krajina {
 
   /** Co by se zalilo; vrátí důvod, když tu voda stát nemůže. */
   zkusNapustit(b: number, prani: number | null): (Napusteno & { pole: number[] }) | string {
-    const { water, kde, teren } = this;
-    const start = this.uprostred(b);
-    const okrajem = this.okrajKotliny(b);
-    const dno = water.bed[start]!;
-    // Kde okraj sítě vodu drží, smí hladina vystoupit i nad něj.
-    const strop = teren.okoli === 'drzi' && prani !== null ? Infinity : okrajem - 0.02;
-    const hladina = Math.min(prani ?? Infinity, strop);
-    if (strop < dno + 0.05) return okrajem <= SEA_LEVEL ? 'Tohle místo zalévá moře.' : 'Tady voda nemá kde stát. Vyhlub nejdřív prohlubeň, nebo zvol „Vyhloubit a naplnit“.';
-    if (hladina < dno + 0.02) return 'Zvolená hladina je pod zemí. Zvyš ji, nebo klikni na níž položené místo.';
-    const seen = new Uint8Array(water.n);
-    const list = [start];
-    seen[start] = 1;
-    let objem = 0;
-    const bunky = new Set<number>();
-    for (const i of list) {
-      objem += hladina - water.bed[i]!;
-      bunky.add(kde[i]!);
-      for (const j of [i - 1, i + 1, i - water.nx, i + water.nx]) if (!seen[j] && kde[j]! >= 0 && water.bed[j]! < hladina) { seen[j] = 1; list.push(j); }
-    }
-    return { hladina, objem: objem * DX * DX, bunky: [...bunky], snizeno: prani !== null && prani > hladina + 1e-6, pole: list };
+    const r = poolAt(this.kotliny, this.uprostred(b), prani);
+    return typeof r === 'string' ? r : { hladina: r.level, objem: r.volume, bunky: [...new Set(r.cells.map((i) => this.kde[i]!))], snizeno: r.lowered, pole: r.cells };
   }
 
   /** Napustí kotlinu a zapamatuje si jezero, aby se po načtení nebo obnovení vody naplnilo znovu. */
@@ -342,37 +324,20 @@ export class Krajina {
     this.teren.jezera.set(b, naTisiciny(r.hladina));
     return r;
   }
-  private nalij({ pole: list, hladina }: { pole: number[]; hladina: number }): void {
-    const { water } = this;
-    for (const i of list) { const d = hladina - water.bed[i]!; water.added += (d - water.depth[i]!) * DX * DX; water.depth[i] = d; }
-    this.klid(list);
-  }
-  /** Vodu na místech zastaví, aby si nová hladina nepamatovala starý proud. */
-  private klid(list: Iterable<number>): void {
-    const { qx, qy, px, py, nx } = this.water;
-    for (const i of list) for (const [q, p] of [[qx, px], [qy, py]] as const) for (const j of [i, i - (q === qx ? 1 : nx)]) { q[j] = 0; p[j] = 0; }
-    this.water.wakeAll();
-  }
+  private nalij({ pole: cells, hladina: level }: { pole: number[]; hladina: number }): void { pour(this.water, { cells, level }); }
 
   /** Vypustí souvislou vodu, ve které buňka leží; vrátí objem. */
   vysus(b: number): number {
-    const { water, kde, teren } = this;
-    const list = this.polevody[b]!.filter((i) => water.depth[i]! > 0.004);
-    const seen = new Set(list);
-    for (const i of list) for (const j of [i - 1, i + 1, i - water.nx, i + water.nx]) if (!seen.has(j) && kde[j]! >= 0 && water.depth[j]! > 0) { seen.add(j); list.push(j); }
-    let objem = 0;
-    for (const i of list) { objem += water.depth[i]!; water.depth[i] = 0; teren.jezera.delete(kde[i]!); }
-    water.drained += objem * DX * DX;
-    this.klid(list);
-    return objem * DX * DX;
+    const { volume, cells } = drain(this.kotliny, this.polevody[b]!);
+    for (const i of cells) this.teren.jezera.delete(this.kde[i]!);
+    return volume;
   }
 
-  /** Voda jako na začátku: jezera plná, jinde sucho. prazdna = i jezera zmizí. */
+  /** Voda jako na začátku: jezera plná, moře všude, kam z okraje dosáhne, jinde sucho. */
   obnovVodu(): void {
     const { water, teren } = this;
-    for (let i = 0; i < water.n; i++) if (!water.sea[i]) water.depth[i] = 0;
-    for (const a of [water.qx, water.qy, water.px, water.py, water.moisture]) a.fill(0);
-    water.wakeAll();
+    dryOut(water);
+    if (teren.okoli === 'more') this.zaplav();
     for (const [b, hladina] of teren.jezera) {
       const r = this.zkusNapustit(b, hladina);
       if (typeof r === 'string') continue;
@@ -380,7 +345,30 @@ export class Krajina {
       // Okraj se hledá jen jednou. Jinak by po stavbě hradeb jezero stouplo až k nim a zatopilo město.
       if (hladina === null) teren.jezera.set(b, naTisiciny(r.hladina));
     }
-    Object.assign(water, { initial: water.volume(), added: 0, drained: 0, fromSea: 0, rained: 0, evaporated: 0, percolated: 0 });
+    resetBalance(water);
+  }
+  /** Moře zaplaví místa pod svou hladinou, která s ním souvisí; za hradbou nebo hrází zůstane sucho. */
+  private zaplav(): void {
+    const { water, kde } = this;
+    const { bed, depth, sea, nx, n } = water;
+    const fronta: number[] = [];
+    const videno = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (sea[i]) { videno[i] = 1; fronta.push(i); }
+    for (let i = fronta.pop(); i !== undefined; i = fronta.pop()) {
+      const x = i % nx;
+      for (const o of [x > 0 ? i - 1 : -1, x < nx - 1 ? i + 1 : -1, i - nx, i + nx]) {
+        if (o < 0 || o >= n || videno[o] || bed[o]! >= SEA_LEVEL) continue;
+        videno[o] = 1;
+        if (kde[o]! >= 0) depth[o] = SEA_LEVEL - bed[o]!;
+        fronta.push(o);
+      }
+    }
+  }
+  /** Mělká voda v korytě nové řeky, aby nezačínala suchá. */
+  namoc(bunky: Iterable<number>, hloubka: number): void {
+    const { water } = this;
+    for (const b of bunky) for (const i of this.polevody[b]!) if (!water.sea[i]) water.depth[i] = Math.max(water.depth[i]!, hloubka);
+    resetBalance(water);
   }
 }
 const OKOLO: readonly (readonly [number, number])[] = [[0, 0], [0.08, 0], [-0.08, 0], [0, 0.08], [0, -0.08]];
@@ -388,25 +376,3 @@ const pole = (u: number): number => Math.min(SUB - 1, Math.max(0, Math.floor(u *
 
 const naTisiciny = (n: number): number => Math.round(n * 1000) / 1000;
 
-/** Vydává čísla od nejnižší výšky. */
-export class Halda {
-  private readonly z: number[] = [];
-  private readonly i: number[] = [];
-  pridej(z: number, i: number): void {
-    let k = this.z.length;
-    for (; k > 0; ) { const p = (k - 1) >> 1; if (this.z[p]! <= z) break; this.z[k] = this.z[p]!; this.i[k] = this.i[p]!; k = p; }
-    this.z[k] = z; this.i[k] = i;
-  }
-  vezmi(): [number, number] | null {
-    if (this.z.length === 0) return null;
-    const out: [number, number] = [this.z[0]!, this.i[0]!];
-    const [z, i] = [this.z.pop()!, this.i.pop()!];
-    const n = this.z.length;
-    if (n > 0) {
-      let k = 0;
-      for (;;) { let c = 2 * k + 1; if (c >= n) break; if (c + 1 < n && this.z[c + 1]! < this.z[c]!) c++; if (this.z[c]! >= z) break; this.z[k] = this.z[c]!; this.i[k] = this.i[c]!; k = c; }
-      this.z[k] = z; this.i[k] = i;
-    }
-    return out;
-  }
-}

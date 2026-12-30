@@ -103,7 +103,7 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
   // Ploty po hranicích zahrad. O společnou hranici se postará ten, kdo přijde první.
   if (want.has('ploty')) for (const [h, garden] of [...gardens].sort((a, b) => a[0] - b[0])) {
     if (garden.length < 3 || !chance(0.35 + 0.65 * density)) continue;
-    const kinds = Object.entries(items).filter(([, r]) => r.place === 'edge' && !isWicket(r) && r.lands.includes(land(...garden[0]!)));
+    const kinds = Object.entries(items).filter(([, r]) => r.place === 'edge' && !isWicket(r) && !r.burnt && r.lands.includes(land(...garden[0]!)));
     if (kinds.length === 0) continue;
     const [kind, rule] = kinds[rng.int(kinds.length)]!;
     const { door } = homes[h]!;

@@ -428,6 +428,17 @@ Zjednodušení: voda pod zemí neteče do stran a nevyvěrá, pod nulou se jen z
 Každý povrch má navíc **úrodnost** a **tvrdost** (0 až 1). Zatím se jen ukládají; úrodnost čeká na pole a lesy, tvrdost
 na rychlost těžby a úprav terénu. Upravují se v editoru povrchů, uložená hra a vlastní mapa si nesou svou sadu.
 
+## Požár
+
+- Celulární automat jako voda, ale nad obecným grafem buněk (`src/sim/fire.ts`). Klasická mapa mu dává čtverce (`tileFire.ts`), křivá síť své buňky (`src/sit/pozar.ts`); pravidla paliva jsou jedna (`fuel.ts`, hodnoty v `fire.json`).
+- Buňka má čtyři vrstvy: zem (tráva, obilí, věci), stromy, stavbu a střechu. Každá má palivo, práh vznícení a žár. Oheň se šíří na sousedy, mezi vrstvami a do kopce rychleji. Čísla, měření a rady k ladění jsou v [pozar.md](pozar.md).
+- Hoří dřevo, došky, suché stromy (snadno), živé stromy (hůř, jehličnany líp), obilí a tráva podle své vlhkosti (období, teplota, půda, blízká voda). Kámen, dlažba, skála a voda nehoří. Kamenná zeď zůstane, přijde jen o dřevěný ochoz. Kamenný dům chytne hlavně od střechy; dohořelá střecha se propadne a zbudou trosky.
+- Shořelé vybavení, ploty a dřevěné stavby se mění na ohořelé trosky, stromy na černé zuhelnatělé kmeny.
+- Vítr (`climate.wind`, `windDir`) zrychluje šíření po směru a přenáší jiskry i přes několik buněk, tedy přes řeku nebo zeď. Bez větru jiskry nelétají.
+- Déšť krajinu postupně promáčí, a tím oheň po chvíli uhasí; voda na buňce ho uhasí hned. Spáleniště po pěti minutách zaroste.
+- Hoření, spáleniště i zuhelnatělé stromy se ukládají a vrací je i Zpět.
+- Ukázka „Požár“ je v obou variantách z jednoho plánu (`fireDemo.ts`). Klasickou mapu z něj zapíše `ZAPIS=1 npx vitest run fireDemo`.
+
 ## Kreslené povrchy
 
 Tašky, omítka, kvádry, cihly, dřevo, skála, tráva, písek, jíl, ubitý jíl a kyklopské zdivo podezdívek (`src/render/surfaces.ts`) se kreslí v kódu, žádné obrázky se nestahují. Vznikají ve vlastním

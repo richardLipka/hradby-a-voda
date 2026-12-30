@@ -1,4 +1,5 @@
 import { krivosit } from './krivosti';
+import { ctiMistni, pisMistni, uprava } from './mistni';
 import { ctiRozsireni, pisRozsireni, rozsir } from './rozsireni';
 import { type Bod, edgeKey, edgesOf } from './sit';
 
@@ -30,10 +31,11 @@ export interface Volby {
   vir: number; virPolomer: number; ohyb: number; vlneni: number; vlneniDelka: number; vydut: number; zkos: number; rozhazet: number;
   uvolnit: number; sila: number; /** 0 = každá buňka si drží svou velikost, 1 = všechny stejnou. */ stejne: number; okraj: keyof typeof OKRAJE;
   /** O co se hotová síť zvětšila, viz rozsireni.ts. */ rozsireni: string;
+  /** Místní změny křivosti, viz mistni.ts. */ mistni: string;
 }
 export const VYCHOZI: Volby = {
   zaklad: 'townscraper', seminko: 3, velikost: 11, tvar: 'sestiuhelnik', deleni: 0, zachovat: 0.4, slucovat: 1, smer: 0, uhel: 0, zaplata: 0, dlazba: 'rozeta', posun: 0.5, ramena: 6, roztec: 1.6, bunky: 'volne', hrana: 2,
-  dokruhu: 0, sum: 0, vlna: 9, vir: 0, virPolomer: 7, ohyb: 0, vlneni: 0, vlneniDelka: 10, vydut: 0, zkos: 0, rozhazet: 0, uvolnit: 100, sila: 0.5, stejne: 0.5, okraj: 'stoji', rozsireni: '',
+  dokruhu: 0, sum: 0, vlna: 9, vir: 0, virPolomer: 7, ohyb: 0, vlneni: 0, vlneniDelka: 10, vydut: 0, zkos: 0, rozhazet: 0, uvolnit: 100, sila: 0.5, stejne: 0.5, okraj: 'stoji', rozsireni: '', mistni: '',
 };
 /** Meze posuvníků; platí i pro načtené soubory. */
 export const MEZE: { [K in keyof Volby as Volby[K] extends number ? K : never]: [number, number, number] } = {
@@ -46,6 +48,7 @@ export function uprav(v: Partial<Record<keyof Volby, unknown>>): Volby {
   for (const [k, [lo, hi, step]] of Object.entries(MEZE)) { const n = v[k as keyof Volby]; if (typeof n === 'number' && Number.isFinite(n)) out[k] = Math.min(hi, Math.max(lo, step === 1 ? Math.round(n) : n)); }
   for (const [k, list] of Object.entries({ zaklad: ZAKLADY, tvar: TVARY, dlazba: DLAZBY, bunky: BUNKY, okraj: OKRAJE })) { const n = v[k as keyof Volby]; if (typeof n === 'string' && Object.hasOwn(list, n)) out[k] = n; }
   if (typeof v.rozsireni === 'string') out.rozsireni = pisRozsireni(ctiRozsireni(v.rozsireni));
+  if (typeof v.mistni === 'string') out.mistni = pisMistni(ctiMistni(v.mistni));
   return out as unknown as Volby;
 }
 
@@ -321,7 +324,12 @@ function relax(v: Volby, P: Bod[], F: number[][], rim: Set<number>): void {
 export function vytvor(volby: Partial<Volby> = {}): Mrizka {
   const v = uprav(volby);
   let g = zaklad(v);
-  for (const [smer, kolik] of ctiRozsireni(v.rozsireni)) g = rozsir(g, v, smer, kolik) ?? g;
+  // Rozšíření a místní úpravy v pořadí, v jakém přišly. Co přibylo později, jen navazuje, a dřívější čísla buněk platí dál.
+  const mistni = ctiMistni(v.mistni);
+  const kroky = ctiRozsireni(v.rozsireni);
+  const pridej = (po: number): void => { for (const u of mistni) if (Math.min(u.po, kroky.length) === po) ({ g } = uprava(g, u)); };
+  pridej(0);
+  kroky.forEach(([smer, kolik], i) => { g = rozsir(g, v, smer, kolik) ?? g; pridej(i + 1); });
   return g;
 }
 function zaklad(v: Volby): Mrizka {

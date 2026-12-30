@@ -28,7 +28,7 @@ export function pas(os: Osada, a: number, b: number): number[] {
   return best;
 }
 
-export interface PlanMostu { bunky: number[]; most: Most | null; stary: number | null; proc: string | null }
+export interface PlanMostu { bunky: number[]; most: Most | null; stary: number | null; proc: string | null; cena?: [string, number][] }
 /** Most od buňky a k buňce b. Tažení od volného konce nedokončeného mostu ho prodlouží. */
 export function naplanujMost(os: Osada, o: Obec, kind: string, a: number, b: number, look: EndLook | null): PlanMostu {
   const start = mostNad(o, a);
@@ -49,11 +49,16 @@ export function naplanujMost(os: Osada, o: Obec, kind: string, a: number, b: num
   const most = mostZMapky(os, m, plan.span);
   if (!most) return { ...ne('Pod mostem se síť láme, široký most tudy nevede.'), bunky: naSit };
   const stary = plan.old ? os.nalozeno!.mosty.find((x) => x.v === plan.old)?.id ?? null : null;
-  return { bunky: most.bunky.map((c) => c.b), most, stary, proc: null };
+  return { bunky: most.bunky.map((c) => c.b), most, stary, proc: null, cena: plan.cost };
 }
 export function postavMost(os: Osada, o: Obec, kind: string, a: number, b: number, look: EndLook | null): string | null {
-  const { most, stary, proc } = naplanujMost(os, o, kind, a, b, look);
+  const { most, stary, proc, cena } = naplanujMost(os, o, kind, a, b, look);
   if (!most) return proc;
+  if (!os.zdarma && cena) {
+    const sklad = os.sklad(o);
+    if (cena.some(([id, n]) => sklad[id]! < n)) return 'Na tuhle stavbu chybí suroviny.';
+    for (const [id, n] of cena) o.utraceno[id] = (o.utraceno[id] ?? 0) + n;
+  }
   if (stary !== null) o.mosty.delete(stary);
   o.mosty.set(most.bunky[0]!.b, most);
   uklidPodMostem(o, most);
@@ -81,13 +86,13 @@ export function prepniMost(os: Osada, o: Obec, b: number): string | null | false
   return naMoste(os, o, b, (tile) => ({ type: 'gate', tile, open: !(vez ?? n.most.v).open }));
 }
 /** Vloží do mostu padací díl. */
-export const padaciDil = (os: Osada, o: Obec, b: number): string | null => naMoste(os, o, b, (tile) => ({ type: 'draw', tile, on: true, free: true }));
+export const padaciDil = (os: Osada, o: Obec, b: number): string | null => naMoste(os, o, b, (tile) => ({ type: 'draw', tile, on: true, free: os.zdarma }));
 /** Postaví na mostě věž, nebo přepne její bránu, když má stejnou výšku. */
 export function vezNaMost(os: Osada, o: Obec, b: number, high: number, roof: boolean | null): string | null {
   const n = mostNad(o, b);
   if (n?.most.v.towers.find((t) => t.i === dilek(n, os))?.high === high) return prepniMost(os, o, b) || null;
   if (!n) return 'Mostní věž patří na most přes údolí.';
-  return naMoste(os, o, b, (tile) => ({ type: 'bridgeTower', tile, on: true, high, ...(roof === null ? {} : { roof }), free: true }));
+  return naMoste(os, o, b, (tile) => ({ type: 'bridgeTower', tile, on: true, high, ...(roof === null ? {} : { roof }), free: os.zdarma }));
 }
 /** Buňky jednoho dílku mostu na celou šířku. */
 export function radaMostu(os: Osada, o: Obec, b: number): number[] {
@@ -102,7 +107,7 @@ export function smazZMostu(os: Osada, o: Obec, b: number): string | null {
   const n = mostNad(o, b);
   if (!n) return 'Tady nic není.';
   const i = dilek(n, os);
-  if (n.most.v.towers.some((t) => t.i === i)) return naMoste(os, o, b, (tile) => ({ type: 'bridgeTower', tile, on: false, high: 0, free: true }));
+  if (n.most.v.towers.some((t) => t.i === i)) return naMoste(os, o, b, (tile) => ({ type: 'bridgeTower', tile, on: false, high: 0, free: os.zdarma }));
   smazMost(o, n.id);
   return null;
 }

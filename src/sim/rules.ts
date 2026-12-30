@@ -290,6 +290,7 @@ export interface RoadRule {
 export type Land = 'evropa' | 'poust';
 /** Drobná zástavba: vzhled kreslí src/render/clutterModels.ts podle klíče. */
 export interface ClutterRule {
+  /** Ohořelé trosky: vzniknou jen požárem nebo rukou hráče a samy nehoří. */ burnt?: boolean;
   name: string;
   group: string;
   /** side = zády ke straně čtverce, center = uprostřed, edge = plot na hraně. */
@@ -350,6 +351,42 @@ export interface Rules {
   trees: Record<string, TreeRule>;
   units: Record<string, UnitRule>;
   water: WaterRule;
+  fire: FireRule;
+}
+
+/** Palivo: jak dlouho hoří (s), jak snadno se vznítí (suchá tráva 1), kolik dává žáru a jisker. */
+export interface FireFuel { burn: number; ignite: number; heat: number; embers: number }
+export type FireLayer = 'ground' | 'trees' | 'building' | 'roof';
+export interface FireRule {
+  /** Kolik žáru za sekundu předá plný plamen sousední buňce. */ spread: number;
+  /** Kolik žáru vrstva za sekundu ztratí; čím víc, tím dřív malý oheň nestačí. */ cooling: Record<FireLayer, number>;
+  /** Kolikrát snáz se oheň šíří uvnitř buňky. */ sameCell: number;
+  /** O kolik žár po větru zesílí ve vichřici. */ wind: number;
+  /** Jiskry: jak často létají, na kolik buněk ve vichřici doletí a kolik žáru nesou. */ embers: { chance: number; reach: number; heat: number };
+  /** Déšť, který všechno úplně promočí. */ wetting: number; soakSeconds: number; drySeconds: number; regrowSeconds: number;
+  windNames: [string, number][];
+  /** Při jakém promočení už vrstva neuhoří. */ resist: { ground: number; trees: number; building: number; roof: number };
+  grass: { /** Podíl trávy podle povrchu. */ soils: Record<string, number>; fuel: FireFuel };
+  moisture: {
+    /** Při téhle vlhkosti už tráva nechytne. */ limit: number; /** Vlastní vlhkost trávy při 20 °C. */ grass: Record<Season, number>;
+    /** Vlastní vlhkost obilí. */ crops: Record<'ripe' | 'grown' | 'stubble', number>;
+    /** O kolik ji zvedne úplně nasáklá půda. */ soil: number; /** O kolik ji zvedne voda hned vedle. */ shore: number;
+    /** O kolik ji sníží každý stupeň nad 20 °C. */ warmth: number; /** Jak moc se místa na louce liší. */ patchy: number;
+  };
+  /** Jak dobře žár přechází z vrstvy (první klíč) do vrstvy (druhý klíč). */
+  pass: Record<FireLayer, Record<FireLayer, number>>;
+  /** Kolikrát snáz chytá střecha od toho, co hoří nad ní. */ above: number;
+  /** Vnitřek domu: ignite platí, když hoří jeho vlastní střecha. */ interior: FireFuel;
+  crops: Record<'ripe' | 'grown' | 'stubble', FireFuel>;
+  plants: Record<(typeof PLANT_KINDS)[number], FireFuel>;
+  /** Suchý strom: nejmenší zápalnost a kolikrát se změní ostatní. */ deadPlant: FireFuel;
+  roofs: Record<'straw' | 'tiles' | 'flat', FireFuel>;
+  /** Jakou střechu má která zástavba. */ styles: Record<string, 'straw' | 'tiles' | 'flat'>;
+  materials: Record<string, FireFuel>;
+  ruin: FireFuel;
+  timber: Record<'wall' | 'tower' | 'gate' | 'bridge' | 'walkway' | 'roof' | 'door' | 'road', FireFuel>;
+  clutter: FireFuel; clutterKinds: Record<string, FireFuel>; fence: FireFuel;
+  /** Vybavení, které nehoří, i když není z kamene. */ noFuel: string[];
 }
 
 /** Kontrola povrchů; používá ji načítání souborů i editor ve hře. */
@@ -576,9 +613,43 @@ export function validateRules(r: Rules): string[] {
     num('weather.json', `evaporation[${i}]`, e);
     if (i > 0 && t <= all[i - 1]![0]) errors.push('weather.json: teploty v „evaporation“ musí stoupat.');
   });
+  errors.push(...validateFire(r));
   num('water.json', 'gravity', r.water.gravity);
   num('water.json', 'friction', r.water.friction);
   return errors;
+}
+
+function validateFire(r: Rules): string[] {
+  const out: string[] = [];
+  const f = r.fire;
+  if (!f) return ['Chybí fire.json.'];
+  const pos = (path: string, v: unknown, min = 0): void => { if (typeof v !== 'number' || !Number.isFinite(v) || v < min) out.push(`fire.json: „${path}“ musí být číslo aspoň ${min}.`); };
+  for (const k of ['spread', 'sameCell', 'wind'] as const) pos(k, f[k]);
+  for (const k of ['wetting', 'soakSeconds', 'drySeconds', 'regrowSeconds'] as const) pos(k, f[k], 1e-6);
+  for (const k of ['chance', 'reach', 'heat'] as const) pos(`embers.${k}`, f.embers?.[k]);
+  const layers = ['ground', 'trees', 'building', 'roof'] as const;
+  for (const k of layers) pos(`cooling.${k}`, f.cooling?.[k]);
+  for (const k of layers) for (const l of layers) pos(`pass.${k}.${l}`, f.pass?.[k]?.[l]);
+  pos('above', f.above);
+  pos('moisture.limit', f.moisture?.limit, 0.01);
+  for (const k of ['soil', 'shore', 'warmth', 'patchy'] as const) pos(`moisture.${k}`, f.moisture?.[k]);
+  for (const k of ['ripe', 'grown', 'stubble'] as const) pos(`moisture.crops.${k}`, f.moisture?.crops?.[k]);
+  for (const k of layers) pos(`resist.${k}`, f.resist?.[k], 0.01);
+  const fuel = (path: string, x: FireFuel | undefined): void => { for (const k of ['burn', 'ignite', 'heat', 'embers'] as const) pos(`${path}.${k}`, x?.[k]); };
+  const group = (path: string, o: Record<string, FireFuel> | undefined, need: readonly string[]): void => { for (const k of new Set([...need, ...Object.keys(o ?? {})])) fuel(`${path}.${k}`, o?.[k]); };
+  fuel('grass.fuel', f.grass?.fuel);
+  for (const s of SEASONS) pos(`moisture.grass.${s}`, f.moisture?.grass?.[s]);
+  group('crops', f.crops, ['ripe', 'grown', 'stubble']);
+  group('plants', f.plants, PLANT_KINDS);
+  group('roofs', f.roofs, ['straw', 'tiles', 'flat']);
+  group('materials', f.materials, Object.keys(r.houses?.materials ?? {}));
+  group('timber', f.timber, ['wall', 'tower', 'gate', 'bridge', 'walkway', 'roof', 'door', 'road']);
+  group('clutterKinds', f.clutterKinds, []);
+  for (const k of ['deadPlant', 'interior', 'ruin', 'clutter', 'fence'] as const) fuel(k, f[k]);
+  for (const [s, k] of Object.entries(f.styles ?? {})) if (!f.roofs?.[k]) out.push(`fire.json: „styles.${s}“ neznámá střecha „${k}“.`);
+  for (const k of [...Object.keys(f.clutterKinds ?? {}), ...(f.noFuel ?? [])]) if (!r.clutter.items[k]) out.push(`fire.json: neznámé vybavení „${k}“.`);
+  if (!Array.isArray(f.windNames) || f.windNames.length === 0 || f.windNames.some(([n, v]) => typeof n !== 'string' || !(v >= 0 && v <= 1))) out.push('fire.json: „windNames“ musí být dvojice název a síla od 0 do 1.');
+  return out;
 }
 
 const CROWN_LIMITS: Partial<Record<Exclude<keyof CrownRule, 'forest'>, readonly [number, number]>> = {

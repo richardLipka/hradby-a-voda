@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { isMasonry, SIDES, stepOf, type Way } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import type { World } from '../sim/world';
-import { archAt, arched, archPlate, type ArchShape, bar, block, DARK, FRAME, panel, PLINTH, type Seg, shifted, spot, STONE, TILE, TIMBER, tint } from './houseParts';
+import { archAt, arched, archPlate, type ArchShape, bar, block, DARK, doorLeaf, doorTop, FRAME, panel, PLINTH, type Seg, shifted, spot, STONE, TILE, TIMBER, tint } from './houseParts';
 import { hash, type MeshBuilder, type V3, wood } from './meshBuilder';
 
 /** Vrata velkých domů a kůlen, průjezdy na nádvoří hradů, nárožní kameny a prkenné stěny. */
@@ -35,8 +35,10 @@ export function gateway(m: MeshBuilder, w: World, s: Seg, rule: HouseStyleRule, 
   const high = Math.min(rule.floorHeight - 0.1, hoist ? 0.42 : 0.58);
   const [u0, u1] = [u - half, u + half];
   const wood = tint(PLANK, masonry ? 0.85 : 1.05);
-  const spring = base + high - (masonry ? half * (desert ? 1.5 : 1) : 0);
-  if (desert) {
+  const chosen = doorTop(s.shape);
+  let spring = base + high - (masonry ? half * (desert ? 1.5 : 1) : 0);
+  if (chosen) spring = doorLeaf(m, s, u, half * 2, base, base + high, chosen, 0.022, masonry ? STONE : TIMBER, wood);
+  else if (desert) {
     panel(m, s, u0 - 0.06, u1 + 0.06, base, base + high + 0.03, 0.022, TILE);
     arched(m, s, u, half * 2 + 0.03, base, spring, 0.027, FRAME, 'horseshoe');
     arched(m, s, u, half * 2 - 0.02, base, spring, 0.031, wood, 'horseshoe');

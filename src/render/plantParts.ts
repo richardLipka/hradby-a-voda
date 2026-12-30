@@ -20,6 +20,8 @@ export interface Plant {
   tall: boolean;
   lod: Lod;
   bark: THREE.Color;
+  /** Zuhelnatělá po požáru. */
+  burnt: boolean;
   /** Barva listí, null = holá koruna. */
   leaf: ((k: number) => THREE.Color) | null;
   /** Květy na jaře, plody v létě. Zdálky vidět nejsou, tam se nekreslí. */

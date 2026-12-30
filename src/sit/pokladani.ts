@@ -1,6 +1,6 @@
 import { CENTER, clutterProblem, edgeKey, fenceProblem, fieldProblem, slotKey, SLOTS } from '../sim/clutter';
 import { LEVEL_H as VYSKA, SUB } from '../sim/constants';
-import { cutAt, cutProblem, type CutExtra, type CutLook, doorAt, type DoorKind, doorProblem, isMasonry, lookFits, wayThrough } from '../sim/houses';
+import { cutAt, cutProblem, type CutExtra, type CutLook, doorAt, type DoorKind, doorProblem, nextOpening, openingAt, type Opening, isMasonry, lookFits, wayThrough } from '../sim/houses';
 import type { Land } from '../sim/rules';
 import { itemSpot, turnSpot } from '../sim/place';
 import { fillGap } from '../sim/stairs';
@@ -132,29 +132,29 @@ export interface Zed { b: number; e: number; k: number }
 function naDome(os: Osada, o: Obec, b: number): { w: World; m: Mapka; t: number } { const m = os.mapka(os.dum(o, b))!; return { w: os.nahraj(m, o, true), m, t: policka(m, b) }; }
 const strana = (m: Mapka, t: number, e: number): number => doSides((e - m.rot[t]! + 4) % 4);
 export function dvereProc(os: Osada, o: Obec, { b, e, k }: Zed): string | null { const { w, m, t } = naDome(os, o, b); return doorProblem(w, ...xy(t), strana(m, t, e), k); }
-/** Dá na zeď dveře, nebo stejné zase vezme. Vrací důvod; hlaska = co k tomu říct. */
-export function dvere(os: Osada, o: Obec, { b, e, k }: Zed, kind: DoorKind | null): { proc: string | null; hlaska: string } {
+/** Dá na zeď dveře nebo okno, u stejného vystřídá tvar. Vrací důvod; hlaska = co k tomu říct, novy = co na zdi zůstalo. */
+export function dvere(os: Osada, o: Obec, { b, e, k }: Zed, kind: DoorKind | null, shape: string | null = null): { proc: string | null; hlaska: string; novy: Opening | null } {
   let pruchod = false;
+  let novy: Opening | null = null;
   const proc = prikaz(os, o, os.dum(o, b), (w, m) => {
     const t = policka(m, b);
     const side = strana(m, t, e);
     const ne = doorProblem(w, ...xy(t), side, k);
     if (ne) return ne;
-    const same = doorAt(w, ...xy(t), side, k) === kind;
-    return { type: 'houseDoor', tile: t, side, floor: k, kind: same ? null : kind };
+    novy = nextOpening(openingAt(w, ...xy(t), side, k), kind, shape);
+    return { type: 'houseDoor', tile: t, side, floor: k, kind: novy?.kind ?? null, shape: novy?.shape };
   }, 0, 5);
   if (proc === null && kind === 'vrata' && k === 0) { const { w, m, t } = naDome(os, o, b); pruchod = doorAt(w, ...xy(t), strana(m, t, e), 0) === 'vrata' && wayThrough(w, ...xy(t), strana(m, t, e)) !== null; }
-  return { proc, hlaska: pruchod ? 'Tudy teď vede průjezd na nádvoří.' : '' };
+  return { proc, hlaska: pruchod ? 'Tudy teď vede průjezd na nádvoří.' : '', novy };
 }
 export function blokProc(os: Osada, o: Obec, b: number, k: number): string | null { const { w, t } = naDome(os, o, b); return cutAt(w, ...xy(t), k) ? null : cutProblem(w, ...xy(t), k); }
-export const jeVyriznuty = (o: Obec, b: number, k: number): boolean => o.domy.get(b)?.cuts?.some((c) => c.k === k) ?? false;
 /** Vyřízne blok, nebo ho zazdí, když už takhle vypadá. mazat = jen vyříznout. */
 export function vyrizni(os: Osada, o: Obec, b: number, k: number, look: CutLook | null, extras: CutExtra[] | null, mazat = false): { proc: string | null; hlaska: string } {
   const h = o.domy.get(b)!;
   const old = h.cuts?.find((c) => c.k === k);
   const same = !mazat && old !== undefined && (old.look ?? null) === look && [...(old.extras ?? ['auto'])].sort().join() === [...(extras ?? ['auto'])].sort().join();
   const zdene = isMasonry(os.rules.houses.materials[h.floors[k]!]!);
-  const proc = prikaz(os, o, os.dum(o, b), (_, m) => (mazat ? { type: 'cut', tile: policka(m, b), floor: k, on: true } : { type: 'cut', tile: policka(m, b), floor: k, on: !same, look, extras, free: true }), 0, 5);
+  const proc = prikaz(os, o, os.dum(o, b), (_, m) => (mazat ? { type: 'cut', tile: policka(m, b), floor: k, on: true } : { type: 'cut', tile: policka(m, b), floor: k, on: !same, look, extras, free: os.zdarma }), 0, 5);
   return { proc, hlaska: proc === null && !same && look && !lookFits(look, zdene) ? (zdene ? 'Trámy patří k dřevěným a hrázděným domům, zděný si vybere tvar sám.' : 'Oblouky potřebují zdivo, dřevo si vybere tvar samo.') : '' };
 }
 

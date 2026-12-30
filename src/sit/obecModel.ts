@@ -63,7 +63,7 @@ export class ObecModel {
   private vzory: unknown = null;
   private readonly plameny: THREE.InstancedMesh;
   private readonly skaly: THREE.InstancedMesh;
-  private readonly rostliny: { svet: { trees: World['trees'] }; les: Forest };
+  private readonly rostliny: { svet: { trees: World['trees']; climate: { season: World['climate']['season'] } }; les: Forest };
   private otiskRostlin = '';
   private readonly mlyny = new THREE.Group();
   private readonly tvary = spinShapes();
@@ -73,20 +73,23 @@ export class ObecModel {
   /** Točí se teď něco? Vítr fouká silněji v dešti a když voda stojí, stojí i mlýny. */
   pocasi = { dest: 0, jede: true };
 
-  constructor() {
-    const solid = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), { value: 0 }, undefined, { value: new THREE.Vector2() }, { value: 1 });
+  /** Společná nastavení materiálů: sníh, světla v oknech a kresba povrchů. */
+  constructor(private readonly vzhled: { snow: { value: number }; lamps: { value: THREE.Vector2 }; drawn: { value: number } } = { snow: { value: 0 }, lamps: { value: new THREE.Vector2() }, drawn: { value: 1 } }) {
+    const { snow, lamps, drawn } = this.vzhled;
+    const solid = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), snow, undefined, lamps, drawn);
     const road = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     road.customProgramCacheKey = () => 'cesta-site';
     road.onBeforeCompile = (s) => {
       s.uniforms.uMosaic = { value: this.atlas.texture };
+      s.uniforms.uSnow = snow;
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${ROAD_VERTEX.head}`).replace('#include <begin_vertex>', `#include <begin_vertex>\n${ROAD_VERTEX.body}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${ROAD_FRAGMENT.head}`).replace('#include <color_fragment>', `#include <color_fragment>\n${ROAD_FRAGMENT.body}`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uSnow;\n${ROAD_FRAGMENT.head}`).replace('#include <color_fragment>', `#include <color_fragment>\n${ROAD_FRAGMENT.body}\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.83, 0.87), 0.75 * uSnow);`);
     };
     const mesh = (m: THREE.Material): THREE.Mesh => { const o = new THREE.Mesh(new THREE.BufferGeometry(), m); o.receiveShadow = true; return o; };
     this.site = { domy: mesh(solid), obklady: mesh(tileMaterial(this.atlas)), cesty: mesh(road) };
     this.site.domy.castShadow = true;
     this.site.cesty.renderOrder = -1;
-    const pevny = rovny(snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), { value: 0 }, undefined, { value: new THREE.Vector2() }, { value: 1 }));
+    const pevny = rovny(snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), snow, undefined, lamps, drawn));
     const stin = rovny(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
     const ohen = new MeshBuilder();
     flames(ohen, 0, 0, 0, 1, 1);
@@ -99,10 +102,14 @@ export class ObecModel {
     this.plameny.frustumCulled = this.skaly.frustumCulled = false;
     // Rostliny už mají svoje místo v síti; kreslí je les klasické hry, kterému se všechny podají na jediném „čtverci“.
     const osada = (): Osada => this.osada!;
-    const svet = { w: 1, trees: [] as World['trees'], climate: { season: 'summer' }, ground: () => 0, get rules() { return osada().rules; } };
-    this.rostliny = { svet, les: new Forest(svet as unknown as World, rovny(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), stin) };
+    const svet = { w: 1, trees: [] as World['trees'], climate: { season: 'summer' as World['climate']['season'] }, ground: () => 0, get rules() { return osada().rules; } };
+    this.rostliny = { svet, les: new Forest(svet as unknown as World, rovny(snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), snow, 0.17)), stin) };
     this.group.add(...Object.values(this.site), this.plameny, this.skaly, this.rostliny.les.group, this.mlyny);
   }
+
+  /** Zapomene hotové tvary; po změně období nebo pravidel se všechno postaví znovu. */
+  prekresli(): void { this.kusy.clear(); this.rozbory.clear(); this.otiskRostlin = ''; }
+  private obdobi = 'summer';
 
   /** Překreslí, co se od minula změnilo. */
   ukaz(osada: Osada, o: Obec): void {
@@ -111,6 +118,8 @@ export class ObecModel {
     const tataz = q !== undefined && q[0] === p0[0] && q[Math.min(q.length, p0.length) - 1] === p0[Math.min(q.length, p0.length) - 1];
     if (this.osada !== osada && tataz) this.osada = osada;
     if (this.osada !== osada) { this.osada = osada; this.kusy.clear(); this.rozbory.clear(); this.hladiny.clear(); this.novyList(); }
+    const { season } = osada.svet.climate;
+    if (this.obdobi !== season) { this.obdobi = season; this.rostliny.svet.climate.season = season; this.prekresli(); }
     // Po promazání mají vzory mozaik jiná čísla.
     if (this.vzory !== osada.vzory) { this.vzory = osada.vzory; this.kusy.clear(); }
     const p = osada.prostranstvi(o);
@@ -121,7 +130,7 @@ export class ObecModel {
     for (const [b, n] of o.nabrezi) pridej(b, `n${n}${o.paty.get(b) ?? ''}`);
     for (const b of o.skaly.keys()) pridej(b, 's');
     for (const [k, kind] of o.veci) { const r = osada.rules.clutter.items[kind]; if (r?.climb || r?.cut) pridej(Math.floor(k / SLOTS), `v${k % SLOTS}${kind}`); }
-    const obsah = osada.g.quads.map((_, i) => { const h = o.domy.get(i); const f = o.hradby.get(i); return `${h ? JSON.stringify(h) : ''}${f ? `${JSON.stringify(f)}${p.strany.get(i) ?? ''}` : ''}|${o.cesty.get(i) ?? ''}${o.mozaiky.has(i) ? JSON.stringify(o.mozaiky.get(i)) : ''}|${p.zem[i]}${p.dvur[i]}${p.vnitrek[i]}${zvlast.get(i) ?? ''}${osada.vysky ? osada.g.quads[i]!.map((q) => osada.vysky![q]).join() : ''}`; });
+    const obsah = osada.g.quads.map((_, i) => { const h = o.domy.get(i); const f = o.hradby.get(i); return `${h ? JSON.stringify(h) : ''}${o.trosky.has(i) ? 'x' : ''}${f ? `${JSON.stringify(f)}${p.strany.get(i) ?? ''}` : ''}|${o.cesty.get(i) ?? ''}${o.mozaiky.has(i) ? JSON.stringify(o.mozaiky.get(i)) : ''}|${p.zem[i]}${p.dvur[i]}${p.vnitrek[i]}${zvlast.get(i) ?? ''}${osada.vysky ? osada.g.quads[i]!.map((q) => osada.vysky![q]).join() : ''}`; });
     const okoli = (m: Mapka): string => { let s = ''; for (let t = 0; t < MAPKA * MAPKA; t++) if (m.bunka[t]! >= 0) s += obsah[m.bunka[t]!]; for (const l of m.jinak.values()) for (const b of l) s += obsah[b]; return s; };
 
     // Napřed se u každého domu rozhodnou dveře a řemeslo, protože je potřebují vědět i cesty a sousedé.

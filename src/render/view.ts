@@ -7,6 +7,8 @@ import { DIRS, LEVEL_H, MAX_LEVEL, MIN_LEVEL, SEA_LEVEL, SUB } from '../sim/cons
 import type { Shape } from '../sim/shaping';
 import type { World } from '../sim/world';
 import { hash, Surface } from './meshBuilder';
+import { FireView } from './fireView';
+import { fireWeather } from '../sim/fuel';
 import { Rain } from './rain';
 import { hingeAtA, spanOf } from '../sim/bridges';
 import { viaductTop } from './viaductModel';
@@ -17,19 +19,16 @@ import { rockGeometry, structuresMeshes, workerGeometry } from './structureModel
 import { quayModel } from './quayModel';
 import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry, tileCells } from './roadModel';
 import { snowOnTop } from './snow';
-import { lamps, type Sky, skyAt } from '../sim/day';
-import { SkyView } from './sky';
+import { Arrows } from './arrows';
+import { Daylight } from './daylight';
+import { MEADOW, SOIL_SURFACE } from './groundLook';
 import { ClutterView } from './clutterView';
 import { cutAt, houseHeight, unitBase } from '../sim/houses';
 import { Forest } from './forest';
 import { waterMaterial } from './waterMaterial';
 import { WaterSurface } from './waterSurface';
-import { doMapy, jeKriva, obrys, odVysky, rozdel, zpet } from './krivka';
+import { doMapy, jeKriva, obrys, odVysky, rozdel, ven, zpet } from './krivka';
 
-/** O kolik se smí slunce pohnout, než se překreslí stíny (kosinus úhlu). */
-const SUN_STEP = Math.cos(0.008);
-const C = (c: string): THREE.Color => new THREE.Color(c);
-const SKY = { day: C('#9fbccb'), dusk: C('#cf9a7c'), night: C('#0c1524'), rain: C('#5d6b75') };
 const FAR_SEA = 200;
 
 /** Kamera obíhající kolem bodu na mapě. */
@@ -89,19 +88,14 @@ export class View {
   private shadowTimer = 0;
   private readonly surface: WaterSurface;
   private readonly waterGeo = new THREE.BufferGeometry();
-  /** Směr světla, podle kterého jsou nakreslené stíny. */
-  private readonly beam = new THREE.Vector3(0, 1, 0);
   private readonly ambient = new THREE.HemisphereLight('#cfe4f5', '#6d6a4e', 1.5);
-  private readonly sky = new SkyView();
-  private readonly lamps = { value: new THREE.Vector2() };
-  /** Barva oblohy za mapou. */
-  readonly backdrop = new THREE.Color();
-  private readonly waterMat = waterMaterial(this.beam);
-  /** Kolik sněhu leží: 0 až 1, při změně období plynule přibývá a taje. */
-  private readonly snow = { value: 0 };
+  private readonly sun = new THREE.DirectionalLight('#fff1d8', 2.6);
+  readonly day = new Daylight(this.sun, this.ambient);
+  private readonly snow = this.day.snow;
+  private readonly waterMat = waterMaterial(this.day.beam);
   /** Kreslené tašky, omítka, kvádry a tráva; dají se kdykoli vypnout. */
   private readonly drawn = { value: 1 };
-  private readonly solidMat = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), this.snow, undefined, this.lamps, this.drawn);
+  private readonly solidMat = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), this.snow, undefined, this.day.lamps, this.drawn);
   /** Větve jehličnanů udrží sníh i na strmých plochách. */
   private readonly treeMat = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), this.snow, 0.17);
   /** Na lidech sníh neleží. */
@@ -112,12 +106,11 @@ export class View {
   /** Cesty a dlažba: vrstva nad terénem, kreslí se po něm a před vodou. */
   private readonly roads: THREE.Mesh;
   private readonly roadMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
-  /** Po buňkách: R = vlhkost půdy, terén podle ní tmavne; G = kde není sníh (vyšlapaná cesta, voda). */
+  /** Po buňkách: R = vlhkost půdy, terén podle ní tmavne; G = kde není sníh (vyšlapaná cesta, voda); B = spáleniště. */
   private readonly wetness: THREE.DataTexture;
   private wetTimer = 0;
   private readonly rain = new Rain();
-  private readonly sun = new THREE.DirectionalLight('#fff1d8', 2.6);
-  private cloud = 0;
+  private readonly fires: FireView;
   private readonly structures: THREE.Mesh;
   /** Vzory mozaik a jimi obložené stěny. */
   private readonly atlas = new MosaicAtlas();
@@ -125,14 +118,14 @@ export class View {
   private readonly quays: THREE.Mesh;
   readonly forest: Forest;
   private readonly rocks: THREE.InstancedMesh;
-  private readonly arrows: THREE.InstancedMesh;
+  private readonly arrows: Arrows;
   private readonly springs = new THREE.Group();
   /** Postava, která poslouchá příkazy; svítí pod ní kroužek. */
   active = -1;
   private readonly units = new Map<number, { root: THREE.Group; ring: THREE.Mesh; tool: THREE.Mesh; phase: number; floor: number }>();
   private readonly clutter: ClutterView;
   private readonly works: Works;
-  private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1 };
+  private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1, lakes: -1, fire: -1 };
   private arrowTimer = 0;
   private waterTick = -1;
   private waterTime = 0;
@@ -142,8 +135,9 @@ export class View {
     this.forest = new Forest(world, this.treeMat);
     this.clutter = new ClutterView(world, this.solidMat);
     this.works = new Works(world, this.solidMat);
+    this.fires = new FireView({ spot: (t, u, v) => [(t % world.w) + u, Math.floor(t / world.w) + v], ground: (x, z) => world.ground(x, z), place: ven });
     const { nx, ny } = world.water;
-    this.wetness = new THREE.DataTexture(new Uint8Array(nx * ny * 2), nx, ny, THREE.RGFormat);
+    this.wetness = new THREE.DataTexture(new Uint8Array(nx * ny * 4), nx, ny, THREE.RGBAFormat);
     this.wetness.minFilter = this.wetness.magFilter = THREE.LinearFilter;
     this.wetness.unpackAlignment = 1;
     // Cestu je i pod sněhem trochu poznat.
@@ -159,14 +153,16 @@ export class View {
         s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uWet;\nuniform vec2 uSize;\nuniform float uSnow;\nvarying vec2 vCell;\nvarying float vUp;' + (road ? ROAD_FRAGMENT.head : ''))
           .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
             ${road ? ROAD_FRAGMENT.body : ''}
-            vec2 cell = texture2D(uWet, vCell).rg;
+            vec3 cell = texture2D(uWet, vCell).rgb;
             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.56, 0.62), cell.r);
+            // Spáleniště je černé, na dlažbě zbudou jen saze.
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.022, 0.018, 0.016) + 0.10 * diffuseColor.rgb, ${road ? '0.4' : '0.88'} * cell.b);
             if (uSnow > 0.0) {
               // Udusaný sníh šedne a teprve hodně prošlapaná cesta ukáže zem. Na strmém útesu se neudrží.
               vec2 tile = floor(vCell * uSize);
               float light = mod(tile.x + tile.y, 2.0) > 0.5 ? 0.965 : 1.0;
               vec3 white = mix(vec3(0.87, 0.90, 0.94), vec3(0.60, 0.64, 0.70), smoothstep(0.0, 0.7, cell.g)) * light;
-              float cover = ${most} * uSnow * smoothstep(0.5, 0.72, vUp) * (1.0 - 0.9 * smoothstep(0.45, 1.0, cell.g));
+              float cover = ${most} * (1.0 - 0.8 * cell.b) * uSnow * smoothstep(0.5, 0.72, vUp) * (1.0 - 0.9 * smoothstep(0.45, 1.0, cell.g));
               // Prošlapaná zem je rozbahněná; plná jednička je dno pod vodou, tam bláto není.
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.13, 0.07), 0.75 * uSnow * smoothstep(0.5, 0.9, cell.g) * (1.0 - smoothstep(0.94, 0.97, cell.g)));
               diffuseColor.rgb = mix(diffuseColor.rgb, white, cover);
@@ -200,9 +196,7 @@ export class View {
     this.rocks.castShadow = true;
     this.rocks.receiveShadow = true;
     this.rocks.frustumCulled = false;
-    this.arrows = new THREE.InstancedMesh(arrowGeometry(), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }), world.w * world.h);
-    this.arrows.frustumCulled = false;
-    this.arrows.renderOrder = 2;
+    this.arrows = new Arrows(world.w * world.h);
 
     const { sun } = this;
     sun.target.position.set(world.w / 2, 0, world.h / 2);
@@ -211,8 +205,8 @@ export class View {
     this.reach();
     sun.shadow.camera.far = 120;
     sun.shadow.normalBias = 0.04;
-    this.group.add(sun, sun.target, this.ambient, this.sky.group);
-    this.group.add(this.terrain, this.roads, this.structures, this.tiles, this.quays, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows, this.sea, this.rain.lines);
+    this.group.add(sun, sun.target, this.ambient, this.day.view.group);
+    this.group.add(this.terrain, this.roads, this.structures, this.tiles, this.quays, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows.mesh, this.sea, this.rain.lines, this.fires.group);
     this.sea.add(this.farSea());
   }
 
@@ -292,7 +286,7 @@ export class View {
   }
 
   /** Připraví rostliny pro pohled kamery; volá se těsně před kreslením. */
-  aim(camera: THREE.PerspectiveCamera, height: number): void { this.sky.follow(camera); this.forest.update(camera, height, this.shadowsDirty); }
+  aim(camera: THREE.PerspectiveCamera, height: number): void { this.day.view.follow(camera); this.forest.update(camera, height, this.shadowsDirty); }
 
   update(dt: number, time: number, center: THREE.Vector3): void {
     const { rev } = this.world;
@@ -300,7 +294,6 @@ export class View {
     const terrain = seen.terrain !== rev.terrain;
     const turned = this.season !== this.world.climate.season;
     if (turned) {
-      if (this.season === '') this.snow.value = this.world.climate.season === 'winter' ? 1 : 0;
       this.season = this.world.climate.season;
       this.wetTimer = 0;
     }
@@ -365,8 +358,8 @@ export class View {
     this.updateWeather(dt, time, center);
 
     this.arrowTimer -= dt;
-    this.arrows.visible = this.showArrows;
-    if (this.arrowTimer <= 0 && this.showArrows) { this.arrowTimer = 0.12; this.updateArrows(); }
+    this.arrows.mesh.visible = this.showArrows;
+    if (this.arrowTimer <= 0 && this.showArrows) { this.arrowTimer = 0.12; this.arrows.update(this.surface, this.world.w, this.world.h); }
     this.springs.children.forEach((c, i) => {
       const s = this.world.sources[i];
       if (!s) return;
@@ -379,14 +372,12 @@ export class View {
 
   private updateWeather(dt: number, time: number, center: THREE.Vector3): void {
     const { rain } = this.world.climate;
-    const want = rain > 0 ? 0.45 + 0.55 * Math.min(1, rain / 0.008) : 0;
-    this.cloud += (want - this.cloud) * Math.min(1, dt * 1.5);
-    const sky = skyAt(this.world.rules.weather, this.world.climate);
-    this.shine(sky);
-    this.rain.update(time, center, rain, this.world.snowing, sky.light);
+    const { sky, moved } = this.day.update(dt, this.world.rules, this.world.climate, this.waterMat.uniforms.uLight!.value as THREE.Color);
+    if (moved) this.shadowsDirty = true;
+    const { to, wind } = fireWeather(this.world.climate);
+    this.fires.update(time, this.world.fire, [to[0] * wind, to[1] * wind], sky.light);
+    this.rain.update(time, center, rain, this.world.snowing, sky.light, [to[0] * wind, to[1] * wind]);
     const winter = this.world.climate.season === 'winter';
-    const lie = winter ? 1 : 0;
-    this.snow.value = Math.abs(lie - this.snow.value) < 0.01 ? lie : this.snow.value + (lie - this.snow.value) * Math.min(1, dt * 1.8);
     this.wetTimer -= dt;
     if (this.wetTimer > 0) return;
     this.wetTimer = 0.2;
@@ -395,30 +386,20 @@ export class View {
     const out = this.wetness.image.data as Uint8Array;
     // Vlhká zem tmavne podle nasycení; skála jen tam, kde po ní právě teče voda.
     for (let i = 0; i < n; i++) {
-      out[2 * i + 1] = !winter ? 0 : sea[i] || depth[i]! > 0.02 ? 255 : 240 * tracks[i]!;
-      out[2 * i] = 255 * Math.max(capacity[i]! > 0 ? Math.min(1, moisture[i]! / capacity[i]!) : 0, Math.min(0.8, depth[i]! * 250));
+      out[4 * i + 1] = !winter ? 0 : sea[i] || depth[i]! > 0.02 ? 255 : 240 * tracks[i]!;
+      out[4 * i] = 255 * Math.max(capacity[i]! > 0 ? Math.min(1, moisture[i]! / capacity[i]!) : 0, Math.min(0.8, depth[i]! * 250));
     }
+    this.paintScorch(out);
     this.wetness.needsUpdate = true;
   }
 
-  /** Světlo podle hodiny: přes den slunce, v noci slabý měsíc. */
-  private shine(sky: Sky): void {
-    const { sun, ambient, beam, cloud } = this;
-    const dir = new THREE.Vector3(...sky.dir);
-    if (dir.dot(beam) < SUN_STEP) {
-      beam.copy(dir);
-      sun.position.copy(sun.target.position).addScaledVector(beam, 60);
-      this.shadowsDirty = true;
-    }
-    sun.intensity = (sky.night ? 0.75 - 0.5 * cloud : 2.6 - 1.5 * cloud) * sky.beam;
-    if (sky.night) sun.color.set('#9db8ea'); else sun.color.set('#fff1d8').lerp(C('#ff9a55'), 0.75 * sky.low);
-    ambient.intensity = 0.62 + 0.88 * sky.light;
-    ambient.color.set('#5f7dbb').lerp(C('#cfe4f5'), sky.light);
-    ambient.groundColor.set('#1d2433').lerp(C('#6d6a4e'), sky.light);
-    this.backdrop.copy(SKY.night).lerp(SKY.day, sky.light).lerp(SKY.dusk, 0.7 * sky.low * (0.35 + 0.65 * sky.light)).lerp(SKY.rain.clone().multiplyScalar(0.12 + 0.88 * sky.light), cloud);
-    (this.waterMat.uniforms.uLight!.value as THREE.Color).setRGB(0.09, 0.14, 0.26).lerp(C('#ffffff'), sky.light).lerp(C('#ffc49a'), 0.3 * sky.low * sky.light);
-    this.lamps.value.set(...lamps(sky, this.world.climate.time));
-    this.sky.update(sky, cloud);
+  private scorchSeen = 0;
+  /** Spáleniště má roztřepený okraj. */
+  private paintScorch(out: Uint8Array): void {
+    const { fire, water: { nx, n }, w } = this.world;
+    if (!fire || fire.scorchRev === this.scorchSeen) return;
+    this.scorchSeen = fire.scorchRev;
+    for (let i = 0; i < n; i++) { const s = fire.scorch[Math.floor(i / nx / SUB) * w + Math.floor((i % nx) / SUB)]!; out[4 * i + 2] = s === 0 ? 0 : 255 * Math.min(1, s * (0.75 + 0.5 * hash(i, 5))); }
   }
 
   private rebuildRocks(): void {
@@ -447,25 +428,6 @@ export class View {
       g.add(ring, new THREE.Mesh(new THREE.OctahedronGeometry(size).scale(1, 1.5, 1), drop));
       this.springs.add(g);
     }
-  }
-
-  private updateArrows(): void {
-    let n = 0;
-    const m = new THREE.Matrix4();
-    for (let y = 1; y < this.world.h - 1; y++) {
-      for (let x = 1; x < this.world.w - 1; x++) {
-        const a = this.surface.arrow(x, y);
-        if (!a) continue;
-        const s = THREE.MathUtils.clamp(0.35 + a.speed * 0.35, 0.35, 0.95);
-        const f = new THREE.Vector3(a.u, a.slope, a.v).normalize();
-        const side = new THREE.Vector3(-a.v, 0, a.u);
-        const up = new THREE.Vector3().crossVectors(side, f);
-        m.makeBasis(f.multiplyScalar(s), up, side.multiplyScalar(s)).setPosition(a.x, a.h + 0.07, a.y);
-        this.arrows.setMatrixAt(n++, m);
-      }
-    }
-    this.arrows.count = n;
-    this.arrows.instanceMatrix.needsUpdate = true;
   }
 
   /** Obraz jednotky ještě dojíždí na místo, kde v simulaci už stojí. */
@@ -541,19 +503,16 @@ export class View {
     (this.tiles.material as THREE.Material).dispose();
     this.atlas.texture.dispose();
     this.wetness.dispose();
+    this.fires.dispose();
     this.rain.dispose();
-    this.sky.dispose();
+    this.day.view.dispose();
   }
 }
 
 const GRASS = [new THREE.Color('#6f8f4a'), new THREE.Color('#7a9a4c'), new THREE.Color('#86a251'), new THREE.Color('#94a75b'), new THREE.Color('#a3a968'), new THREE.Color('#b0ab7c')];
-/** Tráva je na jaře svěží a na podzim žloutne. */
-const MEADOW = { spring: new THREE.Color(0.94, 1.1, 0.8), summer: new THREE.Color(1, 1, 1), autumn: new THREE.Color(1.14, 0.98, 0.82), winter: new THREE.Color(1.05, 0.95, 0.88) };
 const ROCKY = new THREE.Color('#96918a');
 const PEAK = new THREE.Color('#d9dadb');
 const LOW = new THREE.Color('#5d6a45');
-/** Kresba jednotlivých půd; půda bez barvy je tráva. */
-const SOIL_SURFACE: Record<string, Surface> = { pisek: Surface.Sand, jil: Surface.Clay, ubity_jil: Surface.Packed, skala: Surface.Rock };
 const CLIFF = new THREE.Color('#857a6b');
 const DIRT = new THREE.Color('#93825a');
 const SAND = new THREE.Color('#c9b98a');
@@ -660,14 +619,6 @@ function slantedTile(world: World, x: number, y: number, emit: (p: [number, numb
   }
 }
 
-function arrowGeometry(): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  const p = [-0.45, 0.06, 0.1, 0.06, 0.1, -0.06, -0.45, -0.06, 0.1, 0.2, 0.45, 0, 0.1, -0.2];
-  const v: number[] = [];
-  for (const i of [0, 1, 2, 0, 2, 3, 4, 5, 6]) v.push(p[i * 2]!, 0, p[i * 2 + 1]!);
-  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  return g;
-}
 
 /** Zvýraznění čtverců a bodů mřížky pod nástrojem. */
 export class Overlay {
@@ -710,7 +661,25 @@ export class Overlay {
     this.wire.geometry.setAttribute('position', new THREE.Float32BufferAttribute(l, 3));
   }
 
+  private gridKey = '';
+  private readonly net = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#4d5a33', transparent: true, opacity: 0.45 }));
+  /** Čáry mezi čtverci po celé pevnině. */
+  showGrid(world: World, on: boolean): void {
+    this.net.visible = on;
+    const key = on ? `${world.rev.terrain},${world.w},${world.h}` : '';
+    if (!on || (this.gridOf === world && key === this.gridKey)) return;
+    [this.gridOf, this.gridKey] = [world, key];
+    const l: number[] = [];
+    for (let y = 1; y < world.h; y++) for (let x = 1; x < world.w; x++) for (const [a, b] of [[x + 1, y], [x, y + 1]] as const) if (a < world.w && b < world.h) l.push(x, world.vertexHeight(x, y) + 0.03, y, a, world.vertexHeight(a, b) + 0.03, b);
+    this.net.geometry.dispose();
+    this.net.geometry = new THREE.BufferGeometry();
+    this.net.geometry.setAttribute('position', new THREE.Float32BufferAttribute(l, 3));
+  }
+  private gridOf: World | null = null;
+
   constructor() {
+    this.net.frustumCulled = this.net.visible = false;
+    this.group.add(this.net);
     this.lines.renderOrder = this.points.renderOrder = 5;
     this.lines.frustumCulled = this.points.frustumCulled = false;
     this.wire.renderOrder = 5;

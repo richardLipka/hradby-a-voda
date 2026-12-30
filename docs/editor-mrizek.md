@@ -38,6 +38,22 @@ Zakulacení čtverce do kruhu, šum, vír, ohnutí do oblouku, vlny, zvětšení
 Kdyby některá buňka přestala být vypuklá, editor všem deformacím společně ubere sílu a napíše, na kolik procent.
 Uvolnění vrátí uzel zpátky, pokud by krok buňku pokazil.
 
+### Místní úpravy
+
+Mění křivost jen v kruhu kolem místa, kam se klikne; zbytek sítě zůstane, jak je. Nejlíp jsou vidět od rovných čtverců (tlačítko **Začít od rovných čtverců**).
+
+| Úprava | Co udělá |
+|---|---|
+| Táhnout | posune kus sítě za myší |
+| Vír | stočí ji kolem středu |
+| Vydout, Stáhnout | buňky ve středu zvětší nebo zmenší |
+| Zlom | zalomí řady podél tažené čáry |
+| Posuv | posune jednu stranu čáry proti druhé |
+| Uzavřená smyčka | ohne řady do kruhů kolem středu |
+| Narovnat, Vyhladit | vrátí čtverce, uklidí zmačkané buňky |
+
+Dosah a síla se nastavují, náhled je pod myší a každá úprava jde ze seznamu smazat. Když by se buňka překlopila, síla se ubere. Kód je v [mistni.ts](../src/sit/mistni.ts).
+
 ## Srovnání ukázek
 
 ![Ukázky](nepravidelna-sit/predvolby.svg)
@@ -87,7 +103,7 @@ Výšku mají uzly sítě, ve stejných úrovních jako body mapy v klasické h�
 | Nástroj | Co dělá |
 |---|---|
 | Zvednout, Snížit | štětec o jednu úroveň, Alt směr obrátí |
-| Srovnat | zem dostane výšku místa, kde tah začal |
+| Srovnat | tahem vybereš plochu; po puštění dostane výšku místa, kde tah začal (Esc výběr zruší) |
 | Vyhladit | uhladí schody a hrany |
 | Kopec | kopec nebo údolí, tažením hřeben; poloměr, výška, tvar, rovný vršek |
 | Koryto | tažením; dno klesá od vyššího konce k nižšímu, takže jím voda odteče |
@@ -95,6 +111,13 @@ Výšku mají uzly sítě, ve stejných úrovních jako body mapy v klasické h�
 
 K tomu jsou **Hotové terény** (kotlina s jezerem, hora s jezírkem, údolí s řekou, zvlněná krajina) a **Náhodná krajina**.
 Když se změní tvar sítě, terén zůstane na svém místě: posunuté rohy si výšku nechají, na jiné síti se přepočítá z posledního ručně upraveného terénu.
+
+### Nová mapa a krajina
+
+Dialog **Nová mapa** je společný editoru, městu i klasické hře ([landDialog.ts](../src/ui/landDialog.ts)). Umí prázdnou mapu zadané velikosti a 13 druhů krajiny:
+rovinu, ostrov, souostroví, pobřeží, údolí s řekou, lagunu, sopku, pahorkatinu, jezera, fjordy, kaňon, hory a poušť.
+Tvar počítá [landscape.ts](../src/sim/landscape.ts) jako funkci místa, takže stejný kód slouží čtvercům i křivé síti.
+Rostliny se sázejí podle výškových pásem; pásma, druhy a hustota se dají měnit. **Osázet krajinu** totéž udělá na hotové mapě. V editoru se rostliny nesází, ten ukládá jen tvar a terén.
 
 ## Voda
 
@@ -129,16 +152,15 @@ nebo ji z editoru pošle tlačítko **Stavět na téhle mapě**. Terén a voda s
 | Cesta | tažením; pod hradbou projde jen branou. Patří sem i náměstí, mozaiky a nábřeží |
 | Rostliny, Skála | jednotlivě i štětcem, stejné druhy a tvary jako v klasické hře |
 | Vybavení | po jednom, plot, pole nebo náhodně do okolí; také schody na hradby, pochodně a věci na nábřeží |
-| Dveře, Lodžie | dveře a zadní dvířka na zvolené zdi, lodžie do bloku domu |
+| Dveře a okna, Lodžie | dveře, dvířka, vrata nebo okno na zvolené zdi, další klik vystřídá tvar; lodžie do bloku domu |
 | Dělník | klik ho pošle na zem, na ochoz, do domu nebo těžit; pravé tlačítko totéž s kterýmkoli nástrojem |
 | Projít se (V) | pohled očima; WASD, mezerník skok, F létání, E otevře bránu |
 | Smazat | dům po patrech, hradbu, most nebo cestu; s klávesou Alt maže každý stavební nástroj |
 
 **Stejné ovládání jako klasická hra:** lišta, nástroje, jejich volby, počasí a voda jsou jeden společný kód
 ([page.ts](../src/ui/page.ts) kostra stránky, [menu.ts](../src/ui/menu.ts) nabídky). Změna v něm se projeví na obou stránkách.
-Co křivá síť ještě neumí, je zašedlé a řekne proč. Seznam je na jediném místě, v [dostupnost.ts](../src/sit/dostupnost.ts);
-až se věc doplní, stačí ji odtud škrtnout a dát jí obsluhu ve [stavitel.ts](../src/sit/stavitel.ts).
-Navíc je tu panel **Rozvržení města** a nástroje Vyhladit, Jezero a Vysušit.
+Panely **Mapa** a **Rozvržení města** a nástroje Vyhladit, Jezero a Vysušit jsou na obou. Kdyby něco na křivé síti nešlo,
+zapíše se to do [dostupnost.ts](../src/sit/dostupnost.ts), menu to zašedí a řekne proč. Okolí mapy (moře, přeteče, drží) se nastavuje jen na křivé síti, klasická mapa má kolem sebe vždy moře.
 
 **Zvětšit mapu** (tady i v editoru) přidá buňky na všechny strany nebo jedním směrem, až do 6 000 buněk. Staré buňky si nechají místo i číslo,
 takže město, terén a voda zůstanou, jak jsou ([rozsireni.ts](../src/sit/rozsireni.ts)). Poloměr nové sítě jde nastavit až na 40.
@@ -153,7 +175,6 @@ hlídají to testy [domů](../test/osada.test.ts) a [hradeb](../test/hradby-sit.
 
 **Meze:**
 
-- Chybí nástroje Vybrat, Příkop, Oříznout, Vyplnit, Terasy a Měřit, průběh dne a období, zásoby a šipky toku.
 - Dělník nechodí šikmo přes uzel, kde se nepotkávají čtyři buňky.
 - Kudy řeka poteče, se při rozvržení města jen odhaduje z tvaru dna. Když se terén nebo prameny změní potom, může voda zatéct i mezi domy.
 - Terén se nekontroluje proti stavbám: domy a hradby se na nový povrch samy usadí, i když je strmý.

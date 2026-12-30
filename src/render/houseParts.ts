@@ -2,7 +2,7 @@ import type { Paint } from './mosaicAtlas';
 import type { ArcadeEnds } from './arcades';
 import * as THREE from 'three';
 import { ARCADE_DEPTH } from '../sim/housePlan';
-import { isMasonry, SIDES, stepOf } from '../sim/houses';
+import { type DoorShape, isMasonry, SIDES, stepOf } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import type { World } from '../sim/world';
 import { hash, type MeshBuilder, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
@@ -29,7 +29,7 @@ const BLOOM = ['#c8463e', '#e0b03c', '#d77fa0'].map((c) => new THREE.Color(c));
 export const tint = (c: THREE.Color, k: number): THREE.Color => paint(c.clone().multiplyScalar(k), surfaceOf(c));
 
 /** Rovný kus zdi v jednom čtverci. */
-export interface Seg {
+export interface Seg { /** Tvar dveří, který na zeď vybral hráč. */ shape?: string;
   x: number;
   y: number;
   /** Pořadí strany v SIDES. */
@@ -443,6 +443,24 @@ export function dormerWindow(m: MeshBuilder, s: Seg, u: number, y0: number, y1: 
   panel(m, s, u - 0.005, u + 0.005, y0 + 0.014, y1 - 0.014, off + 0.016, FRAME);
 }
 
+/** Tvary dveří vybrané hráčem: jak vypadá jejich vršek. */
+const DOOR_TOPS: Record<DoorShape, ArchShape | 'flat'> = { rovne: 'flat', oblouk: 'round', lomeny: 'pointed', podkova: 'horseshoe', osli: 'keel' };
+export const doorTop = (shape: string | undefined): ArchShape | 'flat' | undefined => DOOR_TOPS[shape as DoorShape];
+/** Výška oblouku nad patou na jednotku šířky. */
+const RISE: Record<ArchShape, number> = { round: 0.5, pointed: 0.87, horseshoe: 0.88, keel: 0.82 };
+/** Ostění a dveře zvoleného tvaru; hi je vrchol otvoru. Vrací, kam až sahá rovná část. */
+export function doorLeaf(m: MeshBuilder, s: Seg, u: number, w: number, lo: number, hi: number, top: ArchShape | 'flat', off: number, rim: THREE.Color, leaf: THREE.Color): number {
+  if (top === 'flat') {
+    panel(m, s, u - w / 2 - 0.025, u + w / 2 + 0.025, lo, hi + 0.025, off, rim);
+    panel(m, s, u - w / 2, u + w / 2, lo, hi, off + 0.005, leaf);
+    return hi;
+  }
+  const spring = hi - w * RISE[top];
+  arched(m, s, u, w + 0.05, lo, spring, off, rim, top);
+  arched(m, s, u, w, lo, spring, off + 0.005, leaf, top);
+  return spring;
+}
+
 /** Vchod: prkenné dveře, klenuté dveře městského domu, nebo hradní portál; small = zadní dvířka. at = posun od středu čtverce. */
 export function doorway(m: MeshBuilder, w: World, s: Seg, rule: HouseStyleRule, mat: HouseMaterialRule, base: number, at: number, stairs = true, small = false): void {
   const castle = rule.look === 'castle' && !small;
@@ -451,7 +469,10 @@ export function doorway(m: MeshBuilder, w: World, s: Seg, rule: HouseStyleRule, 
   const u = s.mid + at;
   const masonry = isMasonry(mat);
   const wood = tint(TIMBER, castle ? 0.95 : 1.15);
-  if (rule.look === 'desert') {
+  const chosen = doorTop(s.shape);
+  let straight = 0;
+  if (chosen) straight = doorLeaf(m, s, u, wide * 2, base, base + high, chosen, 0.027, masonry ? STONE : TIMBER, wood);
+  else if (rule.look === 'desert') {
     // Kachlové ostění a dveře pod podkovou.
     const spring = base + high - wide * 2.1;
     panel(m, s, u - wide - 0.06, u + wide + 0.06, base, base + high + 0.03, 0.024, masonry && rule.rank !== 'village' && !(rule.rank === 'church' && mat.style === 'mud') ? TILE : PLANKS);
@@ -465,7 +486,7 @@ export function doorway(m: MeshBuilder, w: World, s: Seg, rule: HouseStyleRule, 
     panel(m, s, u - wide - 0.025, u + wide + 0.025, base, base + high + 0.025, 0.026, masonry ? STONE : TIMBER);
     panel(m, s, u - wide, u + wide, base, base + high, 0.032, wood);
   }
-  const top = base + high - (rule.look === 'desert' ? wide * 1.6 : masonry ? wide : 0);
+  const top = chosen ? straight : base + high - (rule.look === 'desert' ? wide * 1.6 : masonry ? wide : 0);
   if (castle) {
     panel(m, s, u - 0.005, u + 0.005, base, base + high - 0.01, 0.036, DARK);
     for (const y of [0.12, 0.34]) panel(m, s, u - wide, u + wide, base + y, base + y + 0.022, 0.035, DARK);
@@ -526,14 +547,16 @@ export function shifted(s: Seg, u0: number, u1: number, off: number): Seg {
 
 /** Prosté dveře v patře: na arkádu, na balkon a na terasu. */
 export function plainDoor(m: MeshBuilder, s: Seg, u: number, y0: number, masonry: boolean, desert: boolean): void {
-  if (masonry) {
+  const chosen = doorTop(s.shape);
+  if (chosen) doorLeaf(m, s, u, 0.12, y0, y0 + 0.36, chosen, 0.018, masonry ? STONE : TIMBER, masonry ? TIMBER : tint(TIMBER, 1.3));
+  else if (masonry) {
     arched(m, s, u, 0.16, y0, y0 + 0.28, 0.018, STONE, desert ? 'keel' : 'round');
     arched(m, s, u, 0.12, y0, y0 + 0.28, 0.022, TIMBER, desert ? 'keel' : 'round');
   } else {
     panel(m, s, u - 0.08, u + 0.08, y0, y0 + 0.4, 0.018, TIMBER);
     panel(m, s, u - 0.06, u + 0.06, y0, y0 + 0.38, 0.022, tint(TIMBER, 1.3));
   }
-  panel(m, s, u - 0.003, u + 0.003, y0, y0 + 0.32, 0.026, DARK);
+  panel(m, s, u - 0.003, u + 0.003, y0, y0 + (chosen ? 0.24 : 0.32), 0.026, DARK);
 }
 
 const bays = (u0: number, u1: number): number => Math.max(2, Math.round((u1 - u0) / 0.34));

@@ -83,7 +83,7 @@ export function nahrad(o: Obec, i: number, zmena: Partial<Structure>): void {
   for (const b of stavba(o, i)) o.hradby.set(b, { ...o.hradby.get(b)!, s });
 }
 
-export interface Prani extends BuildSpec { /** Brána: natočit napříč k tomu, co by si vybrala sama. */ napric?: boolean }
+export interface Prani extends BuildSpec { /** Brána: natočit napříč k tomu, co by si vybrala sama. */ napric?: boolean; /** Věž rovnou jako trosky. */ ruined?: boolean }
 const PROC: Record<Druh, string> = {
   wall: 'Tahle hradba už tu stojí, nebo je místo obsazené.',
   tower: 'Tady věž stát nemůže, místo je obsazené.',
@@ -92,7 +92,7 @@ const PROC: Record<Druh, string> = {
 };
 
 /** Postaví díl podle pravidel hry; vrátí důvod, proč to nejde. */
-export function postavHradbu(os: Osada, o: Obec, i: number, type: Druh, { napric, ...prani }: Prani): string | null {
+export function postavHradbu(os: Osada, o: Obec, i: number, type: Druh, { napric, ruined, ...prani }: Prani): string | null {
   const m = os.mapka([i])!;
   const t = m.pole[0]!;
   const velka = (type === 'tower' || type === 'gate') && prani.size === 2;
@@ -107,7 +107,7 @@ export function postavHradbu(os: Osada, o: Obec, i: number, type: Druh, { napric
     const druhy = pred.map((s) => s?.kind);
     const [n, bylo] = [os.nalozeno!, stav(w, m, os.nalozeno!)];
     w.events.length = 0;
-    w.apply({ type: 'build', structure: type, tiles: [od], spec, free: true });
+    w.apply({ type: 'build', structure: type, tiles: [od], spec, ruined: type === 'tower' && ruined === true, free: os.zdarma });
     const s = w.structures[od];
     if (!s || s === pred[od] || s.type !== type) { proc = w.events[0]?.text ?? proc; continue; }
     const cast = m.bunka[od]! < 0 ? null : clenove(os, { b: m.bunka[od]!, r: m.rot[od]! }, s);
@@ -118,6 +118,7 @@ export function postavHradbu(os: Osada, o: Obec, i: number, type: Druh, { napric
     const nove: Structure = { ...s, at: [0, 0] };
     for (const c of cast) o.hradby.set(c.b, { hlavni: cast.find((k) => k.at[0] === 0 && k.at[1] === 0)!.b, rot: c.rot, at: c.at, s: nove });
     vratZmeny(os, m, o, w, n, bylo);
+    os.zaplat(o, w);
     prevezmi(os, o, w, m.bunka, druhy, cast.map((c) => c.b));
     srovnejOchozy(os, o);
     uklid(os, o);
@@ -161,6 +162,7 @@ export function smazHradbu(os: Osada, o: Obec, i: number): boolean {
 /** Padací mosty, kterým zmizela opora, spadnou. Vrátí, kolik jich bylo. */
 export function uklid(os: Osada, o: Obec): number {
   let n = 0;
+  for (const b of [...o.trosky]) if (!o.domy.has(b)) o.trosky.delete(b);
   for (const [b, d] of [...o.hradby]) {
     if (d.s.type !== 'bridge') continue;
     const m = os.mapka([b])!;

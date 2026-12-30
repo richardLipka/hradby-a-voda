@@ -45,6 +45,9 @@ export type MoundForm = 'cone' | 'dome' | 'peak';
 export interface Mound { /** Poloměr paty ve čtvercích. */ radius: number; /** Výška v úrovních, záporná vyhloubí údolí. */ height: number; /** Jaký díl poloměru zabere rovný vršek, 0 až 0.9. */ flat: number; form: MoundForm }
 
 /** O kolik úrovní se zvedne bod ve vzdálenosti d od středu; ještě nezaokrouhleno. */
+/** Nové úrovně bodů, když se každý srovná k průměru svých sousedů. */
+export const smoothed = (levels: ArrayLike<number>, verts: readonly number[], around: (v: number) => readonly number[]): number[] => verts.map((v) => { const l = around(v); return l.length === 0 ? levels[v]! : clamp(Math.round((levels[v]! + l.reduce((n, o) => n + levels[o]!, 0)) / (l.length + 1))); });
+
 export function moundLift(m: Mound, d: number): number {
   const top = m.radius * m.flat;
   const t = d <= top ? 0 : (d - top) / (m.radius - top);

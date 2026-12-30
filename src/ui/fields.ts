@@ -1,8 +1,12 @@
 import { el } from './dom';
+import { actionPicture } from './pictures';
 
 /** Ovládací prvky panelu nástroje. Popisek je vždycky vlevo nahoře a hodnota vpravo, aby šel panel přelétnout očima. */
 
-export type Items<T> = readonly (readonly [T, string])[];
+/** Hodnota, popisek a případně obrázek z pictures.ts (hotové SVG, žádný text od hráče). */
+export type Items<T> = readonly (readonly [T, string, string?])[];
+/** Obrázek volby; je jen ozdobou popisku vedle něj. */
+export function image(svg: string): HTMLElement { const e = el('span', { className: 'icon' }); e.innerHTML = svg; return e; }
 /** Proč možnost nejde vybrat; null = jde. Nedostupná zůstane vidět, jen zašedne. */
 export type Off<T> = (v: T) => string | null;
 const free = (): null => null;
@@ -17,11 +21,12 @@ export function select<T>(label: string, value: T, items: Items<T>, set: (v: T) 
 
 /** Tlačítka vedle sebe, z nichž platí jedno: na dvě až šest krátkých možností, které je dobré vidět najednou. */
 export function segments<T>(label: string, value: T, items: Items<T>, set: (v: T) => void, columns = items.length, off: Off<T> = free): HTMLElement {
-  const buttons = items.map(([v, name]) => el('button', { type: 'button', onclick: () => { mark(v); set(v); } }, name));
+  const pictured = items.some(([, , svg]) => svg);
+  const buttons = items.map(([v, name, svg]) => el('button', { type: 'button', onclick: () => { mark(v); set(v); } }, ...(svg ? [image(svg)] : []), ...(pictured ? [el('span', {}, name)] : [name])));
   buttons.forEach((b, i) => lock(b, off(items[i]![0])));
   const mark = (now: T): void => buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(items[i]![0] === now)));
   mark(value);
-  const row = el('div', { className: 'segments', role: 'group', ariaLabel: label }, ...buttons);
+  const row = el('div', { className: pictured ? 'segments pictured' : 'segments', role: 'group', ariaLabel: label }, ...buttons);
   row.style.setProperty('--n', String(columns));
   return label ? el('div', { className: 'field' }, el('span', {}, label), row) : row;
 }
@@ -39,9 +44,9 @@ export function chips<T>(label: string, value: T, items: readonly (readonly [T, 
   return el('div', { className: 'field' }, el('span', {}, label), el('div', { className: 'chipset', role: 'group', ariaLabel: label }, ...buttons));
 }
 
-export function check(label: string, value: boolean, set: (v: boolean) => void, off: string | null = null): HTMLElement {
+export function check(label: string, value: boolean, set: (v: boolean) => void, off: string | null = null, svg?: string): HTMLElement {
   const e = el('input', { type: 'checkbox', checked: value, disabled: off !== null, onchange: () => set(e.checked) });
-  return el('label', { className: 'check', title: off ?? '' }, e, ' ', label);
+  return el('label', { className: 'check', title: off ?? '' }, e, ' ', ...(svg ? [image(svg)] : []), label);
 }
 
 /** Posuvník; text je „Název: hodnota“, keys napoví klávesy. */
@@ -63,3 +68,8 @@ export function auto(label: string, byItself: string, value: number | null, star
 }
 
 export const pair = (...parts: HTMLElement[]): HTMLElement => el('div', { className: 'pair' }, ...parts);
+/** Tlačítko s příkazem; k známým příkazům přidá obrázek. */
+export function command(name: string, run: () => void, title = '', disabled = false): HTMLButtonElement {
+  const svg = actionPicture(name);
+  return el('button', { type: 'button', className: svg ? 'action' : '', title, disabled, onclick: run }, ...(svg ? [image(svg)] : []), el('span', {}, name));
+}

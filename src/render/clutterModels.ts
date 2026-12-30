@@ -17,6 +17,19 @@ import { QUAYSIDE } from './quayside';
  */
 export type { Look };
 
+const CHARCOAL = c('#231e1c');
+/** Hromádka popela a ohořelých trámů. */
+function burntHeap(m: MeshBuilder, seed: number, z: number, size: number): void {
+  m.prism(0, z, 9, 0.34 * size, 0.2 * size, -0.03, 0.035, (i) => tint(c('#77716b'), 0.75 + 0.35 * hash(seed, i, 7)), 0, false);
+  for (let i = 0; i < (size > 0.8 ? 6 : 4); i++) {
+    // Trámy leží zhruba jedním směrem přes sebe, jen poslední trčí.
+    const a = hash(seed, 9) * 6 + (hash(seed, i) - 0.5) * 1.5;
+    const l = (0.2 + 0.16 * hash(seed, i, 1)) * size;
+    const [x, y] = [(hash(seed, i, 2) - 0.5) * 0.42 * size, 0.035 + 0.022 * (i % 3)];
+    m.branch([x - Math.cos(a) * l, 0.025, z - Math.sin(a) * l * (size < 0.8 ? 0.6 : 1)], [x + Math.cos(a) * l, y + (i === 0 ? 0.14 : 0.02 * hash(seed, i, 3)), z + Math.sin(a) * l * (size < 0.8 ? 0.6 : 1)], 0.028, 0.017, tint(CHARCOAL, 0.8 + 0.7 * hash(seed, i, 4)), 5);
+  }
+}
+
 const SAMPLE_CLIMB: Climb = { d: 1, up: 1, along: [1, 0], face: 0, top: 1, foot: 0 };
 export const CLUTTER: Record<string, Draw> = {
   ...MONUMENTS,
@@ -172,6 +185,17 @@ export const CLUTTER: Record<string, Draw> = {
     if (hash(o.seed, 1) < 0.6) crate(m, -0.12, 0.12, 0.17, 0.15, 0.13, -0.15);
     sack(m, 0.09, 0.12, 0, 0.09, o.seed);
     sack(m, 0.24, 0.15, 0, 0.075, o.seed + 3);
+  },
+  // ------------------------------------------------ po požáru
+  ohorele_tramy(m, o) { burntHeap(m, o.seed, 0, 1); },
+  ohorele_u_zdi(m, o) { burntHeap(m, o.seed, 0.16, 0.55); },
+  plot_ohorely(m, o) {
+    for (let i = 0; i < 7; i++) {
+      const [x, r] = [-0.46 + i * 0.15, hash(o.seed, i)];
+      if (r < 0.25) { m.branch([x - 0.05, 0.012, 0.05], [x + 0.13, 0.016, -0.04], 0.013, 0.009, CHARCOAL, 4); continue; }
+      m.branch([x, -0.1, 0], [x + 0.05 * (r - 0.5), 0.06 + 0.17 * r, 0.05 * (hash(o.seed, i, 1) - 0.5)], 0.02, 0.008, tint(CHARCOAL, 0.8 + 0.6 * r), 4);
+    }
+    m.branch([-0.42, 0.13, 0.01], [-0.1, 0.02, 0.03], 0.012, 0.01, CHARCOAL, 4);
   },
   drevnik(m, o) {
     for (const x of [-0.33, 0.33]) m.box(x, 0.12, 0.03, 0.2, -0.08, 0.36, TIMBER);

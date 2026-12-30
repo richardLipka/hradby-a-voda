@@ -9,6 +9,9 @@ import { blossomed, detailCount, detailScale, DRY, GOLDEN, type Lod, ornament, t
 export const VARIANTS = 4;
 
 const BARK = new THREE.Color('#6b4f38');
+/** Zuhelnatělé dřevo je černé, suché naproti tomu šedohnědé. */
+const CHARRED = new THREE.Color('#1f1b1a');
+const ASH = new THREE.Color('#8b857f');
 const CUT = new THREE.Color('#d9b98a');
 const BROAD_H = [0.45, 0.65, 0.9, 1.2];
 const REED_H = [0.62, 0.76, 0.88, 1];
@@ -33,7 +36,7 @@ export function forestCrown(crown: CrownRule): CrownRule {
   return out;
 }
 
-export function treeGeometry(species: TreeRule, size: number, variant: number, state: TreeState, season: Season = 'summer', forest = false, lod: Lod = 0): THREE.BufferGeometry {
+export function treeGeometry(species: TreeRule, size: number, variant: number, state: TreeState, season: Season = 'summer', forest = false, lod: Lod = 0, burnt = false): THREE.BufferGeometry {
   const tall = forest && hasForestShape(species);
   const rule = tall ? { ...species, crown: forestCrown(species.crown) } : species;
   const m = new MeshBuilder();
@@ -46,11 +49,12 @@ export function treeGeometry(species: TreeRule, size: number, variant: number, s
   const p: Plant = {
     m, rule, size, seed, rnd, tall, lod,
     h: plantHeight(rule, size),
-    bark: state === 'dead' ? DRY : rule.bark ? new THREE.Color(rule.bark) : BARK,
+    burnt, bark: burnt ? CHARRED : state === 'dead' ? DRY : rule.bark ? new THREE.Color(rule.bark) : BARK,
     leaf: alive ? leafColor(rule, season, variant, rnd) : null,
     detail: detail ?? null,
   };
   if (reed) reeds(p, state);
+  else if (burnt && state !== 'stump') charred(p);
   else if (state === 'stump') stump(p, (0.035 + size * 0.014) * (rule.kind === 'shrub' || rule.kind === 'cactus' ? 0.5 : 0.85));
   else if (rule.crown.form === 'palm') palm(p);
   else if (rule.crown.form === 'cactus') cactus(p);
@@ -82,6 +86,32 @@ function stump({ m, rnd, bark, lod }: Plant, r: number): void {
     const t = (i + rnd(20 + i) * 0.6) * 2.1;
     m.branch([0, 0.03, 0], [Math.cos(t) * r * 2.4, -0.03, Math.sin(t) * r * 2.4], r * 0.5, r * 0.15, bark);
   }
+}
+
+/** Po požáru: tlustý černý kmen s ulomenou špičkou a pár pahýly větví, bez větviček. Na kůře a u paty je popel. */
+function charred({ m, rule, size, h, rnd, bark, lod, tall }: Plant): void {
+  const conifer = rule.crown.form === 'tiers';
+  const stems = (rule.crown.stems ?? 1) > 1 ? 3 : 1;
+  const sides = [7, 6, 4, 3][lod]!;
+  const top = h * (conifer ? 0.82 : stems > 1 ? 0.5 : 0.68) * (0.85 + 0.2 * rnd(1));
+  const r = (0.03 + size * 0.013) * (stems > 1 ? 0.55 : 1);
+  const shade = (i: number): THREE.Color => bark.clone().lerp(ASH, i % 3 === 0 ? 0.28 * rnd(10 + i) : 0.05);
+  for (let k = 0; k < stems; k++) {
+    const a = k * GOLDEN + rnd(2) * 6;
+    const lean: [number, number] = stems > 1 ? [Math.cos(a) * top * 0.4, Math.sin(a) * top * 0.4] : [(rnd(3) - 0.5) * 0.08, (rnd(4) - 0.5) * 0.08];
+    m.prism(0, 0, sides, r * 1.5, r * 0.55, -0.15, top, shade, 0, false, lean);
+    // Ulomená špička je šikmá, ne rovně uříznutá.
+    m.branch([lean[0], top - 0.03, lean[1]], [lean[0] + r * 0.7, top + r * 3, lean[1] - r * 0.4], r * 0.55, r * 0.08, bark, Math.min(4, sides));
+    const limbs = stems > 1 ? 1 : [3 + size * 2, 3 + size, 3, 2][lod]!;
+    for (let i = 0; i < limbs; i++) {
+      const f = (tall ? 0.55 : 0.38) + (0.55 - (tall ? 0.15 : 0)) * ((i + rnd(20 + i)) / limbs);
+      const b = i * GOLDEN + rnd(40 + i) * 1.5;
+      const l = h * (conifer ? 0.1 : 0.2) * (0.6 + 0.8 * rnd(60 + i));
+      const from: V3 = [lean[0] * f, top * f, lean[1] * f];
+      m.branch(from, [from[0] + Math.cos(b) * l, from[1] + l * (conifer ? 0.05 : 0.75), from[2] + Math.sin(b) * l], r * 0.45, r * 0.18, shade(i), Math.min(4, sides));
+    }
+  }
+  if (lod < 2) m.prism(0, 0, 7, r * 3.4, r * 1.6, -0.02, 0.025, (i) => ASH.clone().multiplyScalar(0.55 + 0.3 * rnd(80 + i)), 0, false);
 }
 
 /** Suché pahýly pod korunou, kam už v lese nedosáhne světlo. */
@@ -290,7 +320,7 @@ function silhouette(p: Plant, balls: { at: V3; rx: number; ry: number }[], lean:
 
 /** Trs rákosu: tenká stébla, dlouhé listy a na vrcholu laty nebo doutníky. */
 function reeds(p: Plant, state: TreeState): void {
-  const { m, rule, size, h, rnd, leaf, detail, lod } = p;
+  const { m, rule, size, h, rnd, bark, leaf, detail, lod } = p;
   const n = Math.max(2, Math.round((rule.crown.stems ?? 10) * [0.55, 0.7, 0.85, 1][size]! * [1, 1, 0.8, 0.5][lod]!));
   const thick = [1, 1.1, 1.5, 2.4][lod]!;
   const spread = h * rule.crown.width;
@@ -302,7 +332,7 @@ function reeds(p: Plant, state: TreeState): void {
     const tall = (state === 'stump' ? 0.12 : 1) * h * (0.72 + 0.28 * rnd(40 + i));
     const bend = tall * (0.05 + 0.13 * rnd(70 + i)) * (state === 'dead' ? 2.6 : 1);
     const tip: V3 = [foot[0] + Math.cos(a) * bend, tall, foot[2] + Math.sin(a) * bend];
-    const color = (leaf ? leaf(i) : DRY).clone().multiplyScalar(0.84 + 0.3 * rnd(100 + i));
+    const color = (leaf ? leaf(i) : p.burnt ? bark : DRY).clone().multiplyScalar(0.84 + 0.3 * rnd(100 + i));
     m.branch(foot, tip, 0.011 * thick, 0.005 * thick, color, [4, 3, 2, 2][lod]!);
     if (state === 'stump') continue;
     for (let k = 0; k < [2, 2, 1, 1][lod]!; k++) {

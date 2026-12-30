@@ -4,6 +4,8 @@ import { structuresGeometry } from '../render/structureModels';
 import { flowOf, type Rules, validateWalls, WALL_LIMITS, type WallRule } from '../sim/rules';
 import { type MapFile, World } from '../sim/world';
 import { el } from './dom';
+import { segments } from './fields';
+import { pics } from './pictures';
 import { MERLONS, type Merlon } from '../sim/walls';
 
 export interface WallEditorOptions {
@@ -67,11 +69,7 @@ export function wallEditor(dialog: HTMLDialogElement, o: WallEditorOptions): voi
       },
     }, '+ Přidat podle vybraného'));
 
-    const select = <T extends string>(label: string, value: T, items: [T, string][], set: (v: T) => void): HTMLElement => {
-      const e = el('select', { onchange: () => { set(items[e.selectedIndex]![0]); commit(); } }, ...items.map(([, n]) => el('option', {}, n)));
-      e.selectedIndex = items.findIndex(([v]) => v === value);
-      return el('label', {}, label, e);
-    };
+    const tiles = <T extends string>(label: string, value: T, group: string, items: [T, string][], set: (v: T) => void): HTMLElement => el('div', { className: 'sidebox' }, segments(label, value, pics(group, items), (v) => { set(v); commit(); }));
     const range = (label: string, value: number, [min, max]: readonly [number, number], step: number, unit: string, set: (v: number) => void): HTMLElement => {
       const show = (v: number): string => `${label}: ${v.toLocaleString('cs-CZ', { maximumFractionDigits: 2 })}${unit}`;
       const text = el('span', {}, show(value));
@@ -87,10 +85,10 @@ export function wallEditor(dialog: HTMLDialogElement, o: WallEditorOptions): voi
     };
     const L = WALL_LIMITS;
     const form = el('div', { className: 'form' },
-      pair(el('label', {}, 'Název', name), select('Zdivo', s.style, STYLES, (v) => { s.style = v; })),
+      el('label', {}, 'Název', name), tiles('Zdivo', s.style, 'zdivo', STYLES, (v) => { s.style = v; }),
       pair(color('Barva zdi', 'color'), color('Barva střech', 'accent')),
-      pair(select('Okraj ochozu', s.parapet, PARAPETS, (v) => { s.parapet = v; }), select('Vršek věží', s.top, TOPS, (v) => { s.top = v; })),
-      select('Tvar cimbuří', s.merlon ?? 'goticke', TEETH, (v) => { s.merlon = v; }),
+      tiles('Okraj ochozu', s.parapet, 'parapet', PARAPETS, (v) => { s.parapet = v; }), tiles('Vršek věží', s.top, 'vrsek', TOPS, (v) => { s.top = v; }),
+      tiles('Tvar cimbuří', s.merlon ?? 'goticke', 'cimburi', TEETH, (v) => { s.merlon = v; }),
       range('Pevnost', s.strength, L.strength, 1, '', (v) => { s.strength = v; }),
       el('h3', {}, 'Šířka (1 = celý čtverec)'),
       ...['Tenká zeď', 'Ochoz pro pěší', 'Ochoz pro povoz'].map((n, i) => range(n, s.widths[i]!, L.widths[i]!, 0.01, '', (v) => { s.widths[i] = v; })),

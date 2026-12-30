@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SEA_LEVEL, SUB, TICKS_PER_SECOND } from '../sim/constants';
 import type { World } from '../sim/world';
+import { Arrows } from '../render/arrows';
 import { waterMaterial } from '../render/waterMaterial';
 import { WaterSurface } from '../render/waterSurface';
 import { type Dno, type Krajina, stredBunky, type Teren } from './krajina';
@@ -25,8 +26,13 @@ export class VodaScena {
   zprava: () => void = () => {};
   private hlaseno = 0;
 
-  constructor(private readonly S: Scena) {
-    this.mat = rovny(waterMaterial(S.sun.position.clone().normalize()));
+  /** Šipky toku; kreslí se, jen když jsou zapnuté. */
+  sipky = false;
+  private smery: Arrows | null = null;
+  private sipkyV = -Infinity;
+
+  constructor(private readonly S: Scena, slunce: THREE.Vector3 = S.sun.position.clone().normalize()) {
+    this.mat = rovny(waterMaterial(slunce));
     this.voda = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
     this.voda.frustumCulled = false;
     this.voda.renderOrder = 1;
@@ -34,6 +40,9 @@ export class VodaScena {
     S.scene.add(this.voda, this.more, this.kameny);
     S.pred.push((t) => this.snimek(t));
   }
+
+  /** Barva světla dopadajícího na hladinu. */
+  get svetlo(): THREE.Color { return this.mat.uniforms.uLight!.value as THREE.Color; }
 
   /** Nová síť, nebo nová krajina na ní. */
   nova(k: Krajina): void {
@@ -46,6 +55,12 @@ export class VodaScena {
     this.voda.geometry.setAttribute('position', new THREE.BufferAttribute(this.hladina.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.voda.geometry.setAttribute('data', new THREE.BufferAttribute(this.hladina.data, 4).setUsage(THREE.DynamicDrawUsage));
     this.voda.geometry.setIndex(new THREE.BufferAttribute(this.hladina.index, 1));
+    if (this.smery) { this.S.scene.remove(this.smery.mesh); this.smery.mesh.geometry.dispose(); this.smery.mesh.dispose(); }
+    this.smery = new Arrows(k.w * k.h);
+    rovny(this.smery.mesh.material as THREE.Material);
+    this.smery.mesh.position.set(k.x0, 0, k.z0);
+    this.S.scene.add(this.smery.mesh);
+    this.sipkyV = -Infinity;
     this.stare = null;
     this.okoli();
     this.S.draw();
@@ -121,9 +136,10 @@ export class VodaScena {
       for (const b of this.hladina.changed) a.addUpdateRange(start[b]! * 4 * a.itemSize, (start[b + 1]! - start[b]!) * 4 * a.itemSize);
       a.needsUpdate = true;
     }
+    if (this.smery) { this.smery.mesh.visible = this.sipky; if (this.sipky && t - this.sipkyV > 120) { this.sipkyV = t; this.smery.update(this.hladina, this.krajina.w, this.krajina.h); } }
     this.mat.uniforms.uTime!.value = t / 1000;
     if (this.rychlost > 0 && t - this.hlaseno > 500) { this.hlaseno = t; this.zprava(); }
     // Dokud se něco hýbe nebo se vlní moře, kreslí se dál; prázdná suchá síť počítač nezatěžuje.
-    if (this.rychlost > 0 && (teren.okoli === 'more' || teren.prameny.size > 0 || teren.dest > 0 || water.volume() > 0.01)) this.S.draw();
+    if (this.rychlost > 0 && (teren.plyne || teren.okoli === 'more' || teren.prameny.size > 0 || teren.dest > 0 || water.volume() > 0.01 || (this.krajina.ohen && !this.krajina.ohen.idle))) this.S.draw();
   }
 }

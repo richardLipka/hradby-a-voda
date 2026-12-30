@@ -329,7 +329,9 @@ export function prikaz(os: Osada, o: Obec, bunky: readonly number[], f: (w: Worl
   if (typeof c === 'string') return c;
   for (const x of Array.isArray(c) ? c : [c]) w.apply(x);
   const duvod = w.events[0]?.text;
-  return vratZmeny(os, m, o, w, n, p, true) ? null : duvod ?? 'Tady to nejde.';
+  if (!vratZmeny(os, m, o, w, n, p, true)) return duvod ?? 'Tady to nejde.';
+  os.zaplat(o, w);
+  return null;
 }
 /** Políčko buňky na mapce. */
 export const policka = (m: Mapka, b: number): number => m.pole[m.vlastni.indexOf(b)]!;
@@ -347,7 +349,7 @@ export function smazMost(o: Obec, id: number): void {
 type Skupiny = Record<string, number[]>;
 export interface ZapisVrstev {
   mosty?: [b: number, r: number, v: Most['v']][]; veci?: Skupiny; ploty?: Skupiny; pole?: Skupiny; mozaiky?: [Mosaic, number[]][]; nabrezi?: Skupiny; paty?: [number, number][];
-  stromy?: [b: number, druh: string, velikost: number, semeno: number, ox: number, oy: number, stav: Tree['state'], les: number, meritko: number][]; skaly?: [number, number][];
+  stromy?: [b: number, druh: string, velikost: number, semeno: number, ox: number, oy: number, stav: Tree['state'], les: number, meritko: number, spaleny?: 1][]; skaly?: [number, number][];
   nahony?: [number, Nahon][]; rybniky?: [number, number, number][];
 }
 const tisic = (n: number): number => Math.round(n * 1000) / 1000;
@@ -357,7 +359,7 @@ export function zapisVrstev(o: Vrstvy): ZapisVrstev {
   for (const [b, z] of o.mozaiky) { const l = mozaiky.find((e) => sameMosaic(e[0], z)); if (l) l[1].push(b); else mozaiky.push([z, [b]]); }
   const out: ZapisVrstev = {
     mosty: [...o.mosty.values()].map(({ v, bunky }) => [bunky[0]!.b, bunky[0]!.r, v]), veci: skupiny(o.veci), ploty: skupiny(o.ploty), pole: skupiny(o.pole), mozaiky, nabrezi: skupiny(o.nabrezi),
-    paty: [...o.paty].map(([b, h]) => [b, tisic(h)]), stromy: [...o.stromy].flatMap(([b, l]) => l.map((t): NonNullable<ZapisVrstev['stromy']>[number] => [b, t.species, t.size, t.seed, tisic(t.ox), tisic(t.oy), t.state, t.forest ? 1 : 0, tisic(t.scale ?? 0)])),
+    paty: [...o.paty].map(([b, h]) => [b, tisic(h)]), stromy: [...o.stromy].flatMap(([b, l]) => l.map((t) => [b, t.species, t.size, t.seed, tisic(t.ox), tisic(t.oy), t.state, t.forest ? 1 : 0, tisic(t.scale ?? 0), ...(t.burnt ? [1] : [])] as NonNullable<ZapisVrstev['stromy']>[number])),
     skaly: [...o.skaly], nahony: [...o.nahony], rybniky: [...o.rybniky].map(([k, r]) => [k, r.b, r.d]),
   };
   return Object.fromEntries(Object.entries(out).filter(([, x]) => (Array.isArray(x) ? x.length : Object.keys(x).length) > 0));
@@ -402,9 +404,9 @@ export function nactiVrstvy(os: Osada, o: Obec, x: unknown): void {
   for (const [m, l] of radky(z.mozaiky)) if (typeof m === 'object' && m !== null && Array.isArray(l)) { const vzor = mosaicOf(m as Partial<Mosaic>); for (const b of l) if (cele(b, 0, n) && cesta(b)?.look === 'mosaic') o.mozaiky.set(b, vzor); }
   skupiny(z.nabrezi, n, (b, id) => { const h = Number(id); if (cele(h, MIN_LEVEL, MAX_LEVEL + 1) && cesta(b)?.quay) o.nabrezi.set(b, h); });
   for (const [b, h] of radky(z.paty)) if (cele(b, 0, n) && cislo(h)) o.paty.set(b, h);
-  for (const [b, species, size, seed, ox, oy, state, les, scale] of radky(z.stromy)) {
+  for (const [b, species, size, seed, ox, oy, state, les, scale, spaleny] of radky(z.stromy)) {
     if (!cele(b, 0, n) || !ma(rules.trees, species) || !cele(size, 0, 4) || !cislo(seed) || !cislo(ox) || !cislo(oy) || Math.max(Math.abs(ox), Math.abs(oy)) > 0.5 || !['alive', 'dead', 'stump'].includes(state as string)) continue;
-    o.stromy.set(b, [...o.stromy.get(b) ?? [], { species, size, seed, ox, oy, state: state as Tree['state'], wet: 0, ...(les ? { forest: true } : {}), ...(cislo(scale) && scale > 0 && scale <= 1 ? { scale } : {}) }]);
+    o.stromy.set(b, [...o.stromy.get(b) ?? [], { species, size, seed, ox, oy, state: state as Tree['state'], wet: 0, ...(les ? { forest: true } : {}), ...(cislo(scale) && scale > 0 && scale <= 1 ? { scale } : {}), ...(spaleny === 1 ? { burnt: true } : {}) }]);
   }
   for (const [b, k] of radky(z.skaly)) if (cele(b, 0, n) && cele(k, 1, 1000)) o.skaly.set(b, k);
   for (const [k, raw] of radky(z.nahony)) {

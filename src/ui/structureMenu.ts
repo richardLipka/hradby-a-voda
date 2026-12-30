@@ -1,8 +1,9 @@
+import { picture } from './pictures';
 import { type Merlon, MERLONS, hasMerlons, merlonOf, costOf, DOOR_AUTO, DOOR_NONE, doorChoices, canRoof, groundDoor, GATES, hasRoof, isPassage, isWaterGate, TOWERS, walkwayCost } from '../sim/walls';
 import { finishAt, bridgeTowerCost, towerRoof, sliceOf, towerAt, TOWER_HEIGHTS } from '../sim/viaducts';
 import type { Command, World } from '../sim/world';
 import { el } from './dom';
-import { select } from './fields';
+import { select, command, image } from './fields';
 
 export interface StructureMenuOptions {
   world: World;
@@ -17,6 +18,8 @@ export interface StructureMenuOptions {
   send: () => void;
 }
 
+/** Volba s obrázkem. */
+const pictured = (key: string, name: string, onclick: () => void): HTMLButtonElement => el('button', { type: 'button', className: 'action', onclick }, image(picture(key) ?? ''), name);
 /** Místní nabídka věže a brány: materiál, vrata a poslání dělníka. */
 export class StructureMenu {
   private box: HTMLElement | null = null;
@@ -76,7 +79,7 @@ export class StructureMenu {
     this.box.replaceChildren(el('strong', {}, title), el('label', {}, auto, ' Převzít materiál z hradby'), ...kinds, ...(note ? [el('small', {}, note)] : []), el('hr'));
     if (s.type === 'tower' && !s.ruined) this.box.append(...this.towerOptions(o, run));
     if (canRoof(s.type, s.size) && !s.ruined) this.box.append(el('div', { className: 'pair' }, ...([[true, 'Se střechou'], [false, 'Bez střechy']] as const).map(([on, name]) => {
-      const b = el('button', { onclick: () => run({ type: 'roof', tile, on }) }, name);
+      const b = pictured(`strecha.${on}`, name, () => run({ type: 'roof', tile, on }));
       b.setAttribute('aria-pressed', String(hasRoof(world.rules.walls[s.kind]!, s) === on));
       return b;
     })));
@@ -87,8 +90,8 @@ export class StructureMenu {
       const lane = el('input', { type: 'checkbox', checked: on, onchange: () => { run({ type: 'walkway', tile, on: lane.checked, free: o.free() }); } });
       this.box.append(el('label', {}, lane, ` Lávka na vratech${cost}`));
     }
-    if (main && isPassage(main)) this.box.append(el('button', { onclick: () => { this.close(); o.toggleGate(); } }, main.open ? 'Zavřít bránu' : 'Otevřít bránu'));
-    if (!s.ruined) this.box.append(el('button', { onclick: () => { this.close(); o.send(); } }, 'Poslat sem dělníka'));
+    if (main && isPassage(main)) this.box.append(command(main.open ? 'Zavřít bránu' : 'Otevřít bránu', () => { this.close(); o.toggleGate(); }));
+    if (!s.ruined) this.box.append(command('Poslat sem dělníka', () => { this.close(); o.send(); }));
   }
 
   /** Nabídka mostu přes údolí: padací díl a mostní věž. */
@@ -98,7 +101,7 @@ export class StructureMenu {
     const v = world.viaductAt(x, y)!;
     const title = world.spanRule(v).name;
     this.box!.setAttribute('aria-label', title);
-    const button = (name: string, f: () => void): HTMLElement => el('button', { onclick: () => { this.close(); f(); } }, name);
+    const button = (name: string, f: () => void): HTMLElement => command(name, () => { this.close(); f(); });
     const here = sliceOf(v, x, y) === v.draw;
     const tower = towerAt(v, x, y);
     const build = (high: number): HTMLElement => {
@@ -130,7 +133,7 @@ export class StructureMenu {
     const out: HTMLElement[] = [];
     if (world.rules.walls[s.kind]!.style !== 'wood') {
       out.push(el('div', { className: 'pair' }, ...([[true, 'Kulatá'], [false, 'Hranatá']] as const).map(([round, name]) => {
-        const b = el('button', { onclick: () => run({ type: 'tower', tile, round, free: o.free() }) }, name);
+        const b = pictured(`kulata.${round}`, name, () => run({ type: 'tower', tile, round, free: o.free() }));
         b.setAttribute('aria-pressed', String(s.round === round));
         return b;
       })));

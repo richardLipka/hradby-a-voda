@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { noDoor } from '../sim/houses';
+import { noDoor, openingAt, type WindowShape } from '../sim/houses';
 import { ARCADES, arcadeFrom } from '../sim/housePlan';
-import { courtyards, cutAt, type Exit, exitsOf, houseCovers, housesMeet, houseStyle, inBody, isHouseTower, isMasonry, isShed, stuffOf, unitBase, unitTiles, NO_PLASTER, type Lean, SIDES, soleOf } from '../sim/houses';
+import { courtyards, cutAt, type Exit, exitsOf, houseCovers, housesMeet, houseStyle, inBody, isHouseTower, isMasonry, isShed, stuffOf, unitBase, unitTiles, NO_PLASTER, type Lean, SIDES, soleOf, stepOf } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import { roadAt, roadTouch } from '../sim/roads';
 import { isMiddle } from '../sim/viaducts';
@@ -11,9 +11,9 @@ import { surfaceFor } from './surfaces';
 import { churchModel, kasbahBand } from './church';
 import { chapelColor, chapelKind, chapelWall, chapelWindow } from './chapel';
 import { sahelColor, sahelTrim, sahelWindow, toron } from './sahel';
-import { arcade, ARCADE_DEPTH, arcadePlate, balcony, bayAt, block, doorway, FOUNDATION, hallGlass, oriel, panel, plainDoor, PLINTH, type Seg, segOf, shifted, shop, sign, spot, STONE, tallWindow, TIMBER, tint, variantOf, windowKind, windows, type WindowStyle } from './houseParts';
+import { arcade, ARCADE_DEPTH, arcadePlate, balcony, bayAt, block, doorway, FOUNDATION, hallGlass, oriel, panel, plainDoor, PLINTH, type LoopKind, type Seg, segOf, shifted, shop, sign, spot, STONE, tallWindow, TIMBER, tint, variantOf, windowKind, type WindowKind, windows, type WindowStyle } from './houseParts';
 import { gateway, grandWindow, outerCorner, plankWall, quoins, shedTrim, wayEnd, type WayStyle, wayTunnel } from './gates';
-import { groundLook, groundWall } from './groundFloor';
+import { groundLook, groundWall, groundWindow } from './groundFloor';
 import { houseRoof, terraceDoor, wallGable } from './houseRoof';
 import { porchModel, recessed } from './porch';
 import { barnWall, clothPoles, craftYard, dryLoft, hayloft, loadCrane, millBody, shopSign, townWork, turret, waterGate, waterHall, workWall } from './craftModels';
@@ -23,6 +23,12 @@ import { type ArcadeEnds, ARCADE_MIN, type End, endOf, endsFrom } from './arcade
 import { cutFront, cutRoom, doorSide, extrasOf, lookOf } from './loggia';
 import { frontKey, waterfront } from '../sim/waterfront';
 import { housePlan, isFlat, materialAt, planKey } from '../sim/housePlan';
+
+/** Okna z nabídky nástroje a jejich podoba v houseParts. */
+const OWN_WINDOWS: Record<Exclude<WindowShape, 'velke' | 'kovana' | 'hruba' | 'masrabija'>, WindowKind | LoopKind> = {
+  okenice: 'shutters', kridla: 'double', vysoke_bile: 'sash', male: 'small', oblouk: 'arch', kriz: 'cross', sdruzene: 'paired', gotika: 'gothic', bifora: 'bifora',
+  podkova: 'horseshoe', ajimez: 'ajimez', mriz: 'lattice', strilna: 'slit', strilna_kriz: 'crosslet', strilna_klic: 'keyhole',
+};
 
 /**
  * Dům přes libovolný počet čtverců. Nic z jeho vzhledu se neukládá: obrys každého podlaží se odvodí ze sousedů,
@@ -222,6 +228,13 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
   };
   /** Zazdil hráč zeď i s okny? */
   const blind = (s: Seg, k: number): boolean => w.structureAt(s.x, s.y)!.house!.doors?.some((e) => e.d === s.d && e.k === k && e.kind === 'slepa') ?? false;
+  /** Okna, která si na zeď vybral hráč; bez tvaru je vybere dům jako jinde. */
+  const chosenWindows = (s: Seg, shape: string | undefined, look: WindowStyle, y0: number, solid: boolean): void => {
+    const places = s.len > 0.72 ? [s.mid - 0.22, s.mid + 0.22] : [s.len / 2];
+    if (shape === 'velke') { const w0 = Math.min(0.3, s.len - 0.1); if (w0 > 0.12) tallWindow(m, s, s.len / 2, w0, y0 + 0.1, y0 + h - 0.07, look.variant, desert); return; }
+    if (shape === 'kovana' || shape === 'hruba' || shape === 'masrabija') { for (const u of places) if (u > 0.15 && u < s.len - 0.15) groundWindow(m, s, shape === 'kovana' ? 'mriz' : shape, look.variant, u, y0, shutter, solid); return; }
+    windows(m, s, { ...look, kind: OWN_WINDOWS[shape as keyof typeof OWN_WINDOWS] ?? look.kind }, y0, false, false, places);
+  };
   const shoreAt = (s: Seg, kind: 'kolo' | 'molo' | 'lavka'): boolean => w.structureAt(s.x, s.y)!.house!.shore?.some((e) => e.d === s.d && e.kind === kind) ?? false;
   const yardCraft = rule.rank === 'village' && plan.craft !== null && !plan.shed && !['stodola', 'vodni_mlyn', 'vetrny_mlyn'].includes(plan.craft);
   const barn = plan.craft === 'stodola';
@@ -263,6 +276,8 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
   for (let k = 0; k < top; k++) {
     const y0 = base + k * h;
     for (const s of segs[k]!) {
+      const own = s.cut || s.party ? null : openingAt(w, s.x, s.y, s.d, k);
+      if (own?.shape && own.kind !== 'okno') s.shape = own.shape;
       const part = plan.partAt(s.x, s.y)!;
       const mat = materialAt(w, s.x, s.y, k);
       const masonry = isMasonry(mat);
@@ -272,10 +287,11 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       if (plan.shed) {
         plankWall(m, s, y0, y0 + h, c, seed);
         if (s.party || against) continue;
-        const own = s === door ? plan.door! : more.get(s);
-        if (!own) shedTrim(m, s, y0, y0 + h, seed);
-        else if (own.kind === undefined || own.kind === 'vrata') gateway(m, w, s, rule, mat, base, s.mid);
-        else doorway(m, w, s, rule, mat, base, 0, true, own.kind === 'dvirka');
+        const entry = s === door ? plan.door! : more.get(s);
+        if (own?.kind === 'okno') chosenWindows(s, own.shape, { rule, kind: windowKind(rule, mat, 1, 2, seed), variant: variantOf(seed, k), shutter }, y0, masonry);
+        else if (!entry) shedTrim(m, s, y0, y0 + h, seed);
+        else if (entry.kind === undefined || entry.kind === 'vrata') gateway(m, w, s, rule, mat, base, s.mid);
+        else doorway(m, w, s, rule, mat, base, 0, true, entry.kind === 'dvirka');
         continue;
       }
       const way = k === 0 ? mouths.get(s) : undefined;
@@ -333,6 +349,11 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       }
       const front = against || yard ? undefined : fronts.get(frontKey(s.x, s.y, s.d));
       const gate = front !== undefined && shoreAt(s, 'molo');
+      if (own?.kind === 'okno' && !(k === 0 && shoreAt(s, 'kolo'))) {
+        if (k === 0 && front && walk?.kind === 'water') waterWalk(m, w, s, walkEnds(0, s), base, c, false);
+        chosenWindows(s, own.shape, own.shape ? look : { ...look, kind: windowKind(rule, mat, Math.max(1, k), Math.max(2, part.n), seed) }, y0, masonry);
+        continue;
+      }
       if (blind(s, k)) { if (k === 0 && front && walk?.kind === 'water') waterWalk(m, w, s, walkEnds(0, s), base, c, false); continue; }
       if (front && walk?.kind === 'water') {
         // Arkáda nad vodou stojí na pilířích ze dna, nad ní může být ještě lodžie.
@@ -447,11 +468,13 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       const exit = exitAt(s);
       const way = walk || (next && next.n === k) || plan.bridge(s.x, s.y, s.d) === k || (exit && exit.h >= y0 - 0.03 && exit.h < y0 + h - 0.03);
       const end = (right: boolean): End => endOf(around[k]!, s, right, (q) => (bulges(q) ? 1 : null)) ?? { kind: 'open', ext: 0, cap: false };
-      cutFront(m, s, y0, h, { ...o, rail: k > 0 && !way, out: s.len > ARCADE_MIN && bulges(s) && !way ? endsFrom(s.len, end(false), end(true)) : null });
-      if (k === 0 && s.len > 0.45 && !walk) {
+      // Na kraji mostu je za podlahou jen vzduch: zábradlí místo schodů.
+      const foot = spot(s, s.mid, 0, 0.15);
+      const brink = k === 0 && span !== null && (!w.isLand(s.x + dx, s.y + dy) || (w.viaductAt(s.x + dx, s.y + dy) !== span && base - w.ground(foot[0], foot[2]) > 0.3));
+      cutFront(m, s, y0, h, { ...o, rail: (k > 0 && !way) || brink, out: s.len > ARCADE_MIN && bulges(s) && !way ? endsFrom(s.len, end(false), end(true)) : null });
+      if (k === 0 && s.len > 0.45 && !walk && !brink) {
         // Schody z ulice do otevřeného přízemí.
-        const p = spot(s, s.mid, 0, 0.15);
-        const drop = base + 0.05 - w.ground(p[0], p[2]);
+        const drop = base + 0.05 - stepOf(w, s.x, s.y, foot[0], foot[2]);
         const n = Math.min(6, Math.ceil(drop / 0.12) - 1);
         if (!w.isLand(s.x + dx, s.y + dy) || !w.structureAt(s.x + dx, s.y + dy)) for (let i = 1; i <= n; i++) block(m, s, s.mid - 0.26, s.mid + 0.26, 0, 0.09 * i, soleOf(w, s.x, s.y), base + 0.05 - (drop * i) / (n + 1), tint(PLINTH, 1 + 0.03 * i));
       }

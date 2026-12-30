@@ -224,7 +224,7 @@ describe('dlažba, nábřeží a domy u vody', () => {
 });
 
 describe('ruční dveře a lodžie na síti', () => {
-  it('dveře jsou na zdi, na kterou se kliklo, a druhým kliknutím zmizí', () => {
+  it('dveře jsou na zdi, na kterou se kliklo, a volba podle domu je zase vezme', () => {
     const g = kriva(6);
     const { os, o } = kraj(g);
     const b = nejblizsiBunka(g, 0, 0);
@@ -235,7 +235,7 @@ describe('ruční dveře a lodžie na síti', () => {
       expect(dvere(os, o, z, 'dvirka').proc).toBeNull();
       expect(o.domy.get(b)!.doors).toEqual([{ d: (e + 3) % 4, k: 0, kind: 'dvirka' }]);
       expect(znovu(os, o)).toEqual(o);
-      expect(dvere(os, o, z, 'dvirka').proc).toBeNull();
+      expect(dvere(os, o, z, null).proc).toBeNull();
       expect(o.domy.get(b)!.doors ?? []).toEqual([]);
     }
   });

@@ -170,11 +170,11 @@ describe('dělníci na síti', () => {
     expect(p.tezit(u, a)).toBe(true);
     for (let i = 0; i < 600; i++) p.krok(0.05);
     expect([a, b].map((c) => o.stromy.get(c)![0]!.state)).toEqual(['stump', 'stump']);
-    expect(p.zasoby.drevo).toBeGreaterThan(0);
+    expect(o.natezeno.wood).toBeGreaterThan(0);
     expect(p.tezit(u, kamen)).toBe(true);
     for (let i = 0; i < 400; i++) p.krok(0.05);
-    expect(p.zasoby.kamen).toBeGreaterThan(3);
-    expect(o.skaly.get(kamen)).toBe(60 - p.zasoby.kamen);
+    expect(o.natezeno.stone).toBeGreaterThan(3);
+    expect(o.skaly.get(kamen)).toBe(60 - o.natezeno.stone!);
     const q = new Postavy(os, () => o);
     q.nacti(JSON.parse(JSON.stringify(p.zapis())));
     expect(q.zapis()).toEqual(p.zapis());

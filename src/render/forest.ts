@@ -26,7 +26,7 @@ export function lodFor(px: number, was: number): Lod {
 const REFRESH = 60;
 const MARGIN = 0.07;
 
-interface Look { species: string; size: number; variant: number; state: TreeState; season: Season | ''; forest: boolean }
+interface Look { species: string; size: number; variant: number; state: TreeState; season: Season | ''; forest: boolean; burnt: boolean }
 interface Item { look: string; far: string; matrix: Float32Array; tint: THREE.Color; x: number; y: number; z: number; r: number; tall: number; lod: number }
 interface Batch { mesh: THREE.InstancedMesh; room: number; n: number }
 
@@ -77,8 +77,8 @@ export class Forest {
         const forest = !!tree.forest && tree.state !== 'stump';
         const name = (variant: number): string => {
           // Hvězdička označí modely, které platí jen pro jedno období.
-          const key = `${tree.species}|${tree.size}|${variant}|${tree.state}|${alive ? '*' : ''}|${forest ? 'les' : ''}`;
-          if (!this.looks.has(key)) this.looks.set(key, { species: tree.species, size: tree.size, variant, state: tree.state, season: alive ? season : '', forest });
+          const key = `${tree.species}|${tree.size}|${variant}|${tree.state}|${alive ? '*' : ''}|${forest ? 'les' : ''}${tree.burnt ? '|uhel' : ''}`;
+          if (!this.looks.has(key)) this.looks.set(key, { species: tree.species, size: tree.size, variant, state: tree.state, season: alive ? season : '', forest, burnt: tree.burnt === true });
           return key;
         };
         const x = (t % world.w) + 0.5 + tree.ox;
@@ -189,7 +189,7 @@ export class Forest {
     let g = this.geo.get(key);
     if (!g) {
       const l = this.looks.get(look)!;
-      g = treeGeometry(this.world.rules.trees[l.species]!, l.size, l.variant, l.state, l.season || 'summer', l.forest, lod);
+      g = treeGeometry(this.world.rules.trees[l.species]!, l.size, l.variant, l.state, l.season || 'summer', l.forest, lod, l.burnt);
       this.geo.set(key, g);
     }
     return g;

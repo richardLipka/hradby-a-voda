@@ -100,7 +100,7 @@ const sill = (m: MeshBuilder, s: Seg, u: number, w: number, y: number, c: THREE.
 /** Šířka okna, podle které se pozná, jestli se na zeď vejde. */
 const WIDE: Record<GroundWindow, number> = { mriz: 0.29, hruba: 0.35, dvojice: 0.21, oblouk: 0.33, late: 0.3, okenice: 0.4, masrabija: 0.3, podkova: 0.3 };
 
-function groundWindow(m: MeshBuilder, s: Seg, kind: GroundWindow, v: number, u: number, y0: number, shutter: THREE.Color, solid: boolean): void {
+export function groundWindow(m: MeshBuilder, s: Seg, kind: GroundWindow, v: number, u: number, y0: number, shutter: THREE.Color, solid: boolean): void {
   m.mark(`okno:${kind}`);
   const lo = y0 + 0.17;
   const glass = roomGlass(s, lo);

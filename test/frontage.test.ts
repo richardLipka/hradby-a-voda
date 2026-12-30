@@ -1,5 +1,6 @@
 import { Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { structuresGeometry } from '../src/render/structureModels';
 import { pick } from '../src/render/view';
 import { doorOf, doorsOf, SIDES, unitTiles, unitBase } from '../src/sim/houses';
 import { frontage, roadFills, roadLinks } from '../src/sim/roads';
@@ -54,6 +55,22 @@ describe('domy na mostě', () => {
     expect(build(w, 10, 11)).toMatch(/hradba/);
     w.apply({ type: 'bridgeTower', tile: w.tile(9, 10), on: true, high: 0, free: true });
     expect(w.viaducts[0]!.towers).toEqual([]);
+  });
+
+  it('lodžie v přízemí nic nenechá viset pod mostem a ke kraji má zábradlí', () => {
+    const under = (w: World): number => { const p = structuresGeometry(w).getAttribute('position').array; let n = 0; for (let i = 1; i < p.length; i += 3) if (p[i]! < 3 - 0.3) n++; return n; };
+    for (const slope of [0, 1]) for (const [x, y] of [[9, 9], [9, 11], [10, 9]] as const) {
+      const w = slope ? custom(20, (i) => (i > 6 && i < 14 ? 4 : i <= 6 ? 6 : 7)) : valley();
+      if (slope) w.apply({ type: 'span', kind: 'velky', x0: 4, y0: 10, x1: 16, y1: 10, free: true });
+      build(w, x, y); build(w, x, y);
+      expect(w.structureAt(x, y)!.house!.floors).toHaveLength(2);
+      const before = under(w);
+      const size = structuresGeometry(w).getAttribute('position').count;
+      w.apply({ type: 'cut', tile: w.tile(x, y), floor: 0, on: true, look: 'tramy', extras: [] });
+      expect(w.structureAt(x, y)!.house!.cuts).toHaveLength(1);
+      expect(structuresGeometry(w).getAttribute('position').count).not.toBe(size);
+      expect(under(w), `${x},${y},${slope}`).toBe(before);
+    }
   });
 
   it('dveře má do cesty, projde se kolem něj a voda pod ním teče dál', () => {

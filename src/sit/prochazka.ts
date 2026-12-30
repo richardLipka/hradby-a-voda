@@ -95,7 +95,7 @@ export class Prochazka {
   }
 }
 const OKOLO = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const;
-function bunkaVody(k: Krajina, x: number, z: number): number { const { nx, ny } = k.water; return Math.min(ny - 1, Math.max(0, Math.floor(z * SUB))) * nx + Math.min(nx - 1, Math.max(0, Math.floor(x * SUB))); }
+export function bunkaVody(k: Krajina, x: number, z: number): number { const { nx, ny } = k.water; return Math.min(ny - 1, Math.max(0, Math.floor(z * SUB))) * nx + Math.min(nx - 1, Math.max(0, Math.floor(x * SUB))); }
 function obrys(c: Climb, x: number, y: number): Bod[] {
   const [ox, oy] = SIDES[c.d]!;
   const at = (podel: number, ven: number): Bod => [x + 0.5 + ox * ven + c.along[0] * c.up * podel, y + 0.5 + oy * ven + c.along[1] * c.up * podel];

@@ -29,7 +29,8 @@ export function buildPage(view: 'canvas' | 'main'): void {
     <section id="options" class="panel" aria-label="Nastavení nástroje"></section>
     <div id="right">
       <details id="krivost" class="panel" hidden><summary>Křivost mapy</summary><div id="krivostBox" class="sidebox"></div></details>
-      <details id="layout" class="panel" hidden><summary>Rozvržení města</summary><div id="layoutBox" class="sidebox"></div></details>
+      <details id="mapa" class="panel"><summary>Mapa</summary><div id="mapaBox" class="sidebox"></div></details>
+      <details id="layout" class="panel"><summary>Rozvržení města</summary><div id="layoutBox" class="sidebox"></div></details>
       <details id="sky" class="panel" open><summary>Počasí <span id="skyNow"></span></summary><div id="weather"></div></details>
       <details id="water" class="panel"><summary>Voda <span id="waterNow"></span></summary></details>
     </div>

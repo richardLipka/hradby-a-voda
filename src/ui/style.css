@@ -29,7 +29,6 @@ body.free #stock { opacity: 0.5; }
 #tools button:disabled:hover { background: #453b30; }
 #top button:disabled { opacity: 0.45; cursor: default; }
 #top button:disabled:hover { background: #453b30; }
-.icon svg { display: block; width: 100%; height: 100%; }
 #tools kbd { position: absolute; top: 2px; right: 5px; font: 10px ui-monospace, monospace; opacity: 0.7; }
 #options { left: 224px; top: var(--top); width: 248px; display: grid; gap: 8px; }
 #options h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0; }
@@ -71,22 +70,9 @@ body.free #options .costs::after { content: 'Teď se staví zdarma.'; font-size:
 #weather .pair { gap: 8px; }
 #weather .pair input { width: 16px; }
 #weather select { padding: 5px 4px; min-width: 0; }
-.sidebox { display: grid; gap: 7px; margin-top: 6px; }
-.sidebox label { display: grid; gap: 2px; }
-.sidebox .value { display: flex; justify-content: space-between; }
-.sidebox details { display: grid; }
-.sidebox details > label { margin-top: 7px; }
-.sidebox .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.sidebox .pair button { padding: 5px 4px; }
-.sidebox p { margin: 0; color: var(--dim); font-size: 13px; }
-.sidebox a { color: var(--hot); }
-.sidebox select { width: 100%; min-width: 0; }
 #water .waterbox { margin-top: 8px; }
 #water .waterbox label { margin-top: 0; }
-.sidebox label.check { display: block; }
 :is(#sky, #water, .sidebox) label:has(input:disabled, select:disabled) { opacity: 0.5; }
-.sidebox .mira { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 0; font-variant-numeric: tabular-nums; }
-.sidebox dd { margin: 0; text-align: right; }
 #water label { display: block; margin-top: 6px; }
 #weather label { display: grid; gap: 3px; }
 #weather label.check, .pair > label.check { display: block; }
@@ -208,3 +194,9 @@ span.tag.drahe { background: #8a6200; }
 #options .menu > strong { display: none; }
 #options .menu label:not(.field) { display: flex; align-items: flex-start; gap: 6px; }
 #options .menu .pair button { padding: 5px 4px; }
+
+/* Volby s obrázkem: obrázek nahoře, popisek pod ním. */
+#options .kinds .icon { width: 24px; height: 24px; }
+#options .kinds button:has(.icon) { display: grid; justify-items: center; gap: 1px; font-size: 12px; }
+
+/* Tlačítka s obrázkem v panelech vpravo a v dialozích. */

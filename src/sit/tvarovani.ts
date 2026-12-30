@@ -22,6 +22,14 @@ export function sousedniUzly(g: Mrizka): number[][] {
   for (const q of g.quads) q.forEach((a, k) => { const b = q[(k + 1) % 4]!; out[a]!.add(b); out[b]!.add(a); });
   return out.map((s) => [...s]);
 }
+/** Buňky, jejichž střed leží v obdélníku mezi dvěma místy. Strany jsou rovnoběžné s obrazovkou; uhel = natočení kamery. */
+export function bunkyVObdelniku(g: Mrizka, a: Bod, b: Bod, uhel: number): number[] {
+  const [c, n] = [Math.cos(uhel), Math.sin(uhel)];
+  const osy = ([x, z]: Bod): Bod => [x * c - z * n, x * n + z * c];
+  const [p, q] = [osy(a), osy(b)];
+  return g.quads.flatMap((_, i) => { const s = osy(stredBunky(g, i)); return [0, 1].every((k) => s[k]! >= Math.min(p[k]!, q[k]!) && s[k]! <= Math.max(p[k]!, q[k]!)) ? [i] : []; });
+}
+
 /** Průměr s okolím; body se srovnávají k sobě, dokud svah není plynulý. */
 export function vyhlad(g: Mrizka, urovne: Int8Array, uzly: Iterable<number>): void {
   const okoli = sousedniUzly(g);

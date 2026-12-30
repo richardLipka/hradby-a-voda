@@ -8,6 +8,7 @@ import { flipInner, INNER_AUTO, innerShift, orientInner } from './innerWalk';
 import { rampartProblem } from './ramparts';
 import { centerItem, CENTER, type ClutterKinds, clutterProblem, edgeAt, edgeKey, fenceCost, fenceProblem, fieldProblem, hasClutter, itemCost, itemRule, SLOTS } from './clutter';
 import { type Area, furnish, type FurnishWish } from './furnish';
+import { type Basin, drain, dryOut, type Pool, poolAt, pour, resetBalance } from './lakes';
 import { Rng } from './rng';
 import { evaporationAt, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
 import { along, bridgeAt, bridgeDir, endToward, spanOf } from './bridges';
@@ -19,12 +20,15 @@ import {
 import { hash } from './hash';
 import { postsAt } from './posts';
 import { type Home, homeAt, peopleIn, spotOf, type Stay, threshold } from './homes';
-import { type Eaves, HOUSE_FLAGS, type CutExtra, type CutLook, cutAt, cutProblem, inBody, churchBody, type Door, type DoorKind, doorProblem, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
+import { type Eaves, HOUSE_FLAGS, type CutExtra, type CutLook, cutAt, cutProblem, inBody, churchBody, type Door, type DoorKind, doorProblem, shapesOf, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
 import { fillGap, gapOf, type Stair, stairHeight, stairOf } from './stairs';
 import { baseOf, edgeOf, pierAt } from './edges';
 import { bevelAt, bevelHeight, isQuay, NO_QUAY, onBevel, quayLevels, type QuayWish, stepBetween } from './quays';
 import { NO_CRAFT, pondPiers, settleRaces, shoreChanges } from './crafts';
 import { Water } from './water';
+import { type Fire, FIRE_TICKS, type FireState, GROUND, TREES } from './fire';
+import { burnStructure, burnTrees, fireWeather, itemBurns, itemRemains, remains } from './fuel';
+import { tileFire } from './tileFire';
 
 export interface Structure extends WallSpec {
   type: StructureType;
@@ -69,8 +73,13 @@ export interface Tree {
   forest?: boolean;
   /** Zmenšení proti plné výšce dané velikosti, nejvýš 1. Starší stromy ho nemají a kreslí se s malou náhodnou odchylkou. */
   scale?: number;
+  /** Zuhelnatělý po požáru; znovu už nechytne. */
+  burnt?: boolean;
 }
 export interface Source { x: number; y: number; rate: number }
+export interface Lake { x: number; y: number; level: number }
+/** Hladina jezera „po okraj“; při založení mapy se nahradí skutečnou. */
+export const TO_RIM = -99;
 export type Job = { type: 'idle' } | { type: 'move' } | { type: 'gather'; x: number; y: number; what: 'tree' | 'rock'; timer: number }
   /** Jde do domu, který stojí na čtverci tile. */
   | { type: 'enter'; tile: number };
@@ -106,10 +115,10 @@ const CORNER_DIR = [5, 7, 1, 3];
 const EDGE_DIR = [6, 0, 2, 4];
 
 /** Počasí na mapě. Déšť je výška vody za sekundu. */
-export interface Climate { temperature: number; rain: number; soaking: boolean; evaporation: boolean; season: Season; /** Hodina od 0 do 24. */ time: number; /** Plyne čas, nebo stojí? */ flows: boolean }
+export interface Climate { temperature: number; rain: number; soaking: boolean; evaporation: boolean; season: Season; /** Hodina od 0 do 24. */ time: number; /** Plyne čas, nebo stojí? */ flows: boolean; /** Síla větru 0 až 1. */ wind: number; /** Kam fouká, směr podle DIRS. */ windDir: number }
 /** Mapy bez údaje o počasí mají jen čistou vodu: neprší, nic se nevsakuje ani neodpařuje. */
-const STILL: Climate = { temperature: 20, rain: 0, soaking: false, evaporation: false, season: 'summer', time: 14.5, flows: false };
-const climateOf = (c: Partial<Climate> | undefined): Climate => ({ ...STILL, ...c, season: SEASONS.includes(c?.season as Season) ? c!.season! : 'summer', time: Number.isFinite(c?.time) ? ((c!.time! % 24) + 24) % 24 : STILL.time, flows: c?.flows === true });
+const STILL: Climate = { temperature: 20, rain: 0, soaking: false, evaporation: false, season: 'summer', time: 14.5, flows: false, wind: 0, windDir: 0 };
+const climateOf = (c: Partial<Climate> | undefined): Climate => ({ ...STILL, ...c, wind: Math.min(1, Math.max(0, Number(c?.wind) || 0)), windDir: ((Math.round(Number(c?.windDir) || 0) % 8) + 8) % 8, season: SEASONS.includes(c?.season as Season) ? c!.season! : 'summer', time: Number.isFinite(c?.time) ? ((c!.time! % 24) + 24) % 24 : STILL.time, flows: c?.flows === true });
 
 /** Vše, co hráč může udělat. Stav hry se mění jen příkazy, což později umožní i síťovou hru. */
 export type Command =
@@ -121,7 +130,7 @@ export type Command =
   | { type: 'gate'; tile: number; open: boolean }
   /** Přebarví celé domy; null = barvu si dům vybere sám. */
   /** Dveře do zdi domu na straně side v podlaží floor; null ruční volbu zruší. */
-  | { type: 'houseDoor'; tile: number; side: number; floor: number; kind: DoorKind | null }
+  | { type: 'houseDoor'; tile: number; side: number; floor: number; kind: DoorKind | null; /** Tvar otvoru; bez něj ho vybere dům. */ shape?: string }
   /** Vyřízne z domu blok, nad kterým je patro, nebo ho zase zazdí; look a extras null = podle zástavby. */
   | { type: 'cut'; tile: number; floor: number; on: boolean; look?: CutLook | null; extras?: CutExtra[] | null; free?: boolean }
   /** Změní ozdoby celých domů; null = vybere si je dům sám. */
@@ -156,6 +165,8 @@ export type Command =
   /** Nová sada druhů hradeb z editoru. */
   | { type: 'wallRules'; walls: Record<string, WallRule> }
   | { type: 'tree'; tile: number; species: string | null; size: number | null; state: TreeState; forest?: boolean; /** Sázet i do vody. */ water?: boolean; /** Nejvyšší náhodné zmenšení, 0 až MAX_SHRINK. */ shrink?: number }
+  /** Vymění všechny rostliny na mapě; co stojí v domech nebo ve vodě, se vynechá. */
+  | { type: 'replant'; trees: [number, Tree[]][] }
   | { type: 'rock'; tile: number; amount: number }
   | { type: 'raise'; verts: number[]; delta: number }
   | { type: 'level'; x0: number; y0: number; x1: number; y1: number; level: number }
@@ -167,13 +178,22 @@ export type Command =
   /** Zvedne dlažbu na nábřeží v dané úrovni, null ji vrátí na terén. */
   | { type: 'quay'; tiles: number[]; level: number | null }
   /** Změní rostlinu na místě; pořadí je v seznamu čtverce, remove ji odstraní. */
-  | { type: 'treeSet'; tile: number; index: number; size?: number; state?: TreeState; forest?: boolean; remove?: boolean }
+  | { type: 'treeSet'; tile: number; index: number; size?: number; state?: TreeState; /** Zuhelnatělý po požáru. */ burnt?: boolean; forest?: boolean; remove?: boolean }
   /** Nová sada povrchů z editoru. */
   | { type: 'soilRules'; soils: Record<string, SoilRule> }
   | { type: 'climate'; change: Partial<Climate> }
+  /** Zapálí, co na čtvercích hořet může, nebo je uhasí; null uhasí celou mapu. */
+  | { type: 'ignite'; tiles: number[] }
+  | { type: 'quench'; tiles: number[] | null }
   | { type: 'source'; tile: number; rate: number }
   /** Odstraní pramen a nechá na místě všechno ostatní. */
   | { type: 'dry'; tile: number }
+  /** Napustí kotlinu; level je hladina v metrech, null = po okraj. */
+  | { type: 'lake'; tile: number; level: number | null }
+  /** Odstraní pramen, nebo vypustí celé souvislé jezero. */
+  | { type: 'drain'; tile: number }
+  /** Voda jako na začátku: jezera plná, jinde sucho. empty = i jezera zmizí. */
+  | { type: 'refill'; empty: boolean }
   | { type: 'erase'; tiles: number[]; /** Dům zbourat celý, jinak se strhne jen horní podlaží. */ whole?: boolean; /** Jen vybavení, ploty a pole, i na hradbách. */ clutterOnly?: boolean }
   /** Pošle postavu do domu, nebo ji z něj vyvede před dveře. */
   | { type: 'enter'; unit: number; tile: number }
@@ -227,6 +247,12 @@ export interface MapFile {
   water?: { x: number; y: number; w: number; h: number; level: number }[];
   /** Hloubka vody po buňkách (Float32, base64), jak ji měla uložená mapa. Prameny pak pokračují odtud. */
   waterDepth?: string;
+  /** Jezera napuštěná nástrojem Jezero; level je hladina v metrech. */
+  lakes?: Lake[];
+  /** Čtverce, na kterých při založení hry hoří. */
+  fires?: { x: number; y: number }[];
+  /** Rozehraný požár a spáleniště uložené mapy. */
+  fire?: FireState;
   /** Stačí typ a místo, zbytek má výchozí hodnoty. Bez „at“ se velká věž i brána rozloží na všechny své čtverce. */
   structures?: (Partial<Omit<Structure, 'house'>> & { type: StructureType; x: number; y: number; house?: Partial<HouseTile> })[];
   /** Mosty přes údolí. */
@@ -259,6 +285,7 @@ export interface SaveFile {
   soilRules?: Record<string, SoilRule>;
   wallRules?: Record<string, WallRule>;
   climate?: Climate;
+  fire?: FireState;
   /** Vyšlapaný sníh: dvojice buňka a míra. */
   tracks?: [number, number][];
   structures: (Structure | null)[];
@@ -266,6 +293,7 @@ export interface SaveFile {
   trees: Tree[][];
   rocks: number[];
   sources: Source[];
+  lakes?: Lake[];
   units: Unit[];
   nextUnit: number;
   water: { depth: string; px: string; py: string; initial: number; added: number; drained: number; moisture?: string; rained?: number; evaporated?: number; percolated?: number; fromSea?: number };
@@ -275,8 +303,8 @@ export interface SaveFile {
 export interface Mark {
   levels: Int8Array; soils: Uint8Array; roads: Uint8Array; inlay: Uint8Array; quays: Int8Array; fields: Uint8Array; rocks: Int32Array;
   mosaics: Mosaic[]; clutter: [number, string][]; fences: [number, string][]; stairFeet: [number, number][];
-  soilRules: Rules['soils']; wallRules: Rules['walls']; soilIds: string[]; climate: Climate;
-  structures: (Structure | null)[]; viaducts: Viaduct[]; trees: Tree[][]; sources: Source[]; units: Unit[]; paid: Record<string, number>;
+  soilRules: Rules['soils']; wallRules: Rules['walls']; soilIds: string[]; climate: Climate; fire: FireState | null;
+  structures: (Structure | null)[]; viaducts: Viaduct[]; trees: Tree[][]; sources: Source[]; lakes: Lake[]; poured: number; units: Unit[]; paid: Record<string, number>;
   water: { depth: Float32Array; moisture: Float32Array; sums: number[] };
 }
 const SUMS = ['initial', 'added', 'drained', 'fromSea', 'rained', 'evaporated', 'percolated'] as const;
@@ -327,6 +355,9 @@ export class World {
   /** Který most nad čtvercem vede: pořadí v seznamu zvětšené o jedna. */
   private readonly over: Uint16Array;
   sources: Source[] = [];
+  lakes: Lake[] = [];
+  /** Kolikrát hráč vodu napustil nebo vypustil; podle toho Zpět pozná, že má vrátit i ji. */
+  private poured = 0;
   units: Unit[] = [];
   stock: Record<string, number> = {};
   readonly water: Water;
@@ -341,7 +372,9 @@ export class World {
   private readonly cuts: Uint8Array;
   /** Body mřížky, přes které vede šikmá hradba: 1 od severozápadu k jihovýchodu, 2 od severovýchodu k jihozápadu. */
   private readonly slants: Uint8Array;
-  readonly rev = { terrain: 0, structures: 0, trees: 0, rocks: 0, sources: 0, soils: 0, roads: 0, clutter: 0 };
+  readonly rev = { terrain: 0, structures: 0, trees: 0, rocks: 0, sources: 0, soils: 0, roads: 0, clutter: 0, lakes: 0, fire: 0 };
+  /** Požár (fire.ts); vznikne, až když poprvé něco hoří. */
+  fire: Fire | null = null;
   private nextUnit = 1;
 
   constructor(readonly map: MapFile, rules: Rules, own: { soils?: Rules['soils'] | undefined; walls?: Rules['walls'] | undefined } = {}) {
@@ -399,6 +432,7 @@ export class World {
     for (const t of map.trees ?? []) this.trees[this.tile(t.x, t.y)]!.push({ ...t.tree });
     for (const r of map.rocks ?? []) this.rocks[this.tile(r.x, r.y)] = r.amount;
     this.sources = (map.sources ?? []).map((s) => ({ ...s }));
+    this.lakes = (map.lakes ?? []).map((s) => ({ ...s }));
     for (const u of map.units ?? []) {
       this.units.push({
         id: this.nextUnit++, kind: u.kind, x: u.x + 0.5, y: u.y + 0.5, heading: [0, 1], path: [], job: { type: 'idle' }, working: false,
@@ -408,6 +442,21 @@ export class World {
     this.dropLoose(0, 0, this.w - 1, this.h - 1);
     this.tidyStone(this.roads.keys());
     this.events.length = 0;
+    this.pourMap();
+    if (!map.waterDepth) this.pourLakes();
+    this.water.initial = this.water.volume();
+    this.water.drained = this.water.added = 0;
+    this.tidyClutter();
+    this.refreshStairs(false);
+    for (const f of map.furnish ?? []) this.perform({ type: 'furnish', ...f });
+    this.refreshStairs(false);
+    this.setFire(map.fire ?? null);
+    for (const f of map.fires ?? []) if (this.isLand(f.x, f.y)) this.kindle().ignite(this.tile(f.x, f.y));
+  }
+
+  /** Voda, se kterou mapa začíná. */
+  private pourMap(): void {
+    const { map } = this;
     for (const r of map.water ?? []) {
       for (let cy = r.y * SUB; cy < (r.y + r.h) * SUB; cy++) {
         for (let cx = r.x * SUB; cx < (r.x + r.w) * SUB; cx++) {
@@ -420,13 +469,21 @@ export class World {
       const depth = new Float32Array(unpackBytes(map.waterDepth));
       if (depth.length === this.water.depth.length) depth.forEach((v, i) => { if (!this.water.sea[i] && v > 0) this.water.depth[i] = v; });
     }
-    this.water.initial = this.water.volume();
-    this.water.drained = 0;
-    this.tidyClutter();
-    this.refreshStairs(false);
-    for (const f of map.furnish ?? []) this.perform({ type: 'furnish', ...f });
-    this.refreshStairs(false);
   }
+
+  // ---------------------------------------------------------------- jezera
+
+  private get basin(): Basin { const { water } = this; return { water, holds: false, inside: (i) => i >= 0 && i < water.n && this.isLand(Math.floor((i % water.nx) / SUB), Math.floor(i / water.nx / SUB)) }; }
+  private tileOfCell(i: number): number { const { nx } = this.water; return this.tile(Math.floor((i % nx) / SUB), Math.floor(i / nx / SUB)); }
+  /** Co by se zalilo z daného čtverce, nebo proč to nejde. */
+  lakeAt(tile: number, level: number | null): (Pool & { tiles: number[] }) | string {
+    const [x, y] = [tile % this.w, Math.floor(tile / this.w)];
+    if (!this.isLand(x, y)) return 'Tohle místo zalévá moře.';
+    const p = poolAt(this.basin, this.cellAt(x + 0.5, y + 0.5), level);
+    return typeof p === 'string' ? p : { ...p, tiles: [...new Set(p.cells.map((i) => this.tileOfCell(i)))] };
+  }
+  private pourLakes(): void { for (const l of this.lakes) { const p = this.lakeAt(this.tile(l.x, l.y), l.level === TO_RIM ? null : l.level); if (typeof p === 'string') continue; pour(this.water, p); l.level = Math.round(p.level * 1000) / 1000; } }
+  private forgetLakes(tiles: Iterable<number>): void { const gone = new Set(tiles); this.lakes = this.lakes.filter((l) => !gone.has(this.tile(l.x, l.y))); }
 
   /** Domům z ručně psaných a starších map přidělí čísla v pořadí, v jakém leží na mapě. */
   private joinHouses(): void {
@@ -1175,6 +1232,11 @@ export class World {
     return this.water.depth[cell]! <= (this.rules.trees[species]?.kind === 'reed' ? REED_DEPTH : DRY_DEPTH);
   }
 
+  /** Není na čtverci nic, kvůli čemu by tam strom stát nemohl? */
+  canStandTree(t: number): boolean {
+    const [x, y] = [t % this.w, Math.floor(t / this.w)];
+    return this.isLand(x, y) && !this.structures[t] && this.over[t] === 0 && this.quays[t] === NO_QUAY && !this.sources.some((s) => s.x === x && s.y === y);
+  }
   /** Proč na čtverec nejde rostlinu zasadit; null = jde to. */
   private readQuays(list: number[] | undefined): void {
     this.quays.fill(NO_QUAY);
@@ -1936,7 +1998,7 @@ export class World {
         if (!h || (c.kind !== null && why)) { this.events.push({ tile: c.tile, text: why ?? 'Dveře se dávají do domu.' }); break; }
         if (c.kind === 'slepa' && inBody(churchBody(this, unitTiles(this, x, y)), x, y)) { this.events.push({ tile: c.tile, text: 'Okna kostelní lodi se zazdít nedají.' }); break; }
         const doors = (h.doors ?? []).filter((e) => e.d !== c.side || e.k !== c.floor);
-        if (c.kind !== null) doors.push({ d: c.side, k: c.floor, kind: c.kind });
+        if (c.kind !== null) doors.push({ d: c.side, k: c.floor, kind: c.kind, ...(c.shape !== undefined && Object.hasOwn(shapesOf(c.kind), c.shape) ? { shape: c.shape } : {}) });
         if (doors.length > 0) h.doors = doors.sort((a, b) => a.k - b.k || a.d - b.d); else delete h.doors;
         this.rev.structures++;
         break;
@@ -2081,6 +2143,11 @@ export class World {
         this.plantTree(c.tile, c.species ?? all[this.rng.int(all.length)]!, c.size, c.state, { forest: c.forest, water: c.water, shrink: c.shrink });
         break;
       }
+      case 'replant':
+        for (let t = 0; t < this.trees.length; t++) if (this.trees[t]!.length > 0) this.trees[t] = [];
+        for (const [t, list] of c.trees) if (this.canStandTree(t)) this.trees[t] = list.filter((o) => this.rules.trees[o.species] && this.rootable(this.cellAt((t % this.w) + 0.5 + o.ox, Math.floor(t / this.w) + 0.5 + o.oy), o.species)).map((o) => ({ ...o }));
+        this.rev.trees++;
+        break;
       case 'rock':
         if (!this.isLand(c.tile % this.w, Math.floor(c.tile / this.w)) || this.structures[c.tile] || this.over[c.tile] !== 0) break;
         if (this.trees[c.tile]!.length > 0) { this.trees[c.tile] = []; this.rev.trees++; }
@@ -2137,7 +2204,8 @@ export class World {
         if (c.remove) this.trees[c.tile]!.splice(c.index, 1);
         else {
           if (c.size !== undefined) tree.size = Math.min(3, Math.max(0, Math.round(c.size)));
-          if (c.state !== undefined) tree.state = c.state;
+          if (c.state !== undefined) { tree.state = c.state; delete tree.burnt; }
+          if (c.burnt) { tree.state = 'dead'; tree.burnt = true; }
           if (c.forest !== undefined) { if (c.forest) tree.forest = true; else delete tree.forest; }
         }
         this.rev.trees++;
@@ -2158,6 +2226,20 @@ export class World {
         this.climate = climateOf({ ...this.climate, ...c.change });
         if (this.climate.season !== 'winter' && this.trodden) { this.tracks.fill(0); this.trodden = false; }
         break;
+      case 'ignite': {
+        let why: string | null = null;
+        let any = false;
+        for (const t of c.tiles) {
+          if (!this.isLand(t % this.w, Math.floor(t / this.w))) { why ??= 'Moře nehoří.'; continue; }
+          const problem = this.kindle().ignite(t);
+          if (problem) why ??= problem; else any = true;
+        }
+        if (any) this.rev.fire++; else if (why) this.events.push({ tile: c.tiles[0]!, text: why });
+        break;
+      }
+      case 'quench':
+        if (this.fire && (c.tiles ? this.fire.quench(c.tiles) : this.fire.quenchAll()) > 0) this.rev.fire++;
+        break;
       case 'source': {
         const x = c.tile % this.w;
         const y = Math.floor(c.tile / this.w);
@@ -2167,6 +2249,35 @@ export class World {
         this.rev.sources++;
         break;
       }
+      case 'lake': {
+        const p = this.lakeAt(c.tile, c.level);
+        if (typeof p === 'string') { this.events.push({ tile: c.tile, text: p }); break; }
+        pour(this.water, p);
+        this.forgetLakes(p.tiles);
+        this.lakes.push({ x: c.tile % this.w, y: Math.floor(c.tile / this.w), level: Math.round(p.level * 1000) / 1000 });
+        this.poured = ++this.rev.lakes;
+        this.events.push({ tile: c.tile, text: `Jezero má ${short(p.volume)} krychlí vody a hladinu ve výšce ${short(p.level)}.${p.lowered ? ' Výš ji břeh neudrží.' : ''}` });
+        break;
+      }
+      case 'drain': {
+        const [x, y] = [c.tile % this.w, Math.floor(c.tile / this.w)];
+        const text = (t: string): void => { this.events.push({ tile: c.tile, text: t }); };
+        if (this.sources.some((s) => s.x === x && s.y === y)) { this.perform({ type: 'dry', tile: c.tile }); text('Pramen je pryč.'); break; }
+        const from: number[] = [];
+        for (let j = 0; j < SUB; j++) for (let i = 0; i < SUB; i++) from.push((y * SUB + j) * this.water.nx + x * SUB + i);
+        const { volume, cells } = drain(this.basin, from);
+        if (volume <= 0.001) { text('Tady voda není.'); break; }
+        this.forgetLakes(cells.map((i) => this.tileOfCell(i)));
+        this.poured = ++this.rev.lakes;
+        text(`Vypuštěno ${short(volume)} krychlí vody.`);
+        break;
+      }
+      case 'refill':
+        dryOut(this.water);
+        if (c.empty) this.lakes = []; else { this.pourMap(); this.pourLakes(); }
+        resetBalance(this.water);
+        this.poured = ++this.rev.lakes;
+        break;
       case 'dry':
         this.sources = this.sources.filter((s) => this.tile(s.x, s.y) !== c.tile);
         this.rev.sources++;
@@ -2279,9 +2390,7 @@ export class World {
     const s = this.structures[t];
     if (s?.type === 'house' && !s.ruined && !whole && s.house!.floors.length > this.rules.houses.styles[s.house!.style]!.minFloors) {
       s.house!.floors.pop();
-      // Lodžie bez patra nad sebou nemá co nést, zmizí s ním; nejnižší dům se místo toho zazdí.
-      const { minFloors } = this.rules.houses.styles[s.house!.style]!;
-      while (s.house!.floors.length > minFloors && cutAt(this, x, y, s.house!.floors.length - 1)) s.house!.floors.pop();
+      // Lodžie, která zůstane nahoře, se zazdí: jeden klik strhne vždy jen jedno podlaží.
       const cuts = s.house!.cuts?.filter((e) => e.k < s.house!.floors.length - 1);
       if (cuts?.length) s.house!.cuts = cuts; else delete s.house!.cuts;
       const doors = s.house!.doors?.filter((e) => e.k < s.house!.floors.length);
@@ -2438,6 +2547,7 @@ export class World {
       this.tread(u, from);
     }
     this.refreshStairs();
+    if (this.fire && this.tick % FIRE_TICKS === 0) this.fire.step(FIRE_TICKS * dt, fireWeather(climate));
     if (this.tick % 30 === 10) this.updateShores();
     if (this.tick % 15 === 0) { this.flood(15 * dt); this.coverTracks(15 * dt); }
   }
@@ -2478,6 +2588,64 @@ export class World {
     const { nx } = this.water;
     for (const [j, k] of [[i, 1], [i - 1, 0.5], [i + 1, 0.5], [i - nx, 0.5], [i + nx, 0.5]] as const) this.tracks[j] = Math.max(this.tracks[j]!, Math.min(k === 1 ? 1 : 0.6, this.tracks[j]! + trample * k));
     this.trodden = true;
+  }
+
+  // ---------------------------------------------------------------- požár
+
+  private kindle(): Fire {
+    if (!this.fire) { this.fire = tileFire(this, (cells) => this.burnDown(cells)); this.fire.presoak(this.snowing ? 0 : this.climate.rain); }
+    return this.fire;
+  }
+  private setFire(x: FireState | null): void { if (x) this.kindle().load(x); else if (this.fire) this.fire.load(null); }
+
+  /** Odstraní, co shořelo. Volá se po dávkách, aby se kvůli každému keři nepřestavovala celá scéna. */
+  private burnDown(cells: { cell: number; layer: number }[]): void {
+    const { rules, rev } = this;
+    let houses = 0;
+    for (const { cell: t, layer } of cells) {
+      const [x, y] = [t % this.w, Math.floor(t / this.w)];
+      if (layer === TREES) { if (this.trees[t]!.length > 0) { this.trees[t] = burnTrees(rules, this.trees[t]!); rev.trees++; } continue; }
+      if (layer === GROUND) {
+        for (let s = 0; s < SLOTS; s++) { const k = this.clutter.get(t * SLOTS + s); if (k && itemBurns(rules, k)) { const left = itemRemains(rules, k); if (left) this.clutter.set(t * SLOTS + s, left); else this.clutter.delete(t * SLOTS + s); rev.clutter++; } }
+        for (let d = 0; d < 4; d++) { const e = edgeKey(this, x, y, d); const k = this.fences.get(e); if (k && itemBurns(rules, k)) { const left = itemRemains(rules, k); if (left) this.fences.set(e, left); else this.fences.delete(e); rev.clutter++; } }
+        if (this.fields[t]! > 0) { this.fields[t] = 0; rev.clutter++; }
+        const road = this.roads[t]! > 0 ? rules.roads[this.roadIds[this.roads[t]! - 1]!]! : null;
+        if (road && (road.look === 'planks' || road.look === 'deck')) this.perform({ type: 'road', tiles: [t], road: null });
+        continue;
+      }
+      const s = this.structures[t];
+      if (!s) { const v = this.viaductAt(x, y); if (v && rules.spans[v.kind]!.material === 'wood') { const under = spanTiles(this.spanRule(v), v); this.removeSpan(v); for (const [i, j] of under) this.leaveBeams(this.tile(i, j)); this.events.push({ tile: t, text: 'Dřevěný most shořel.' }); } continue; }
+      if (s.type === 'house') {
+        if (s.ruined) continue;
+        const unit = unitTiles(this, x, y);
+        for (const [px, py] of unit) this.structureAt(px, py)!.ruined = true;
+        this.refreshHouses(unit);
+        if (houses++ === 0) this.events.push({ tile: t, text: 'Dům vyhořel.' });
+        continue;
+      }
+      const rest = burnStructure(rules, s, layer);
+      if (!rest) { const [bx, by] = [x - s.at[0], y - s.at[1]]; this.removeStructure(t); for (const [i, j] of s.type === 'wall' ? [[x, y] as const] : footprint(s.type, s.size, s.dir).map(([ox, oy]) => [bx + ox, by + oy] as const)) if (this.isLand(i, j)) this.leaveBeams(this.tile(i, j)); this.events.push({ tile: t, text: s.type === 'bridge' ? 'Padací most shořel.' : 'Dřevěná hradba shořela.' }); continue; }
+      const [ax, ay] = [x - s.at[0], y - s.at[1]];
+      const all = s.type === 'wall' ? [[0, 0] as [number, number]] : footprint(s.type, s.size, s.dir);
+      for (const [ox, oy] of all) {
+        const o: Structure | null = s.type === 'wall' ? s : this.structureAt(ax + ox, ay + oy);
+        if (o?.type !== s.type) continue;
+        const [i, j] = s.type === 'wall' ? [x, y] : [ax + ox, ay + oy];
+        this.structures[this.tile(i, j)] = { ...rest, at: o.at };
+        this.changedStructure(i, j);
+      }
+      rev.structures++;
+    }
+    this.tidyClutter();
+  }
+
+  /** Na volné suché místo po dřevěné stavbě položí ohořelé trámy. */
+  private leaveBeams(t: number): void {
+    const kind = remains(this.rules, 'center');
+    const slot = CENTER + (t % 4);
+    if (!kind || this.roads[t]! > 0 || centerItem(this, t) || clutterProblem(this, kind, t % this.w, Math.floor(t / this.w), slot) !== null) return;
+    this.clutter.set(t * SLOTS + slot, kind);
+    this.rev.clutter++;
   }
 
   /** Zaplavené domy a věže se boří, stromy podle druhu odumírají. */
@@ -2674,7 +2842,7 @@ export class World {
     return structuredClone({
       format: 'hradby-hra' as const, version: 1 as const, map: this.map, tick: this.tick, rng: this.rng.state, stock: this.stock,
       levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
-      sources: this.sources, units: this.units, nextUnit: this.nextUnit,
+      ...this.savedFire(), sources: this.sources, lakes: this.lakes, units: this.units, nextUnit: this.nextUnit,
       water: {
         depth: pack(this.water.depth), px: pack(this.water.px), py: pack(this.water.py),
         initial: this.water.initial, added: this.water.added, drained: this.water.drained,
@@ -2682,6 +2850,8 @@ export class World {
       },
     });
   }
+
+  private savedFire(): { fire?: FireState } { const fire = this.fire?.save(); return fire ? { fire } : {}; }
 
   static load(file: SaveFile, rules: Rules): World {
     const f = structuredClone(file);
@@ -2702,6 +2872,7 @@ export class World {
     f.trees.forEach((t, i) => { w.trees[i] = t; });
     w.rocks.set(f.rocks);
     w.sources = f.sources;
+    w.lakes = f.lakes ?? [];
     w.units = f.units;
     w.nextUnit = f.nextUnit;
     // Všechno, co si svět dopočítal z původní mapy, přestává platit.
@@ -2722,6 +2893,7 @@ export class World {
     w.water.evaporated = f.water.evaporated ?? 0;
     w.water.percolated = f.water.percolated ?? 0;
     w.water.fromSea = f.water.fromSea ?? 0;
+    w.setFire(f.fire ?? null);
     return w;
   }
 
@@ -2731,8 +2903,8 @@ export class World {
     return {
       levels: this.levels.slice(), soils: this.soils.slice(), roads: this.roads.slice(), inlay: this.inlay.slice(), quays: this.quays.slice(), fields: this.fields.slice(), rocks: this.rocks.slice(),
       mosaics: [...this.mosaics], clutter: [...this.clutter], fences: [...this.fences], stairFeet: [...this.stairFeet],
-      soilRules: this.rules.soils, wallRules: this.rules.walls, soilIds: this.soilIds, climate: { ...this.climate },
-      structures: structuredClone(this.structures), viaducts: structuredClone(this.viaducts), trees: structuredClone(this.trees), sources: structuredClone(this.sources), units: structuredClone(this.units), paid: { ...this.paid },
+      soilRules: this.rules.soils, wallRules: this.rules.walls, soilIds: this.soilIds, climate: { ...this.climate }, fire: this.fire?.save() ?? null,
+      structures: structuredClone(this.structures), viaducts: structuredClone(this.viaducts), trees: structuredClone(this.trees), sources: structuredClone(this.sources), lakes: structuredClone(this.lakes), poured: this.poured, units: structuredClone(this.units), paid: { ...this.paid },
       water: { depth: Float32Array.from(water.depth), moisture: Float32Array.from(water.moisture), sums: SUMS.map((k) => water[k]) },
     };
   }
@@ -2753,13 +2925,15 @@ export class World {
     const built = spans || walls || differs(dry(m.structures, true), dry(this.structures, true));
     const things = differs([m.clutter, m.fences, m.stairFeet], [[...this.clutter], [...this.fences], [...this.stairFeet]]) || other(m.fields, this.fields);
     const springs = differs(m.sources, this.sources);
-    const flood = ground || spans || springs || (built && differs(dry(m.structures, false), dry(this.structures, false)));
+    const flood = ground || spans || springs || m.poured !== this.poured || (built && differs(dry(m.structures, false), dry(this.structures, false)));
     if (ground) { this.levels.set(m.levels); this.quays.set(m.quays); rev.terrain++; rev.roads++; }
     if (differs([m.soilRules, m.soilIds], [this.rules.soils, this.soilIds]) || other(m.soils, this.soils)) { this.soils.set(m.soils); this.soilIds = m.soilIds; rev.soils++; }
     if (differs(m.mosaics, this.mosaics) || other(m.roads, this.roads) || other(m.inlay, this.inlay)) { this.roads.set(m.roads); this.inlay.set(m.inlay); this.mosaics.splice(0, this.mosaics.length, ...m.mosaics); rev.roads++; }
     if (other(m.rocks, this.rocks)) { this.rocks.set(m.rocks); rev.rocks++; }
     if (differs(m.trees, this.trees)) { m.trees.forEach((t, i) => { this.trees[i] = t; }); rev.trees++; }
     if (springs) { this.sources = m.sources; rev.sources++; }
+    this.lakes = m.lakes;
+    this.poured = m.poured;
     if (things) {
       for (const [mine, was] of [[this.clutter, m.clutter], [this.fences, m.fences], [this.stairFeet, m.stairFeet]] as [Map<number, unknown>, [number, unknown][]][]) { mine.clear(); for (const [k, v] of was) mine.set(k, v); }
       this.fields.set(m.fields);
@@ -2775,6 +2949,8 @@ export class World {
     for (const [r, n] of Object.entries(m.paid)) if (this.paid[r] === undefined) this.stock[r] = (this.stock[r] ?? 0) - n;
     this.paid = { ...m.paid };
     if (ground || built || things) { this.refreshBed(0, 0, this.w - 1, this.h - 1); this.refreshStairs(false); }
+    // Co mezitím shořelo, je zpátky, a tak musí být zpátky i oheň, jaký tehdy byl.
+    this.setFire(m.fire);
     this.events.length = 0;
     if (flood) {
       water.depth.set(m.water.depth);
@@ -2800,7 +2976,7 @@ export class World {
       ...(water.some((v) => v > 1e-4) ? { waterDepth: pack(water) } : {}),
       format: 'hradby-mapa' as const, id, name, description, width: this.w, height: this.h, seed: this.map.seed, levels,
       soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate,
-      sources: this.sources,
+      sources: this.sources, ...(this.lakes.length > 0 ? { lakes: this.lakes } : {}), ...this.savedFire(),
       structures: this.structures.flatMap((s, t) => (s ? [{ ...s, wet: 0, ...at(t) }] : [])),
       bridges: this.viaducts,
       trees: this.trees.flatMap((l, t) => l.map((tree) => ({ ...at(t), tree }))),
@@ -2821,6 +2997,7 @@ function clampLevel(v: number): number {
 
 const LEVEL_CODES = 'jihgfedcba0123456789ABCDEF';
 
+const short = (n: number): string => n.toLocaleString('cs-CZ', { maximumFractionDigits: 1 });
 export function encodeLevel(level: number): string { return LEVEL_CODES[level - MIN_LEVEL]!; }
 
 function decodeLevel(code: string): number {
@@ -2829,7 +3006,7 @@ function decodeLevel(code: string): number {
 }
 
 /** Float64 bez ztráty přesnosti do textu, aby načtená hra pokračovala bitově stejně. */
-function pack(a: Float64Array | Float32Array): string {
+export function pack(a: Float64Array | Float32Array): string {
   const bytes = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   let s = '';
   for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -2840,7 +3017,7 @@ function unpack(s: string): Float64Array {
   return new Float64Array(unpackBytes(s));
 }
 
-function unpackBytes(s: string): ArrayBuffer {
+export function unpackBytes(s: string): ArrayBuffer {
   const bin = atob(s);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -2875,7 +3052,8 @@ export function validateMap(m: MapFile): string[] {
   for (const [name, kinds] of [['clutter', m.clutter], ['fences', m.fences]] as const) for (const [kind, n] of Object.entries(kinds ?? {})) {
     if (!Array.isArray(n) || n.length % 3 !== 0 || n.some((v) => !Number.isInteger(v) || v < 0)) e.push(`„${name}.${kind}“ musí být trojice celých čísel x, y a místo.`);
   }
-  for (const list of [m.sources, m.structures, m.forest, m.trees, m.rocks, m.units]) {
+  if ((m.lakes ?? []).some((l) => typeof l?.level !== 'number' || !Number.isFinite(l.level))) e.push('Pole „lakes“ potřebuje u každého jezera číslo „level“.');
+  for (const list of [m.sources, m.lakes, m.structures, m.forest, m.trees, m.rocks, m.units]) {
     for (const o of list ?? []) {
       if (!Number.isInteger(o.x) || !Number.isInteger(o.y) || o.x < 1 || o.y < 1 || o.x > m.width - 2 || o.y > m.height - 2) e.push(`Objekt na [${o.x}, ${o.y}] leží mimo pevninu.`);
     }

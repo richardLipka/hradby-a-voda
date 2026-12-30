@@ -5,9 +5,10 @@ import type { ToolId } from './tools';
  * Barvy drží význam napříč sadou: tráva a hlína = terén, šedá = zdivo, modrá = voda, šipky = směr změny.
  */
 const GRASS = '#86b04f', EARTH = '#a06d42', DEEP = '#7b5030', STONE = '#c3bcae', SHADE = '#948c7f', WOOD = '#b57d46', WATER = '#5cb4e6', ROOF = '#cf5a3f', CREAM = '#f3e6c8', GOLD = '#f6c64f', RED = '#e2503c', DARK = '#33281d';
-const p = (d: string, fill: string, extra = ''): string => `<path d="${d}" fill="${fill}" ${extra}/>`;
-const line = (d: string, color = DARK, width = 1.6): string => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}"/>`;
-const circle = (x: number, y: number, r: number, fill: string): string => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
+export const C = { GRASS, EARTH, DEEP, STONE, SHADE, WOOD, WATER, ROOF, CREAM, GOLD, RED, DARK };
+export const p = (d: string, fill: string, extra = ''): string => `<path d="${d}" fill="${fill}" ${extra}/>`;
+export const line = (d: string, color = DARK, width = 1.6): string => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}"/>`;
+export const circle = (x: number, y: number, r: number, fill: string): string => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`;
 
 const SHAPES: Record<ToolId, string> = {
   // Vesničan se slaměným kloboukem a krumpáčem
@@ -58,6 +59,8 @@ const SHAPES: Record<ToolId, string> = {
   lake: p('M2 12H8Q9 24 16 24T24 12H30V29H2Z', EARTH) + p('M8.2 14H23.8Q22.5 23.5 16 23.5T8.2 14Z', WATER) + line('M2 11.5H8M24 11.5H30', GRASS, 3) + line('M12 17.5H16M16 20H20', '#d9eef7', 1.3),
   // Kapka se škrtnutím
   drain: p('M15 3Q24 14 24 20A9 9 0 0 1 6 20Q6 14 15 3Z', WATER) + line('M10 20Q10.5 24.5 15 25', '#d9eef7', 1.8) + line('M5 27 27 6', DARK, 6) + line('M5 27 27 6', RED, 3.4),
+  // Plamen nad poleny
+  fire: p('M4 24 26 28.5 25.5 31 3.5 26.5ZM28 24 6 28.5 6.5 31 28.5 26.5Z', WOOD) + p('M16 2Q18 8 22 11.5 26.5 16 24 21.5 21.5 26 16 26 10 26 7.5 21.5 5.5 16.5 10 12 11.5 14.5 13 14.5 11.5 7 16 2Z', RED) + p('M16.5 11Q17 14.5 19.5 17 21.5 20 19.5 22.8 18 24.5 16 24.5 13 24.5 12 22 11.2 19.5 13.5 17.5 16 15.5 16.5 11Z', GOLD),
   // Řez půdou
   soil: p('M4 9H28V29H4Z', EARTH) + p('M4 16Q10 13 16 16T28 16V22Q22 19 16 22T4 22Z', '#e0c582') + p('M4 22Q10 25 16 22T28 22V29H4Z', SHADE) + p('M4 5H28V11Q26 14 24 11 22 14 20 11 18 14 16 11 14 14 12 11 10 14 8 11 6 14 4 11Z', GRASS),
   // Listnatý a jehličnatý strom
@@ -73,4 +76,5 @@ export function toolIcon(id: ToolId): HTMLElement {
   e.innerHTML = iconSvg(id);
   return e;
 }
-export const iconSvg = (id: ToolId): string => `<svg viewBox="0 0 32 32" aria-hidden="true" stroke="${DARK}" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round">${SHAPES[id]}</svg>`;
+export const iconFrame = (shape: string): string => `<svg viewBox="0 0 32 32" aria-hidden="true" stroke="${DARK}" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round">${shape}</svg>`;
+export const iconSvg = (id: ToolId): string => iconFrame(SHAPES[id]);

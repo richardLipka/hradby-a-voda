@@ -1,3 +1,4 @@
+import { pics } from './pictures';
 import { cubic, METERS, survey } from '../render/survey';
 import type { Thing } from '../render/things';
 import { CENTER, clutterProblem, isWicket, SLOTS } from '../sim/clutter';
@@ -13,7 +14,7 @@ import { WALKS } from './tools';
 import { type Merlon, MERLONS, hasMerlons, merlonOf, canCrenel, canGallery, canLoops, HEIGHTS, THICKNESS, WALL_HEIGHTS } from '../sim/walls';
 import type { Command, World } from '../sim/world';
 import { el } from './dom';
-import { check, chips, type Items, range, segments, select } from './fields';
+import { check, chips, range, segments, select, command } from './fields';
 import { StructureMenu } from './structureMenu';
 
 /** Panel vybrané věci: co to je a co na ní jde změnit. */
@@ -34,11 +35,13 @@ export interface SelectionOptions {
   send: (x: number, y: number) => void;
   /** Od téhle chvíle poslouchá příkazy tahle postava. */
   pickUnit: (id: number) => void;
+  /** Vlastní část o lidech v domě; bez ní se spočítá ze světa. */
+  people?: HTMLElement[];
 }
 
 const num = (v: number, n = 1): string => v.toLocaleString('cs-CZ', { maximumFractionDigits: n });
 const rows = (list: [string, string][]): HTMLElement => el('dl', {}, ...list.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
-const button = (name: string, onclick: () => void, title = ''): HTMLElement => el('button', { type: 'button', title, onclick }, name);
+const button = (name: string, run: () => void, title = ''): HTMLElement => command(name, run, title);
 
 /** Souvislé čtverce od t dál, které splní podmínku. */
 function flood(w: World, t: number, same: (n: number) => boolean): number[] {
@@ -82,10 +85,10 @@ export function selectionPanel(o: SelectionOptions): HTMLElement[] {
     case 'tree': {
       const tree = w.trees[t.tile]![t.index]!;
       const rule = w.rules.trees[tree.species]!;
-      const set = (c: { size?: number; state?: 'alive' | 'dead' | 'stump'; forest?: boolean }): void => run({ type: 'treeSet', tile: t.tile, index: t.index, ...c });
+      const set = (c: { size?: number; state?: 'alive' | 'dead' | 'stump'; burnt?: boolean; forest?: boolean }): void => run({ type: 'treeSet', tile: t.tile, index: t.index, ...c });
       return [el('h3', {}, rule.name),
-        segments('Velikost', tree.size, [[0, 'nejmenší'], [1, 'menší'], [2, 'větší'], [3, 'největší']], (size) => set({ size }), 2),
-        segments<'alive' | 'dead' | 'stump'>('Stav', tree.state, [['alive', 'živá'], ['dead', 'suchá'], ['stump', 'pařez']], (state) => set({ state })),
+        segments('Velikost', tree.size, pics('strom', [[0, 'nejmenší'], [1, 'menší'], [2, 'větší'], [3, 'největší']]), (size) => set({ size })),
+        segments<'alive' | 'dead' | 'stump' | 'burnt'>('Stav', tree.burnt && tree.state === 'dead' ? 'burnt' : tree.state, pics('stav', [['alive', 'živá'], ['dead', 'suchá'], ['burnt', 'zuhelnatělá'], ['stump', 'pařez']]), (state) => set(state === 'burnt' ? { burnt: true } : { state })),
         ...(hasForestShape(rule) ? [check('Lesní tvar: holý kmen, malá koruna', tree.forest ?? false, (forest) => set({ forest }))] : []),
         ...gone('Odstranit rostlinu')];
     }
@@ -175,16 +178,16 @@ function buildingPanel(o: SelectionOptions, t: { type: string; x: number; y: num
   const s = w.structures[tile];
   const run = (c: Command): void => { o.command(c); o.again(); };
   const out: HTMLElement[] = [el('h3', {}, info.title)];
-  if (s?.type === 'house' && !s.ruined) out.push(...housePanel(o, tile), ...peoplePanel(o, t.x, t.y));
+  if (s?.type === 'house' && !s.ruined) out.push(...housePanel(o, tile), ...(o.people ?? peoplePanel(o, t.x, t.y)));
   else if (s?.type === 'wall' && !s.ruined) {
     const tiles = o.whole ? info.tiles : [tile];
     const build = (spec: { kind?: string; thick?: number }): void => run({ type: 'build', structure: 'wall', tiles, free: o.free(), spec: { kind: s.kind, thick: s.thick, high: s.high, gallery: s.gallery ?? false, ...(s.inner === undefined ? {} : { inner: INNER_AUTO }), loops: s.loops ?? false, crenel: s.crenel ?? false, ...(s.merlon ? { merlon: s.merlon } : {}), ...spec } });
     out.push(scope(o, 'celý úsek', 'tento díl'),
       chips('Materiál', s.kind, Object.entries(w.rules.walls).map(([id, r]) => [id, r.name, r.color] as const), (kind) => build({ kind })),
-      segments('Tloušťka', s.thick, THICKNESS.map((n, i) => [i, n] as const), (thick) => build({ thick })),
-      segments('Výška', s.high, WALL_HEIGHTS.map((i) => [i as number, HEIGHTS[i]] as const), (high) => run({ type: 'wallHigh', tiles, high })),
+      segments('Tloušťka', s.thick, pics('tloustka', THICKNESS.map((n, i) => [i, n] as const)), (thick) => build({ thick })),
+      segments('Výška', s.high, pics('vyska', WALL_HEIGHTS.map((i) => [i as number, HEIGHTS[i]] as const)), (high) => run({ type: 'wallHigh', tiles, high })),
       ...(canGallery(s) ? [
-        segments('Dřevěný ochoz', !s.gallery ? 'none' : s.inner === undefined ? 'both' : 'inner', WALKS.filter(([id]) => id !== 'both' || w.rules.walls[s.kind]!.style !== 'wood'), (walk) => run({ type: 'wallExtras', tiles, gallery: walk !== 'none', inner: walk === 'inner', free: o.free() })),
+        segments('Dřevěný ochoz', !s.gallery ? 'none' : s.inner === undefined ? 'both' : 'inner', pics('ochoz', WALKS.filter(([id]) => id !== 'both' || w.rules.walls[s.kind]!.style !== 'wood')), (walk) => run({ type: 'wallExtras', tiles, gallery: walk !== 'none', inner: walk === 'inner', free: o.free() })),
         ...(s.inner === undefined ? [] : [button('Prohodit stranu ochozu', () => run({ type: 'wallExtras', tiles, flip: true, free: o.free() }))]),
       ] : []),
       ...(canCrenel(w.rules.walls[s.kind]!, s) ? [check('Cimbuří', s.crenel ?? false, (crenel) => run({ type: 'wallExtras', tiles, crenel, free: o.free() }))] : []),
@@ -228,7 +231,7 @@ function housePanel(o: SelectionOptions, tile: number): HTMLElement[] {
   const out: HTMLElement[] = [];
   if (style.plaster) out.push(select<string | null>('Omítka', h.plaster ?? null, [[null, 'podle domu'], [NO_PLASTER, 'žádná'], ...Object.entries(plasters).map(([id, p]) => [id, p.name] as const)], (plaster) => run({ type: 'plaster', tiles: [tile], plaster })));
   if (style.rank === 'town' || style.rank === 'village') out.push(select<string | null>('Řemeslo', h.craft ?? null, [[null, 'podle domu a okolí'], ...Object.entries(crafts).filter(([, r]) => r.rank === style.rank).map(([id, r]) => [id, r.name] as const), [NO_CRAFT, 'žádné']], (craft) => run({ type: 'dress', tiles: [tile], craft })));
-  const yes: Items<boolean | null> = [[null, 'podle domu'], [true, 'ano'], [false, 'ne']];
+  const yes = pics<boolean | null>('ano', [[null, 'podle domu'], [true, 'ano'], [false, 'ne']]);
   const unit = unitTiles(w, tile % w.w, Math.floor(tile / w.w));
   const crown = canTurret(w, unit) ? 'Věžička na střeše' : unit.some(([x, y]) => towerRise(w, x, y) > 0) ? (style.look === 'desert' ? 'Islámská věž' : 'Renesanční věž') : null;
   if (crown) out.push(segments(crown, h.tower ?? null, yes, (tower) => run({ type: 'dress', tiles: [tile], tower })));

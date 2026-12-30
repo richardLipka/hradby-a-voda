@@ -8,8 +8,16 @@ import { type Hostitel, NASTROJE_TERENU, NASTROJE_VODY, type NastrojKrajiny, Nas
 import { $, cislo, diff, el, napoveda, obrazek, police, posuvnik, sekce as sekceS, stahni, tlacitko } from './prvky';
 import { barva, barvaZeme, scena, set } from './scena';
 import type { Bod } from './sit';
-import { type NahodnaKrajina, nahodna, prenes, rozsirTeren, UKAZKY_TERENU, vystred } from './tvarovani';
+import { prenes, rozsirTeren, UKAZKY_TERENU, vystred } from './tvarovani';
 import { VodaScena } from './vodaScena';
+import { ctiMistni, type DruhMistni, MEZE_MISTNICH, MISTNI, type Mistni, pisMistni, TAZENE, uprava, type Vysledek } from './mistni';
+import { krajinaNaSit, type NovaSit, stojici, velikostSite } from './novaKrajina';
+import { landscapeOf } from '../sim/landscape';
+import { image } from '../ui/fields';
+import { type LandHost, openLandDialog } from '../ui/landDialog';
+import { picture } from '../ui/pictures';
+import { iconSvg } from '../ui/icons';
+import type { ToolId } from '../ui/tools';
 import { LEVEL_H } from '../sim/constants';
 import type { Rules } from '../sim/rules';
 import { loadRules } from '../storage';
@@ -28,6 +36,7 @@ let d: VolbyDomu = { ...VYCHOZI_DOMY };
 /** Ruční změny podlaží; patří k jedné konkrétní mřížce. */
 let upravy = new Map<number, number>();
 let g: Mrizka;
+const na = (n: number): number => Math.round(n * 100) / 100;
 let mesto: Mesto;
 let obarveni: keyof typeof OBARVENI = 'mesto';
 let uzly = false;
@@ -41,7 +50,6 @@ const KARTY = { krivost: 'Křivost', teren: 'Terén', voda: 'Voda' } as const;
 let karta: keyof typeof KARTY = 'krivost';
 const nastroje: { teren: keyof typeof NASTROJE_TERENU; voda: keyof typeof NASTROJE_VODY } = { teren: 'zvednout', voda: 'jezero' };
 const nastroj = (): NastrojKrajiny | null => (karta === 'krivost' ? null : nastroje[karta]);
-const krajinaVoleb: NahodnaKrajina = { vyska: 6, vlna: 8, seminko: 1 };
 interface Krok { v: Volby; d: VolbyDomu; g: Mrizka; teren: Teren; upravy: Map<number, number> }
 const kroky: StepHistory<Krok> = new StepHistory<Krok>((k) => vrat(k), () => ukazKroky(kroky), () => 60);
 const [zpetTlacitko, znovuTlacitko] = [tlacitko('↶ Zpět', () => {}), tlacitko('↷ Znovu', () => {})];
@@ -189,6 +197,111 @@ function tabulka(): void {
   $('mereni').replaceChildren(list);
 }
 
+// ---- Místní křivosti ----
+/** Vybraná místní úprava; null = klikání staví zkušební domy. */
+let mistni: DruhMistni | null = null;
+const kruh = { r: 4, s: 0.6, prstencu: 1 };
+const nahled = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#b5532f', depthTest: false, transparent: true }));
+nahled.renderOrder = 4;
+nahled.visible = nahled.frustumCulled = false;
+S.scene.add(nahled);
+let tazeni: Bod | null = null;
+let novyKrok: { u: Mistni; vysledek: Vysledek } | null = null;
+let nahledKlic = '';
+/** Místo na síti pod myší. */
+const misto = (e: PointerEvent): Bod | null => S.zem(e)?.bod ?? null;
+function skryjNahled(): void { nahled.visible = false; nahledKlic = ''; novyKrok = null; draw(); }
+/** Ukáže, jak by síť po úpravě vypadala; samotná síť se změní až puštěním tlačítka. */
+function zkusMistni(e: PointerEvent): void {
+  const m = misto(e);
+  if (!mistni || !m) { if (!tazeni) skryjNahled(); return; }
+  const tah = TAZENE.has(mistni);
+  const od = tah && tazeni ? tazeni : m;
+  const s = mistni === 'smycka' ? kruh.prstencu : e.shiftKey ? -kruh.s : kruh.s;
+  const u: Mistni = { druh: mistni, po: ctiRozsireni(v.rozsireni).length, x: na(od[0]), z: na(od[1]), r: kruh.r, s, x2: na(m[0]), z2: na(m[1]) };
+  S.ukazKruh(od, kruh.r, (x, z) => krajina.vyskaMista(x, z));
+  if (tah && !tazeni) { nahled.visible = false; novyKrok = null; return; }
+  const klic = JSON.stringify(u);
+  if (klic === nahledKlic) return;
+  nahledKlic = klic;
+  const vysledek = uprava(g, u);
+  novyKrok = { u, vysledek };
+  const l: number[] = [];
+  const n = vysledek.g;
+  const [cx, cz, dosah] = [(u.x + u.x2) / 2, (u.z + u.z2) / 2, kruh.r * 2.6 + 3 + Math.hypot(u.x2 - u.x, u.z2 - u.z) / 2];
+  // Výška se bere z dosavadní země, nové body žádnou vlastní nemají.
+  const y = n.P.map(([x, z]) => (Math.hypot(x - cx, z - cz) < dosah ? krajina.vyskaMista(x, z) + 0.06 : NaN));
+  n.quads.forEach((q, i) => q.forEach((a, k) => { const b = q[(k + 1) % 4]!; if (n.sousedi[i]![k]! > i || Number.isNaN(y[a]!) || Number.isNaN(y[b]!)) return; l.push(n.P[a]![0], y[a]!, n.P[a]![1], n.P[b]![0], y[b]!, n.P[b]![1]); }));
+  if (tah && mistni !== 'tah') l.push(u.x, krajina.vyskaMista(u.x, u.z) + 0.1, u.z, u.x2, krajina.vyskaMista(u.x2, u.z2) + 0.1, u.z2);
+  nahled.geometry.dispose();
+  nahled.geometry = new THREE.BufferGeometry();
+  nahled.geometry.setAttribute('position', new THREE.Float32BufferAttribute(l, 3));
+  nahled.visible = l.length > 0;
+  draw();
+}
+const seznamMistnich = (): Mistni[] => ctiMistni(v.mistni);
+function zmenMistni(l: Mistni[]): void { v.mistni = pisMistni(l); upravy.clear(); obnov(true); panel(); }
+function pridejMistni(): void {
+  const k = novyKrok;
+  skryjNahled();
+  if (!k || (TAZENE.has(k.u.druh) && Math.hypot(k.u.x2 - k.u.x, k.u.z2 - k.u.z) < 0.3)) return;
+  if (k.vysledek.sila === 0) { hlas(k.vysledek.proc ?? 'Tady to nejde.'); return; }
+  posledniTah = -Infinity;
+  zmenMistni([...seznamMistnich(), k.u]);
+  hlas(k.vysledek.sila < 0.95 ? `Použilo se ${Math.round(k.vysledek.sila * 100)} % síly, víc by buňky překlopilo.` : '');
+}
+/** Karta místních úprav: nástroje, dosah a síla, seznam hotových úprav. */
+function mistniVolby(): HTMLElement[] {
+  const l = seznamMistnich();
+  const dlazdice = (druh: DruhMistni | null, name: string, klic: string): HTMLElement => {
+    const b = tlacitko('', () => { mistni = druh; skryjNahled(); S.ukaz(g, []); hlas(''); panel(); });
+    b.append(image(picture(klic) ?? ''), name);
+    b.ariaPressed = `${mistni === druh}`;
+    if (mistni === druh) b.className = 'je';
+    return b;
+  };
+  return [
+    napoveda('Začni třeba od rovných čtverců a ohýbej je jen tam, kde chceš. Čáry pod myší ukazují, jak bude síť vypadat.'),
+    el('div', { className: 'tlacitka' }, tlacitko('Začít od rovných čtverců', () => { zapamatuj(); minule = null; v = uprav({ zaklad: 'ctverce', tvar: 'ctverec', velikost: v.velikost, seminko: v.seminko }); mistni ??= 'vir'; upravy.clear(); obnov(true); panel(); pohled(true); })),
+    el('div', { className: 'nastroje ikony' }, dlazdice(null, 'Zkušební domy', 'zastavba.mestska'), ...(Object.entries(MISTNI) as [DruhMistni, readonly [string, string]][]).map(([id, [name]]) => dlazdice(id, name, `krivost.${id}`))),
+    ...(mistni ? [
+      napoveda(MISTNI[mistni][1]),
+      posuvnik('Dosah', MEZE_MISTNICH.r, kruh.r, (n) => { kruh.r = n; }, (n) => cislo(n, 1)),
+      mistni === 'smycka' ? posuvnik('Kolik ulic', MEZE_MISTNICH.prstencu, kruh.prstencu, (n) => { kruh.prstencu = n; }) : mistni === 'tah' ? '' : posuvnik('Síla', MEZE_MISTNICH.s, kruh.s, (n) => { kruh.s = n; }),
+    ].filter((x): x is HTMLElement => x !== '') : [napoveda('Klik na síť přidá zkušebnímu domu podlaží.')]),
+    ...(l.length > 0 ? [el('h2', { textContent: `Hotové úpravy (${l.length})` }), el('ol', { className: 'upravy' }, ...l.map((u, i) => {
+      const pryc = tlacitko('✕', () => zmenMistni(l.filter((_, k) => k !== i)));
+      pryc.title = pryc.ariaLabel = `Zrušit úpravu ${i + 1}: ${MISTNI[u.druh][0]}`;
+      const li = el('li', {}, image(picture(`krivost.${u.druh}`) ?? ''), el('span', { textContent: MISTNI[u.druh][0] }), pryc);
+      li.onpointerenter = () => S.ukazKruh([u.x, u.z], u.r, (x, z) => krajina.vyskaMista(x, z));
+      li.onpointerleave = () => S.ukaz(g, []);
+      return li;
+    })), el('div', { className: 'tlacitka' }, tlacitko('Zrušit všechny místní úpravy', () => zmenMistni([])))] : []),
+  ];
+}
+
+// ---- Nová krajina ----
+const krajinaVoleb = landscapeOf('ostrov', 1);
+const novaSit: NovaSit = { nova: false, zaklad: 'ctverce', tvar: 'ctverec', velikost: 14 };
+/** Tentýž generátor a dialog jako ve hře; rostliny se tu nekreslí, editor drží jen tvar země. */
+function hostKrajiny(): LandHost {
+  const velikost = velikostSite(novaSit, () => ({ v, g }));
+  return {
+    rules, land: krajinaVoleb, size: velikost.size, ground: velikost.ground, plants: false,
+    create() {
+      zapamatuj();
+      if (velikost.sit() !== g) { v = velikost.volby(); g = velikost.sit(); upravy.clear(); }
+      const { teren: t, koryto } = krajinaNaSit(krajinaVoleb, g, rules);
+      teren = { ...t, dest: teren.dest, vsak: teren.vsak, vypar: teren.vypar, teplota: teren.teplota, obdobi: teren.obdobi, cas: teren.cas, plyne: teren.plyne };
+      vzor = { g, t: teren };
+      minule = null;
+      obnov(true); krajina.namoc(koryto, 0.3); panel(); pohled(false);
+    },
+    standing: () => stojici(krajina, () => false), replant: () => {},
+  };
+}
+const novaKrajina = (): HTMLElement => { const b = tlacitko('Nová mapa a krajina…', () => openLandDialog(hostKrajiny())); b.className = 'velke'; b.prepend(image(picture('mapa.nova') ?? '')); return b; };
+
 // ---- Klikání ----
 const bunka = (e: PointerEvent): number => S.bunka(g, e, houses);
 let from: Bod | null = null;
@@ -196,21 +309,30 @@ const platno = S.renderer.domElement;
 // Dřív než otáčení kamery: s nástrojem krajiny patří levé tlačítko jemu.
 platno.addEventListener('pointerdown', (e) => {
   from = [e.clientX, e.clientY];
+  if (karta === 'krivost' && mistni && e.button === 0) {
+    tazeni = misto(e);
+    S.orbit.mouseButtons.LEFT = tazeni ? null : THREE.MOUSE.ROTATE;
+    if (tazeni) { from = null; zkusMistni(e); }
+    return;
+  }
   const n = nastroj();
   const jeho = n !== null && e.button === 0 && krajinou.dolu(n, e);
   S.orbit.mouseButtons.LEFT = jeho ? null : THREE.MOUSE.ROTATE;
   if (jeho) from = null;
 }, { capture: true });
-addEventListener('pointerup', () => krajinou.nahoru());
-platno.addEventListener('pointercancel', () => krajinou.nahoru());
+addEventListener('pointerup', () => { krajinou.nahoru(); if (tazeni) { tazeni = null; pridejMistni(); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') krajinou.zrus(); if (e.key === 'Escape' && tazeni) { tazeni = null; skryjNahled(); } });
+platno.addEventListener('pointercancel', () => { krajinou.zrus(); tazeni = null; skryjNahled(); });
+platno.addEventListener('pointerleave', () => { if (!tazeni) skryjNahled(); });
 platno.addEventListener('pointermove', (e) => {
   const n = nastroj();
   if (n !== null) { if (e.buttons === 0 || krajinou.tahne) krajinou.posun(n, e); return; }
+  if (mistni) { if (e.buttons === 0 || tazeni) zkusMistni(e); return; }
   const i = e.buttons === 0 ? bunka(e) : -1;
   S.ukaz(g, i < 0 ? [] : [i]);
 });
 platno.addEventListener('pointerup', (e) => {
-  if (!from || karta !== 'krivost' || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 5 || e.button !== 0) return;
+  if (!from || mistni || karta !== 'krivost' || Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 5 || e.button !== 0) return;
   const i = bunka(e);
   if (i < 0) return;
   zapamatuj();
@@ -229,7 +351,7 @@ const NAPOVEDA: Record<Volby['zaklad'], string> = {
 };
 const JEN: Record<Volby['zaklad'], (keyof Volby)[]> = { ctverce: [], mix: ['zachovat', 'slucovat', 'smer', 'uhel'], townscraper: ['slucovat', 'smer', 'uhel', 'zaplata'], dlazba: ['dlazba', 'posun'], kruhy: ['ramena', 'roztec'], bunky: ['bunky', 'hrana'] };
 const SEZNAMY: Record<string, Record<string, string>> = { zaklad: ZAKLADY, tvar: TVARY, dlazba: DLAZBY, bunky: BUNKY, okraj: OKRAJE, rezim: REZIMY, strecha: STRECHY };
-const otevrene = new Set(['Ukázky', 'Základ', 'Hotové terény', 'Nastavení vody']);
+const otevrene = new Set(['Místní úpravy', 'Ukázky', 'Základ', 'Hotové terény', 'Nastavení vody']);
 const sekce = sekceS(otevrene);
 
 /** Řádek s posuvníkem nebo seznamem; mřížka po změně zahodí ruční úpravy, protože buňky mají jiná čísla. */
@@ -256,11 +378,13 @@ let zprava = '';
 let ticho = 0;
 function hlas(text: string): void { clearTimeout(ticho); zprava = text; $('zprava').textContent = text; $('hlaska').textContent = text; $('hlaska').hidden = text === ''; if (text) ticho = window.setTimeout(() => { $('hlaska').hidden = true; }, 6000); }
 function pouzij(x: unknown): void { zapamatuj(); nacti(x); obnov(true); panel(); pohled(false); }
+/** Nástroje krajiny mají stejné ikony jako ve hře. */
+const IKONY = { zvednout: 'raise', snizit: 'lower', srovnat: 'level', vyhladit: 'smooth', kopec: 'hill', koryto: 'gully', povrch: 'soil', jezero: 'lake', pramen: 'source', vysusit: 'drain' } as const satisfies Record<NastrojKrajiny, ToolId>;
 /** Karty Terén a Voda: mřížka nástrojů a volby toho vybraného. */
 function sadaNastroju(k: 'teren' | 'voda'): HTMLElement[] {
   const l = Object.entries(k === 'teren' ? NASTROJE_TERENU : NASTROJE_VODY);
   return [
-    el('div', { className: 'nastroje' }, ...l.map(([id, name]) => { const b = tlacitko(name, () => { (nastroje[k] as string) = id; hlas(''); panel(); }); b.ariaPressed = `${nastroje[k] === id}`; if (nastroje[k] === id) b.className = 'je'; return b; })),
+    el('div', { className: 'nastroje ikony' }, ...l.map(([id, name]) => { const b = tlacitko(name, () => { (nastroje[k] as string) = id; hlas(''); panel(); }); b.prepend(image(iconSvg(IKONY[id as keyof typeof IKONY]))); b.ariaPressed = `${nastroje[k] === id}`; if (nastroje[k] === id) b.className = 'je'; return b; })),
     el('h2', { textContent: Object.fromEntries(l)[nastroje[k]]! }), ...krajinou.volby(nastroje[k]), el('p', {}),
   ];
 }
@@ -278,12 +402,11 @@ function panel(): void {
     napoveda('Domy, cesty a hradby podle pravidel hry na mapě, kterou tu vidíš.'),
     el('a', { className: 'zpet', href: './hra.html?krivost=1', textContent: 'Klasická hra na ohnuté mapě', title: 'Do hry se přenesou jen deformace. Základ tam zůstane čtvercový a terén z editoru se nepřenese.', onclick: (e: MouseEvent) => { (e.currentTarget as HTMLAnchorElement).href = `./hra.html?krivost=${encodeURIComponent(JSON.stringify(zapisKrivost(naMapu(v))))}`; } }),
     el('div', { className: 'karty', role: 'group', ariaLabel: 'Co upravit' }, ...(Object.entries(KARTY) as [keyof typeof KARTY, string][]).map(([id, name]) => { const b = tlacitko(name, () => { karta = id; S.ukaz(g, []); hlas(''); panel(); tabulka(); }); b.ariaPressed = `${karta === id}`; if (karta === id) b.className = 'je'; return b; })),
-    el('div', { className: 'tlacitka' }, zpetTlacitko, znovuTlacitko),
+    el('div', { className: 'tlacitka' }, zpetTlacitko, znovuTlacitko), novaKrajina(),
     ...(karta === 'teren' ? [...sadaNastroju('teren'),
-      sekce('Hotové terény', napoveda('Nahradí celý terén i s jezery a prameny. Tlačítko Zpět ho vrátí.'), el('div', { className: 'tlacitka' }, ...Object.entries(UKAZKY_TERENU).map(([name, f]) => tlacitko(name, () => novyTeren(f(vystred(g))))))),
-      sekce('Náhodná krajina', posuvnik('Výška kopců', [1, 14, 1], krajinaVoleb.vyska, (x) => { krajinaVoleb.vyska = x; }, (x) => cislo(x * LEVEL_H, 1)), posuvnik('Velikost kopců', [4, 20, 1], krajinaVoleb.vlna, (x) => { krajinaVoleb.vlna = x; }),
-        el('div', { className: 'tlacitka' }, tlacitko('Vytvořit', () => novyTeren({ urovne: nahodna(g, krajinaVoleb) })), tlacitko('Vytvořit jinou', () => { krajinaVoleb.seminko++; novyTeren({ urovne: nahodna(g, krajinaVoleb) }); })))]
+      sekce('Hotové terény', napoveda('Nahradí celý terén i s jezery a prameny. Tlačítko Zpět ho vrátí. Další krajiny dělá tlačítko Nová mapa a krajina.'), el('div', { className: 'tlacitka' }, ...Object.entries(UKAZKY_TERENU).map(([name, f]) => tlacitko(name, () => novyTeren(f(vystred(g)))))))]
       : karta === 'voda' ? [...sadaNastroju('voda'), sekce('Nastavení vody', ...krajinou.nastaveniVody())] : [
+    sekce('Místní úpravy', ...mistniVolby()),
     sekce('Ukázky', el('div', { className: 'predvolby' }, ...Object.entries(PREDVOLBY).map(([name, p]) => { const b = tlacitko(name, () => { v = uprav({ ...p, seminko: v.seminko }); upravy.clear(); obnov(true); panel(); pohled(false); }); b.prepend(obrazek(name, p)); if (same(p)) b.classList.add('je'); return b; }))),
     sekce('Základ', radek(v, 'zaklad', false), napoveda(NAPOVEDA[v.zaklad]), ...JEN[v.zaklad].filter((k) => k !== 'posun' || v.dlazba === 'cihly').map((k) => radek(v, k, false)), radek(v, 'tvar', false), radek(v, 'velikost', false), radek(v, 'deleni', false), radek(v, 'seminko', false),
       el('div', { className: 'tlacitka' }, tlacitko('Zkusit jiné semínko', () => { v.seminko = 1 + (v.seminko % 999); upravy.clear(); obnov(true); panel(); }))),

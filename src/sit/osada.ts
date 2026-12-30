@@ -25,9 +25,10 @@ import { type Dil, nactiHradby, otoc, zapisHradeb } from './hradby';
  *
  * Strany dílku: na mapce 0 sever, 1 východ, 2 jih, 3 západ; v síti hrana k vede z rohu k do k + 1.
  */
-export interface Obec extends Vrstvy { domy: Map<number, HouseTile>; /** Druhy cest z roads.json. */ cesty: Map<number, string>; /** Hradby, věže, brány a padací mosty (hradby.ts). */ hradby: Map<number, Dil> }
-export const prazdna = (): Obec => ({ domy: new Map(), cesty: new Map(), hradby: new Map(), ...prazdneVrstvy() });
-export const kopieObce = (o: Obec): Obec => ({ domy: new Map(o.domy), cesty: new Map(o.cesty), hradby: new Map(o.hradby), ...kopieVrstev(o) });
+export interface Obec extends Vrstvy { domy: Map<number, HouseTile>; /** Druhy cest z roads.json. */ cesty: Map<number, string>; /** Hradby, věže, brány a padací mosty (hradby.ts). */ hradby: Map<number, Dil>; /** Domy postavené rovnou jako trosky. */ trosky: Set<number>; /** Kolik surovin se zaplatilo a kolik přinesli dělníci; na skladě je začátek hry − první + druhé. */ utraceno: Zasoby; natezeno: Zasoby }
+export type Zasoby = Record<string, number>
+export const prazdna = (): Obec => ({ domy: new Map(), cesty: new Map(), hradby: new Map(), trosky: new Set(), utraceno: {}, natezeno: {}, ...prazdneVrstvy() });
+export const kopieObce = (o: Obec): Obec => ({ domy: new Map(o.domy), cesty: new Map(o.cesty), hradby: new Map(o.hradby), trosky: new Set(o.trosky), utraceno: { ...o.utraceno }, natezeno: { ...o.natezeno }, ...kopieVrstev(o) });
 
 export { MAPKA, type Mapka, type Misto } from './mapka';
 const NEJVIC = 20;
@@ -46,6 +47,8 @@ export class Osada {
   voda: Krajina | null = null;
   /** Vzory mozaik, které se kdy na síti objevily; jejich pořadí platí pro všechny mapky. */
   vzory: Mosaic[] = [DEFAULT_MOSAIC];
+  /** Staví se zadarmo? Jinak se za stavby platí ze skladu obce. */
+  zdarma = true;
   /** Co naposledy položilo nahraj. */
   nalozeno: Nalozeno | null = null;
 
@@ -58,6 +61,14 @@ export class Osada {
 
   /** Potkávají se v uzlu právě čtyři buňky a leží uvnitř sítě? */
   pravidelny(p: number): boolean { return !this.g.rim.has(p) && this.kolem.get(p)!.length === 4; }
+
+  /** Co má obec na skladě. */
+  sklad(o: Obec): Zasoby { return Object.fromEntries(Object.entries(this.rules.resources).map(([id, r]) => [id, r.start + (o.natezeno[id] ?? 0) - (o.utraceno[id] ?? 0)])); }
+  /** Zapíše obci, co se na mapce zaplatilo. */
+  zaplat(o: Obec, w: World): void {
+    if (this.zdarma) return;
+    for (const [id, r] of Object.entries(this.rules.resources)) { const n = r.start + (o.natezeno[id] ?? 0) - w.stock[id]!; if (n !== 0) o.utraceno[id] = n; else delete o.utraceno[id]; }
+  }
 
   /** Přes stranu e políčka s buňkou m do sousední buňky. */
   prejdi({ b, r }: Misto, e: number): Misto | null {
@@ -305,11 +316,12 @@ export class Osada {
       if (m.bunka[s]! < 0) continue;
       const b = kdo[s] = this.stoji(m, o, s);
       const h = o.domy.get(b);
-      if (h) { const x = otocDum(h, -m.rot[s]!); w.structures[s] = { ...this.kostra, house: kopie ? structuredClone(x) : x }; }
+      if (h) { const x = otocDum(h, -m.rot[s]!); w.structures[s] = { ...this.kostra, house: kopie ? structuredClone(x) : x, ...(o.trosky.has(b) ? { ruined: true } : {}) }; }
       else { const f = o.hradby.get(b); if (f) w.structures[s] = otoc(f, m.rot[s]!); }
       const r = o.cesty.get(b);
       if (r !== undefined) w.roads[s] = w.roadIds.indexOf(r) + 1;
     }
+    if (!this.zdarma) w.stock = this.sklad(o);
     w.rev.structures++;
     w.rev.roads++;
     this.nalozeno = nahrajVrstvy(this, m, o, w, kdo);
@@ -450,19 +462,23 @@ export class Osada {
   }
 
   /** Postaví dům nebo přidá podlaží podle pravidel hry; vrátí důvod, proč to nejde. */
-  postav(o: Obec, i: number, spec: BuildSpec): string | null {
-    const old = o.domy.get(i);
+  postav(o: Obec, i: number, spec: BuildSpec, trosky = false): string | null {
+    // Trosky nová stavba nahradí; na stojící dům se trosky postavit nedají.
+    const old = o.trosky.has(i) ? undefined : o.domy.get(i);
+    if (trosky && old) return 'Tady už dům stojí.';
     const m = this.mapka([i])!;
     const w = this.nahraj(m, o, true);
     const t = m.pole[0]!;
     const [n, p] = [this.nalozeno!, pred(w, m, this.nalozeno!)];
     w.events.length = 0;
-    w.apply({ type: 'build', structure: 'house', tiles: [t], spec, free: true });
+    w.apply({ type: 'build', structure: 'house', tiles: [t], spec, ruined: trosky, free: this.zdarma });
     const h = w.structures[t]?.house;
     const [e] = w.events;
-    if (!h || (e && (!old || h.floors.length === old.floors.length))) return e?.text ?? 'Tady stavět nejde.';
+    if (!h || (!old && (w.structures[t]!.ruined === true) !== trosky) || (e && (!old || h.floors.length === old.floors.length))) return e?.text ?? 'Tady stavět nejde.';
     delete h.shore;
     vratZmeny(this, m, o, w, n, p);
+    this.zaplat(o, w);
+    if (trosky) o.trosky.add(i); else o.trosky.delete(i);
     if (old) { o.domy.set(i, { ...old, floors: h.floors }); return null; }
     // Ke kterým domům se nová buňka přidala, řekla pravidla; jestli se spojený dům dá rozvinout, řekne síť.
     const kin = new Set(unitTiles(w, t % S, Math.floor(t / S)).map(([x, y]) => m.bunka[y * S + x]!).filter((b) => b !== i));
@@ -482,11 +498,8 @@ export class Osada {
     if (!h) { this.poloz(o, i, null); return; }
     if (cely) { for (const b of this.dum(o, i)) o.domy.delete(b); return; }
     if (h.floors.length <= this.rules.houses.styles[h.style]!.minFloors) { o.domy.delete(i); return; }
-    // Vyříznutý blok bez patra nad sebou nemá co nést, houseTile ho i s dveřmi v patře vynechá.
-    const { minFloors } = this.rules.houses.styles[h.style]!;
-    let floors = h.floors.slice(0, -1);
-    while (floors.length > minFloors && h.cuts?.some((e) => e.k === floors.length - 1)) floors = floors.slice(0, -1);
-    o.domy.set(i, houseTile({ ...h, floors }, this.rules));
+    // Lodžie, která zůstane nahoře, se zazdí; houseTile ji i s dveřmi strženého patra vynechá.
+    o.domy.set(i, houseTile({ ...h, floors: h.floors.slice(0, -1) }, this.rules));
   }
 
   /** Položí cestu; null ji odstraní. Pod domem se cesta nemění. */
@@ -572,6 +585,9 @@ export class Osada {
     for (const e of Array.isArray(cesty) ? cesty : []) if (Array.isArray(e) && ok(e[0]) && typeof e[1] === 'string' && this.rules.roads[e[1]]) o.cesty.set(e[0], e[1]);
     // Mosty napřed: hradby a padací mosty se o ně smějí opřít.
     nactiVrstvy(this, o, x);
+    const { trosky, utraceno, natezeno } = (x ?? {}) as { trosky?: unknown; utraceno?: unknown; natezeno?: unknown };
+    for (const i of Array.isArray(trosky) ? trosky : []) if (ok(i) && o.domy.has(i)) o.trosky.add(i);
+    for (const [kam, z] of [[o.utraceno, utraceno], [o.natezeno, natezeno]] as [Zasoby, Zasoby | undefined][]) if (typeof z === 'object' && z !== null) for (const id of Object.keys(this.rules.resources)) if (Number.isFinite(z[id]) && z[id] !== 0) kam[id] = z[id]!;
     nactiHradby(this, o, (x as { hradby?: unknown } | null)?.hradby);
     // Dům, který by se na téhle síti roztrhl, se rozpadne na samostatné buňky.
     for (const d of this.domy(o)) if (!this.jde(d)) for (const i of d) { const u = this.noveCislo(o, i); o.domy.set(i, { ...o.domy.get(i)!, unit: u }); }
@@ -579,7 +595,7 @@ export class Osada {
   }
 }
 export const SMES = 'smes';
-export const zapis = (o: Obec): { domy: [number, HouseTile][]; cesty: [number, string][]; hradby?: [number, number, Partial<Structure>][] } & ZapisVrstev => ({ domy: [...o.domy], cesty: [...o.cesty], ...(o.hradby.size > 0 ? { hradby: zapisHradeb(o) } : {}), ...zapisVrstev(o) });
+export const zapis = (o: Obec): { domy: [number, HouseTile][]; cesty: [number, string][]; hradby?: [number, number, Partial<Structure>][]; trosky?: number[]; utraceno?: Zasoby; natezeno?: Zasoby } & ZapisVrstev => ({ domy: [...o.domy], cesty: [...o.cesty], ...(o.hradby.size > 0 ? { hradby: zapisHradeb(o) } : {}), ...(o.trosky.size > 0 ? { trosky: [...o.trosky] } : {}), ...(Object.keys(o.utraceno).length > 0 ? { utraceno: o.utraceno } : {}), ...(Object.keys(o.natezeno).length > 0 ? { natezeno: o.natezeno } : {}), ...zapisVrstev(o) });
 
 export interface Prostranstvi { dvur: Uint8Array; vnitrek: Uint8Array; dvory: { tiles: number[]; /** Vede do něj brána? */ gate: boolean }[]; zem: Uint8Array; /** Buňka → strana ochozu za zdí pro každý z osmi směrů. */ strany: Map<number, number[]> }
 
