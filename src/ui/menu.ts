@@ -22,6 +22,8 @@ import { toolIcon } from './icons';
 import { pics, picture as pic } from './pictures';
 import { soilEditor } from './soilEditor';
 import { wallEditor } from './wallEditor';
+import { unitEditor } from './unitEditor';
+import type { UnitTuning } from '../sim/army/tuning';
 import { type ToolId, TOOL_GROUPS, toolInfo, TOOLS, type ToolSettings, WALKS } from './tools';
 
 import { bindHistory } from './history';
@@ -110,6 +112,7 @@ export interface MenuHost {
   unitOptions?(box: HTMLElement): void;
   keepSoils?(soils: Record<string, SoilRule>): void;
   keepWalls?(walls: Record<string, WallRule>): void;
+  keepUnits?(units: UnitTuning): void;
 }
 
 /** Kam vítr fouká, v pořadí DIRS. */
@@ -126,7 +129,7 @@ export class Menu {
     fill: { level: null, keep: true, all: true },
     terraceHigh: 1,
     terrace: { level: null, steps: 3, axis: 'auto', rise: null, walls: 'need', ramp: true },
-    eraseClutter: false, unitMode: 'lead', unitKind: '', unitSide: 0, unitRank: 1, unitSquad: false, unitRun: false, wholePart: true, quay: 'auto', quayLevel: null,
+    eraseClutter: false, unitMode: 'lead', unitKind: '', unitMarks: false, unitSide: 0, unitRank: 1, unitSquad: false, unitRun: false, unitCharge: false, wholePart: true, quay: 'auto', quayLevel: null,
     walk: 'none', crenel: false, merlon: null, loops: false,
     tool: 'inspect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   speed = 1;
@@ -903,12 +906,26 @@ export class Menu {
     });
   }
 
+  /** Editor vlastností postav; otevírá ho panel nástroje Postavy. */
+  unitDialog(kind: string, rank: number, side: number): void {
+    unitEditor($<HTMLDialogElement>('dialog'), {
+      units: structuredClone(this.world.rules.units), defaults: this.rules.units, rules: this.rules, selected: kind, rank, side,
+      change: (units) => {
+        this.command({ type: 'unitRules', units });
+        this.host.keepUnits?.(units);
+      },
+      // Soubor je celý druh, jak patří do src/units; co je u úrovně stejné jako u druhu, se vynechá.
+      download: (_, u) => download('rules', { ...u, ...(u.ranks ? { ranks: u.ranks.map((r) => Object.fromEntries(Object.entries(r).filter(([k, v]) => !((k === 'speed' || k === 'melee') && v === u[k]) && !(!u.shot && ['accuracy', 'range', 'damage', 'pierce', 'reload'].includes(k))))) } : {}) }),
+      closed: () => this.refreshOptions(),
+    });
+  }
+
   private helpDialog(): void {
     const d = $<HTMLDialogElement>('dialog');
     const part = (title: string, rows: [string, string][]): HTMLElement[] => [el('h3', {}, title), el('dl', { className: 'keys' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))];
     const keys = [
       ...part('Myš', [['Levé tlačítko', 'použít vybraný nástroj'], ['Pravé tlačítko', this.lacks('unit') ? 'tažení posune mapu' : this.host.net ? 'klik pošle vybrané postavy, tažení posune mapu' : 'klik pošle vybrané postavy, na věži, bráně nebo mostu otevře nabídku; tažení posune mapu'], ['Prostřední tlačítko', 'otočit a naklonit kameru'], ['Kolečko', 'přiblížit']]),
-      ...part('Klávesy', [['W A S D, šipky', 'posun mapy'], ['Q a E', 'otáčení'], ['PageUp, PageDown', 'náklon'], ['Nástroje', 'klávesa je napsaná v rohu každého tlačítka'], ...(this.lacks('inspect') ? [] : [['Esc, Delete', 'nástroj Vybrat, smazat vybranou věc'] as [string, string]]), ['[ a ]', 'velikost štětce'], ['Ctrl + Z', 'zpět, vrátí poslední změnu'], ['Ctrl + Y, Ctrl + Shift + Z', 'znovu, zopakuje vrácenou změnu'], ['Mezerník', 'pauza'], ...(this.lacks('arrows') ? [] : [['T', 'šipky toku'] as [string, string]]), ...(this.lacks('drawings') ? [] : [['Shift + T', 'kreslené povrchy'] as [string, string]]), ['Alt', 'každý stavební nástroj maže'], ['R', 'mapa od začátku']]),
+      ...part('Klávesy', [['W A S D, šipky', 'posun mapy'], ['Q a E', 'otáčení'], ['PageUp, PageDown', 'náklon'], ['Nástroje', 'klávesa je napsaná v rohu každého tlačítka'], ...(this.lacks('inspect') ? [] : [['Esc, Delete', 'nástroj Vybrat, smazat vybranou věc'] as [string, string]]), ['[ a ]', 'velikost štětce'], ['Shift + 1 až 9', 'vybrat pluk, podruhé se k němu podívat'], ['Shift + tažení', 'vybrat postavy v obdélníku'], ['Ctrl + Z', 'zpět, vrátí poslední změnu'], ['Ctrl + Y, Ctrl + Shift + Z', 'znovu, zopakuje vrácenou změnu'], ['Mezerník', 'pauza'], ...(this.lacks('arrows') ? [] : [['T', 'šipky toku'] as [string, string]]), ...(this.lacks('drawings') ? [] : [['Shift + T', 'kreslené povrchy'] as [string, string]]), ['Alt', 'každý stavební nástroj maže'], ['R', 'mapa od začátku']]),
       ...(this.lacks('walk') ? [] : part('Procházka (V)', [['Myš, W A S D', 'rozhlížení a chůze'], ['Shift', 'běh'], ['Mezerník', 'skok, dvakrát létání'], ['F', 'létání: mezerník nahoru, C dolů'], ['E', 'otevřít bránu'], ['V nebo Esc', 'zpět k pohledu shora']])),
     ];
     d.replaceChildren(el('h2', {}, 'Ovládání'), ...keys, ...(this.net ? [el('h3', {}, 'Křivá síť'), el('p', {}, 'Tvar sítě se mění v editoru křivostí.')] : [el('h3', {}, 'Jak to funguje'), el('p', {}, 'Dělník přejde převýšení nejvýš 2 úrovně na čtverec a mělkou vodu. Hradbou projde jen otevřenou bránou, na ochoz vyjde věží. Přes příkop a vodu ho převede spuštěný padací most, přes údolí velký most; pod vysokým mostem projde i dole. Dům voda zboří, jakmile vystoupá nad podezdívku. Moře kolem mapy vodu pohlcuje.'), el('h3', {}, 'Kolmá stěna v terénu'), el('ol', {},

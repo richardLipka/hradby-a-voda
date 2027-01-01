@@ -66,7 +66,8 @@ const chasing = (only?: Role): Act => (b, m, dt) => {
   s.next = LOOK * (0.8 + 0.4 * hash(u.id, Math.floor(b.clock * 30), 3));
   const t = s.target === undefined ? undefined : b.men.get(s.target);
   let pool: Man<typeof u>[];
-  const far = m.rule.sight ?? 5;
+  // Kdo drží tvar pluku, vyrazí jen na blízkého; v rozběhnutém boji už se neohlíží.
+  const far = Math.min(m.rule.sight ?? 5, s.strayed ? Infinity : b.leash(u.id));
   if (t?.at) {
     // Rozkaz platí na celý oddíl, ke kterému cíl patří; každý si vybere nejbližšího.
     const mates = new Set(b.squads.squad(t.u.id)?.members ?? [t.u.id]);
@@ -129,6 +130,7 @@ export const charge = (after?: <U extends Fighter>(b: Battle<U>, m: Man<U>, foe:
   const power = wound(b.combat, rank.charge * full, c.pierce, armor) * (rule.against?.[foe.rule.role] ?? 1) * (met > 0 ? 0.25 : 1);
   b.wounds(m.u, foe, power);
   m.s.alert = b.ALERT;
+  if (s.drive) { delete s.drive; s.own = true; s.next = 0; }
   if (met === 0) { b.rest(foe.s); foe.s.wait = Math.max(foe.s.wait, 0.8); }
   b.impact(m, foe, power, met > 0);
   if (s.hp > 0) after?.(b, m, foe, foe.s.hp <= 0);

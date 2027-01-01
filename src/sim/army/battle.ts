@@ -84,7 +84,7 @@ export class Battle<U extends Fighter> {
       s.still = still ? s.still + dt : 0;
       s.alert = Math.max(0, s.alert - dt);
       s.stab = false;
-      if (still) { delete s.own; delete s.rush; }
+      if (still) { delete s.own; delete s.rush; delete s.drive; }
       sides.add(s.side);
       men.set(u.id, { u, s, rule: units[u.kind]!, rank: this.rank(u), behavior: behaviorOf(u.kind), at: null, still, busy, covers: null });
     }
@@ -163,8 +163,11 @@ export class Battle<U extends Fighter> {
   private shunKey(m: Man<U>, foe: Man<U>): string { return `${m.s.side},${m.rule.mounted ? 1 : 0},${foe.u.id}`; }
   shun(m: Man<U>, foe: Man<U>, seconds: number): void { this.shuns.set(this.shunKey(m, foe), this.clock + seconds); }
   shunned(m: Man<U>, foe: Man<U>): boolean { return (this.shuns.get(this.shunKey(m, foe)) ?? 0) > this.clock; }
+  /** Kam se má voják dívat a jak daleko smí sám vyrazit; určuje pluk nebo oddíl. */
+  front: (u: U) => number | null = () => null;
+  leash: (id: number) => number = () => Infinity;
   /** Kam míří řada kopí: podle oddílu, jinak kam se voják dívá. */
-  facing(m: Man): [number, number] { const f = this.squads.squad(m.u.id)?.facing; return f === null || f === undefined ? m.s.look ?? [0, 1] : [Math.cos(f), Math.sin(f)]; }
+  facing(m: Man): [number, number] { const f = this.front(m.u as U); return f === null ? m.s.look ?? [0, 1] : [Math.cos(f), Math.sin(f)]; }
   /** Stojí v postavené řadě kopí? */
   lined(m: Man): boolean { const b = m.rule.brace; return b !== undefined && has(m.s, LINE) && m.still && m.at !== null && m.s.still >= b.after * (this.can(m, 'rychla_rada') ? 0.5 : 1); }
   arm(m: Man): number { return (m.rule.reach ?? this.combat.melee.reach) + (m.behavior.arm?.(m, this.lined(m), (k) => this.can(m, k)) ?? 0); }

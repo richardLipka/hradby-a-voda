@@ -52,7 +52,7 @@ interface Dum { b: number; bunky: number[]; vejde: number; remeslo: string | nul
 /** Kam se kliklo: buňka a patro, nebo místo v domě. */
 export interface Kam { b: number; patro: Floor; spot?: number }
 interface Stani { at: Bod3; smer?: [number, number]; kryt: Cover[]; seat: Seat }
-export type ZapisLidi = ({ b: number; up?: 1; strecha?: 1; doma?: 1; spot?: number; kind?: string } & SoldierNote)[];
+export type ZapisLidi = ({ b: number; up?: 1; strecha?: 1; doma?: 1; spot?: number; post?: number; kind?: string } & SoldierNote)[];
 
 const DILKU = 12;
 /** Na kolik polí se dělí strana buňky při měření překážek. */
@@ -305,7 +305,7 @@ export class Postavy {
     if (cil >= 2 * N) return u.strecha && this.kroky(this.uzel(u)).some(([n]) => n === cil) ? this.rovne(u, this.stred(cil), cil) : null;
     if (u.strecha) return null;
     // Šířku je třeba zjistit dřív, protože si k tomu síť nahraje do společného světa jiný kousek.
-    const pruh = this.vojsko.squads.lane(u);
+    const pruh = this.vojsko.lane(u);
     const vedle = pruh !== null && this.siroka(this.uzel(u)) && this.siroka(cil);
     const m = os.mapka([u.b])!;
     const w = this.svet(m);
@@ -447,8 +447,8 @@ export class Postavy {
   /** Rozkaz oddílu nebo skupině; true = provedl se beze zbytku. */
   rozkaz(ids: readonly number[], o: Order, zaplat?: (cena: Record<string, number>) => boolean): boolean { const proc = this.vojsko.order(ids, o, zaplat); if (proc) this.hlas(proc); return proc === null; }
   /** Společný pochod oddílu na buňku a patro; celem = úhel, kam se pak postaví. */
-  pochod(ids: readonly number[], { b, patro }: Kam, celem: number | null = null, behem = false): boolean {
-    const proc = this.vojsko.march(ids, b + patro * this.N, celem, behem);
+  pochod(ids: readonly number[], { b, patro }: Kam, celem: number | null = null, behem = false, najezd = false): boolean {
+    const proc = najezd ? this.vojsko.charge(ids, b + patro * this.N) : this.vojsko.march(ids, b + patro * this.N, celem, behem);
     if (proc) this.hlas(proc);
     return proc === null;
   }
@@ -721,9 +721,8 @@ export class Postavy {
   }
 
   private krokCloveka(u: Clovek, dt: number): boolean {
-    const rule = this.os.rules.units[u.kind]!;
     if (u.doma) return this.bydli(u, u.doma);
-    const go = rule.speed * this.vojsko.pace(u) * dt;
+    const go = this.vojsko.speed(u) * this.vojsko.pace(u) * dt;
     const s = this.useky.get(u);
     if (s) {
       if (!this.jdi(u, s, go)) return true;
@@ -897,7 +896,7 @@ export class Postavy {
   private obnov(l: Clovek[]): void { this.lide = structuredClone(l); this.useky = new WeakMap(); this.dalsi = Math.max(this.dalsi, ...l.map((u) => u.id + 1)); for (const u of this.lide) this.dokonci(u); this.overit = true; }
   /** Kdo byl v půli kroku, stojí po vrácení uprostřed své buňky. */
   private dokonci(u: Clovek): void { if (!u.doma && u.cesta.length > 0) u.misto = this.stred(this.uzel(u)); }
-  zapis(): ZapisLidi { const prvni = Object.keys(this.os.rules.units)[0]; return this.lide.map((u) => ({ b: u.b, ...(u.up && !u.strecha ? { up: 1 as const } : {}), ...(u.strecha ? { strecha: 1 as const } : {}), ...(u.doma ? { doma: 1 as const } : {}), ...(u.doma?.drzi ? { spot: u.doma.spot } : {}), ...(u.kind === prvni ? {} : { kind: u.kind }), ...this.vojsko.note(u) })); }
+  zapis(): ZapisLidi { const prvni = Object.keys(this.os.rules.units)[0]; return this.lide.map((u) => ({ b: u.b, ...(u.up && !u.strecha ? { up: 1 as const } : {}), ...(u.strecha ? { strecha: 1 as const } : {}), ...(u.doma ? { doma: 1 as const } : {}), ...(u.doma?.drzi ? { spot: u.doma.spot } : {}), ...(!u.doma && u.cesta.length === 0 && (u.post ?? -1) >= 0 && this.vojsko.troopOf(u.id) ? { post: u.post } : {}), ...(u.kind === prvni ? {} : { kind: u.kind }), ...this.vojsko.note(u) })); }
   /** Naváže číslování na předchozí mapu, aby si krok zpět nespletl dva různé lidi. */
   navaz(pred: Postavy): void { this.dalsi = Math.max(this.dalsi, pred.dalsi); this.vojsko.succeed(pred.vojsko); }
   /** Převezme lidi ze stejné mapy před přestavbou i s jejich čísly. */
@@ -921,6 +920,8 @@ export class Postavy {
         if (e.strecha === 1 && this.vyskaStrechy(b) !== null) u.strecha = true;
         u.up = u.strecha === true || (e.up === 1 && this.svet(m).hasUp(...xy(m.pole[0]!)));
         u.misto = this.stred(this.uzel(u));
+        // Ve formaci záleží na tom, na kterém místě kdo stál.
+        if (Number.isInteger(e.post) && e.post! >= 0) u.sedadlo = e.post!;
       }
       this.lide.push(u);
       this.vojsko.enlist(u, e);

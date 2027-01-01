@@ -64,6 +64,7 @@ export interface Soldier {
   /** Jde na soupeře nebo před ním ujíždí sám, ne na rozkaz. */ own?: boolean;
   /** Koho pronásleduje a kde ten tehdy stál. */ prey?: number; preyAt?: number;
   /** Zrychlení před soupeřem. */ rush?: number;
+  /** Jede v nájezdu na rozkaz; po prvním nárazu se dá do boje. */ drive?: boolean;
   /** Projíždí po nárazu dál. */ wheel?: boolean;
   /** Odběhl z místa v oddílu; po boji se vrátí. */ strayed?: boolean;
   /** Kde byl minule, kam se hýbe a kolik čtverců už ujel bez zastavení. */ last?: At; way?: [number, number]; dash?: number;

@@ -11,6 +11,9 @@ export interface Figure { root: THREE.Group; /** Tělo a zbraně; jezdec se v se
 const [BAR, LOW, MID, FULL] = [0.3, '#d4452f', '#e3a92c', '#6cbf4b'];
 /** Jak dlouho padlý leží, než zmizí. */
 const LIES = 3;
+/** Jak dlouho září povýšený. */
+const GLOWS = 1.5;
+const f01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /** Postavy na rovné mapě i na křivé síti; kde stojí a kam jdou, si řídí každá mapa sama. */
 export class Figures {
@@ -26,6 +29,10 @@ export class Figures {
   private readonly fillShape = new THREE.PlaneGeometry(BAR, 0.036).translate(BAR / 2, 0, 0);
   private readonly upShape = new THREE.ShapeGeometry(new THREE.Shape([[0, 0.12], [0.055, 0.055], [0.022, 0.055], [0.022, 0], [-0.022, 0], [-0.022, 0.055], [-0.055, 0.055]].map(([x, y]) => new THREE.Vector2(x! + 0.12, y)))) as THREE.BufferGeometry;
   private readonly gold: THREE.MeshBasicMaterial;
+  /** Ukázat úroveň a životy u všech, nejen u vybraných. */
+  all = false;
+  private readonly spark = new THREE.OctahedronGeometry(0.02);
+  private glows: { root: THREE.Group; age: number }[] = [];
   private falling: { root: THREE.Group; age: number; y: number }[] = [];
 
   constructor(private readonly sides: () => readonly SideRule[], prepare: <M extends THREE.Material>(m: M) => M = (m) => m) {
@@ -139,15 +146,43 @@ export class Figures {
   mark(f: Figure, chosen: boolean, health: number, camera: THREE.Camera, ready = false, ranked = true): void {
     f.ring.visible = chosen;
     const [stripes, up] = f.sign.children as [THREE.Object3D, THREE.Object3D];
-    stripes.visible = chosen && ranked;
+    stripes.visible = (chosen || this.all) && ranked;
     up.visible = ready;
     f.sign.visible = stripes.visible || ready;
-    if (f.sign.visible) { f.sign.position.y = (f.rank === 5 ? 0.86 : 0.65) + (f.horse ? SADDLE : 0); f.sign.quaternion.copy(f.root.quaternion).invert().multiply(camera.quaternion); }
-    f.bar.visible = chosen || health < 1;
+    if (f.sign.visible) this.face(f, camera);
+    f.bar.visible = chosen || this.all || health < 1;
     if (!f.bar.visible) return;
     f.bar.quaternion.copy(f.root.quaternion).invert().multiply(camera.quaternion);
     f.fill.scale.x = Math.max(0.001, health);
     f.fill.material = this.fills[health < 1 / 3 ? 0 : health < 2 / 3 ? 1 : 2]!;
+  }
+
+  /** Natočí znak úrovně do kamery. */
+  face(f: Figure, camera: THREE.Camera): void { f.sign.position.y = (f.rank === 5 ? 0.86 : 0.65) + (f.horse ? SADDLE : 0); f.sign.quaternion.copy(f.root.quaternion).invert().multiply(camera.quaternion); }
+  /** Jen krokve úrovně, bez šipky povýšení. */
+  label(f: Figure): void { f.sign.visible = true; f.sign.children[1]!.visible = false; }
+
+  /** Povýšení: kolem postavy se zvednou zlaté jiskry a na zemi se rozběhne kruh. */
+  promote(f: Figure): void {
+    const root = new THREE.Group();
+    const ring = new THREE.Mesh(this.ringShape, this.gold);
+    ring.position.y = 0.035;
+    root.add(ring);
+    for (let i = 0; i < 14; i++) root.add(new THREE.Mesh(this.spark, this.gold));
+    f.root.add(root);
+    this.glows.push({ root, age: 0 });
+    this.glow(root, 0);
+  }
+  private glow(root: THREE.Group, t: number): void {
+    const wide = f01(t * 1.6);
+    root.children[0]!.scale.setScalar(t < 0.625 ? 0.8 + wide * 1.6 : 2.4 * (1 - t) / 0.375 + 0.001);
+    for (let i = 1; i < root.children.length; i++) {
+      const k = f01(t * 1.5 - (i % 5) * 0.1);
+      const a = i * 2.4 + t * 5;
+      const o = root.children[i]!;
+      o.position.set(Math.cos(a) * (0.26 - 0.1 * k), 0.05 + k * 0.85, Math.sin(a) * (0.26 - 0.1 * k));
+      o.scale.setScalar(Math.max(0.001, Math.sin(k * Math.PI) * 1.5));
+    }
   }
 
   /** Odebere figurku; padlý nejdřív klesne k zemi a chvíli leží. */
@@ -160,7 +195,13 @@ export class Figures {
   }
   /** Vrátí true, dokud někdo padá nebo leží. */
   update(dt: number): boolean {
-    const any = this.falling.length > 0;
+    const any = this.falling.length + this.glows.length > 0;
+    this.glows = this.glows.filter((o) => {
+      o.age += dt;
+      if (o.age < GLOWS) { this.glow(o.root, o.age / GLOWS); return true; }
+      o.root.removeFromParent();
+      return false;
+    });
     this.falling = this.falling.filter((o) => {
       o.age += dt;
       const k = Math.min(1, o.age / 0.45);
@@ -176,7 +217,7 @@ export class Figures {
 
   dispose(): void {
     for (const s of this.shapes.values()) for (const g of [s.body, s.tool, s.nock, s.dagger, s.shield, s.mount, s.hoof]) g?.dispose();
-    for (const g of [this.ringShape, this.backShape, this.fillShape, this.upShape]) g.dispose();
+    for (const g of [this.ringShape, this.backShape, this.fillShape, this.upShape, this.spark]) g.dispose();
     for (const m of [this.body, this.depth, this.ringMat, this.back, this.gold, ...this.fills]) m.dispose();
   }
 }

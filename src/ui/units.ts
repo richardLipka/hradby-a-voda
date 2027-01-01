@@ -1,13 +1,14 @@
 import type { Army, Fighter, Order } from '../sim/army/army';
 import { FLAME, has, HOLD_FIRE, LINE, STAY } from '../sim/army/field';
 import { type Shape, SHAPES, SQUAD } from '../sim/army/squads';
-import type { SideRule, UnitRule } from '../sim/rules';
+import type { CombatRules, SideRule, UnitRule } from '../sim/rules';
 import { unitPicture } from '../units/models';
 import { check, command, pair, segments } from './fields';
 import { el } from './dom';
 import { tip } from './menu';
 import { flagPicture, pics } from './pictures';
 import type { ToolSettings } from './tools';
+import { statBars, versusBars, versusNote } from './unitStats';
 import { mates } from './unitClick';
 
 /** Kolik postav: 1 postava, 3 postavy, 7 postav. */
@@ -20,6 +21,9 @@ export interface UnitPanel<U extends Fighter> {
   /** Všichni na mapě; where říká, kde v domě kdo je. */
   all: { u: U; home: boolean; where: string | null }[];
   sides: readonly SideRule[];
+  combat: CombatRules;
+  /** Otevře editor vlastností. */
+  edit(kind: string, rank: number, side: number): void;
   /** Jména surovin do ceny výstroje. */
   goods: Record<string, { name: string }>;
   order(ids: number[], o: Order): void;
@@ -40,6 +44,17 @@ const fold = (name: string, ...parts: HTMLElement[]): HTMLElement => { const e =
 /** Kolik je koho: „lučištník 9×, dělník 1×“. */
 const tally = (kinds: [string, UnitRule][], us: readonly Fighter[]): string => kinds.flatMap(([id, u]) => { const n = us.filter((a) => a.kind === id).length; return n > 0 ? [`${u.name.toLowerCase()} ${n}×`] : []; }).join(', ');
 
+/** Ukazatele druhu na dané úrovni a cesta do editoru. */
+const figures = <U extends Fighter>(o: UnitPanel<U>, kind: string, rank: number, next: boolean): HTMLElement[] => [
+  statBars(o.units, o.combat, kind, rank, next),
+  fold('Útok proti typům', versusBars(o.units, o.combat, kind, rank), versusNote()),
+];
+/** Značky nad postavami a editor; stejné v obou režimech panelu. */
+const settings = <U extends Fighter>(o: UnitPanel<U>, kind: string, rank: number, side: number): HTMLElement[] => [
+  check('Úrovně a životy vidět u všech', o.s.unitMarks, (on) => { o.s.unitMarks = on; o.again(); }),
+  command('Upravit vlastnosti jednotek…', () => o.edit(kind, rank, side), 'Rychlost, životy, útok proti typům a co přidají úrovně'),
+];
+
 /** Panel postav; stejný na rovné mapě i na křivé síti. */
 export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
   const { s, all, units, army } = o;
@@ -57,7 +72,9 @@ export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
       segments('Koho', s.unitKind, kinds.map(([id, u]) => [id, u.name, unitPicture(id)] as const), (v) => { s.unitKind = v; o.again(); }, 3),
       el('p', {}, about),
       ...(ranks && rank ? [segments('Úroveň', s.unitRank, ranks.map((_, i) => [i + 1, String(i + 1)] as const), (v) => { s.unitRank = v; o.again(); }), el('p', {}, `${rank.name}: ${rank.gear}.`)] : []),
+      ...figures(o, s.unitKind, s.unitRank, false),
       ...(ranks ? [check(`Postavit celý oddíl (${SQUAD})`, s.unitSquad, (on) => { s.unitSquad = on; o.again(); })] : []),
+      ...settings(o, s.unitKind, s.unitRank, s.unitSide),
       ...(all.length > 0 ? [el('p', {}, `Na mapě: ${tally(kinds, all.map((a) => a.u))}.`)] : []),
       ...(units[s.unitKind]!.mounted ? [tip('Klikni na zem nebo na most. Jezdci se na čtverec vejdou čtyři; na hradby, na střechy a do domů nesmějí.')] : [
       tip('Klikni na zem, na plochou střechu, na ochoz nebo na věž. Na čtverec se jich vejde až devět, na úzký ochoz tři.'),
@@ -70,35 +87,46 @@ export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
   const men = mine.map((a) => a.u);
   const side = army.side(first!.u);
   // Předchozí a Další přeskakují po oddílech, ne po lidech.
-  const heads = all.filter((a) => { const q = army.squadOf(a.u.id); return !q || q.members[0] === a.u.id; });
+  const heads = all.filter((a) => army.mates(a.u.id)[0] === a.u.id);
   const own = mates(army, first!.u.id);
   const at = heads.findIndex((a) => own.includes(a.u.id));
   const go = (n: number): void => o.pick(mates(army, heads[(at + n + heads.length) % heads.length]!.u.id));
   const near = o.beside(first!.u.id).filter((id) => army.side(all.find((a) => a.u.id === id)!.u) === side);
   const squad = army.squadOf(first!.u.id);
   const whole = squad !== undefined && squad.members.length === ids.length && ids.every((id) => squad.members.includes(id));
+  const troop = army.wholeTroop(ids);
   const single = mine.length === 1;
   const present = flags.filter(([i]) => all.some((a) => army.side(a.u) === i));
   const give = (what: Order): void => { o.order(ids, what); o.again(); };
   const kind = units[first!.u.kind]!;
   return [mode,
     ...(present.length > 1 ? [segments('Vedu stranu', side, present, (v) => { if (v !== side) o.pick(mates(army, all.find((a) => army.side(a.u) === v)!.u.id)); })] : []),
-    el('strong', {}, single ? `Poslouchá ${kind.name.toLowerCase()} ${all.indexOf(first!) + 1} z ${all.length}` : `Poslouchá ${whole ? 'oddíl' : people(mine.length)}: ${tally(kinds, men)}`),
+    el('strong', {}, single ? `Poslouchá ${kind.name.toLowerCase()} ${all.indexOf(first!) + 1} z ${all.length}` : `Poslouchá ${troop ? `${troop.id}. pluk` : whole ? 'oddíl' : people(mine.length)}: ${tally(kinds, men)}`),
     el('p', {}, `Životy: ${Math.ceil(men.reduce((n, u) => n + army.hp(u), 0))} z ${men.reduce((n, u) => n + army.maxHp(u), 0)}`),
     ...(single && first!.home ? [el('p', {}, `Je v domě${first!.where ? ` ${first!.where}` : ''}.`)] : []),
     ...(heads.length > 1 ? [pair(command('Předchozí', () => go(-1)), command('Další', () => go(1)))] : []),
     ...(single && squad ? [command(`Vybrat celý oddíl (${squad.members.length})`, () => o.pick([...squad.members]))] : near.length > mine.length ? [command(`Vybrat celou skupinu (${near.length})`, () => o.pick(near))] : []),
-    ...squadFields(o, men, ids, whole, give),
+    ...(troop ? [
+      ...(troop.shape === 'rada' ? [segments('Kolik řad má obrana', troop.depth, [[1, '1'], [2, '2'], [3, '3'], [4, '4']], (depth) => give({ do: 'depth', depth }))] : []),
+      check('Držet tvar', troop.tight, (on) => give({ do: 'tight', on })),
+      el('p', {}, troop.tight ? 'Sami vyrazí jen na soupeře, který přijde blízko.' : 'Každý vyrazí na soupeře, kterého uvidí.'),
+      command('Rozpustit pluk', () => give({ do: 'dismantle' }), 'Oddíly uvnitř zůstanou'),
+      tip('Formace a povely jsou v liště dole. Střelci se staví vždycky za kopiníky a pěchotu, jízda v řadě na křídla.'),
+    ] : []),
+    ...squadFields(o, men, ids, whole, troop !== null, give),
     ...rankFields(o, men, give),
+    // U smíšené skupiny by jedny ukazatele platily jen pro někoho.
+    ...(men.every((u) => u.kind === first!.u.kind && army.rank(u) === army.rank(first!.u)) ? [...figures(o, first!.u.kind, army.rank(first!.u), true), ...(kind.ranks?.[army.rank(first!.u)] ? [el('p', {}, `Zelené přidá úroveň ${army.rank(first!.u) + 1}: ${kind.ranks[army.rank(first!.u)]!.gear}.`)] : [])] : []),
+    ...settings(o, first!.u.kind, army.rank(first!.u), side),
     ...(mine.some((a) => a.home) ? [command('Vyjít z domu', () => o.leave(ids))] : []),
     fold('Převést k jiné straně', segments('', men.every((u) => army.side(u) === side) ? side : -1, flags, (v) => o.turn(ids, v))),
     command(single ? 'Propustit' : 'Propustit všechny vybrané', () => o.dismiss(ids)),
     tip(men.some((u) => army.fights(u)) ? `Klikni, kam mají jít. Tažením myši určíš, kam se postaví čelem. Klik na soupeře znamená útok${men.every((u) => army.mounted(u)) ? '; čím delší rozjezd, tím silnější náraz.' : ', klik na dům pošle oddíl dovnitř.'}` : 'Klikni na místo, na strom, na skálu nebo na dům. Na plochou střechu a na ochoz vyjdou po schodech, na balkoně nebo v arkádě zůstanou stát.'),
-    tip('Klik na postavu vybere celý její oddíl, další klik jen ji. Shift a klik přidá další.')];
+    tip('Klik na postavu vybere celý její pluk nebo oddíl, další klik menší část. Shift a klik přidá další, Shift a tažení vybere všechny v obdélníku.')];
 }
 
 /** Sestavení oddílu, tvar a rozkazy. */
-function squadFields<U extends Fighter>(o: UnitPanel<U>, men: U[], ids: number[], whole: boolean, give: (o: Order) => void): HTMLElement[] {
+function squadFields<U extends Fighter>(o: UnitPanel<U>, men: U[], ids: number[], whole: boolean, troop: boolean, give: (o: Order) => void): HTMLElement[] {
   const { army, s } = o;
   const soldiers = men.filter((u) => army.fights(u));
   if (soldiers.length === 0) return [];
@@ -108,18 +136,18 @@ function squadFields<U extends Fighter>(o: UnitPanel<U>, men: U[], ids: number[]
   const squad = army.squadOf(ids[0]!);
   const every = (bit: number, us = soldiers): boolean => us.every((u) => has(army.soldier(u), bit));
   return [
-    ...(whole ? [
+    ...(troop ? [] : whole ? [
       segments('Tvar oddílu', squad!.shape, pics<Shape>('tvar', Object.entries(SHAPES) as [Shape, string][]), (shape) => give({ do: 'shape', shape })),
       pair(command('Rozdělit oddíl', () => { give({ do: 'split' }); o.pick([...(army.squadOf(ids[0]!)?.members ?? [ids[0]!])]); }, 'Půlka se oddělí do nového oddílu', ids.length < 4), command('Rozpustit oddíl', () => give({ do: 'disband' }))),
-    ] : men.length > 1 ? [command(`Sestavit oddíl (${men.length})`, () => give({ do: 'form' }), why ?? 'Oddíl chodí a bojuje společně', why !== null), ...(why ? [el('p', {}, why)] : [])] : []),
-    ...(spears.length > 0 ? [check('Postavit řadu kopí', every(LINE, spears), (on) => give({ do: 'line', on })), ...(every(LINE, spears) ? [el('p', {}, 'Řada chrání jen zepředu. Tažením myši ji otočíš proti soupeři; za pochodu kopí zvednou.')] : [])] : []),
+    ] : men.length > SQUAD ? [el('p', {}, `Oddíl má nejvýš ${SQUAD} lidí. Víc jich spojí pluk, tlačítko je v liště dole.`)] : men.length > 1 ? [command(`Sestavit oddíl (${men.length})`, () => give({ do: 'form' }), why ?? 'Oddíl chodí a bojuje společně', why !== null), ...(why ? [el('p', {}, why)] : [])] : []),
+    ...(spears.length > 0 ? [check('Postavit řadu kopí', every(LINE, spears), (on) => give({ do: 'line', on })), ...(every(LINE, spears) ? [el('p', {}, army.wholeTroop(ids)?.shape === 'kruh' ? 'V kruhu míří kopí na všechny strany; za pochodu je zvednou.' : 'Řada chrání jen zepředu. Tažením myši ji otočíš proti soupeři; za pochodu kopí zvednou.')] : [])] : []),
     check(soldiers.every((u) => army.shoots(u)) ? 'Střílet samostatně' : 'Útočit samostatně', !every(HOLD_FIRE), (free) => give({ do: 'fire', free })),
     check('Držet místo', every(STAY), (on) => give({ do: 'stay', on })),
     ...(soldiers.some((u) => army.skilled(u, 'zapalne_sipy')) ? [check('Zápalné šípy', every(FLAME), (on) => give({ do: 'flame', on }))] : []),
     pair(...[
       ...(soldiers.some((u) => army.skilled(u, 'salva')) ? [command('Salva', () => give({ do: 'salvo' }), 'Na povel vystřelí celý oddíl naráz')] : []),
-      (() => { const b = command('Ustoupit', () => { s.unitRun = !s.unitRun; o.again(); }, 'Další klik na mapu oddíl pošle během, bez čekání na ostatní. Po doběhnutí musí chvíli popadnout dech.'); b.setAttribute('aria-pressed', String(s.unitRun)); return b; })()]),
-    ...(s.unitRun ? [el('p', {}, 'Klikni, kam mají utéct.')] : []),
+      (() => { const b = command('Ustoupit', () => { s.unitRun = !s.unitRun; s.unitCharge = false; o.again(); }, 'Další klik na mapu oddíl pošle během, bez čekání na ostatní. Po doběhnutí musí chvíli popadnout dech.'); b.setAttribute('aria-pressed', String(s.unitRun)); return b; })()]),
+    ...(s.unitRun ? [el('p', {}, 'Klikni, kam mají utéct.')] : s.unitCharge ? [el('p', {}, 'Klikni na soupeře nebo na místo, kam mají jezdci najet.')] : []),
   ];
 }
 /** Úroveň, zkušenosti, schopnosti a povýšení. */

@@ -53,7 +53,7 @@ export class Osada {
   nalozeno: Nalozeno | null = null;
 
   /** cislo = číslo nového domu podle buňky; závisí na něm vzhled a délka řady. */
-  constructor(readonly g: Mrizka, readonly rules: Rules, private readonly cislo: (i: number) => number = (i) => i + 1) {
+  constructor(readonly g: Mrizka, public rules: Rules, private readonly cislo: (i: number) => number = (i) => i + 1) {
     g.quads.forEach((q, i) => { for (const p of q) { const l = this.kolem.get(p); if (l) l.push(i); else this.kolem.set(p, [i]); } });
     const map: MapFile = { format: 'hradby-mapa', id: 'mapka', name: '', description: '', width: S, height: S, seed: 1, levels: Array.from({ length: S + 1 }, () => '0'.repeat(S + 1)) };
     this.svet = new World(map, rules);

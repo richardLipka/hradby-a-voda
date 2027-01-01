@@ -216,7 +216,7 @@ Odejít se dá kterýmikoli dveřmi, z hradu i na ochoz. Zbouraný dům nechá l
 
 **Druhy postav** (`src/units/`, každý má složku s vlastnostmi, chováním a vzhledem): dělník těží; lučištník, kušičník, šermíř, kopiník a tři druhy jízdy bojují, mají pět úrovní (`ranks`) a chodí v oddílech. Těžit umí, kdo má `chopSeconds` nebo `mineSeconds`. Životy jsou v `hp`.
 **Strany, životy, vlajky, oddíly a střelbu** má na starosti jeden modul pro obě mapy, `src/sim/army/`; čísla a barvy jsou v `public/data/combat.json`. Budova, ve které někdo je, má vlajku strany, která v ní má nejvíc lidí. Podrobně v [jednotky.md](jednotky.md).
-Rozkazy jdou příkazy `order` a `march`. Nástroj Postavy vede vybrané (klik vybere oddíl, Shift a klik přidá další, tažením se určí čelo), nebo rozmisťuje nové rovnou na místo (`recruit` s `place`). Panel je společný pro obě varianty (`src/ui/units.ts`).
+Rozkazy jdou příkazy `order` a `march`. Nástroj Postavy vede vybrané (klik vybere oddíl, Shift a klik přidá další, tažením se určí čelo), nebo rozmisťuje nové rovnou na místo (`recruit` s `place`). Panel je společný pro obě varianty (`src/ui/units.ts`). Větší celky s formacemi jsou pluky s lištou dole (`src/ui/troops.ts`), viz [jednotky.md](jednotky.md), kapitola 15. Vlastnosti druhů a úrovní jde měnit v editoru přímo ve hře (`src/ui/unitEditor.ts`), kapitola 16.
 
 **Kde se dá stát** (`src/sim/posts.ts`): na zemi a na ploché střeše devět lidí na čtverci, na užším ochozu tři podél zdi, na ochozu pro povoz šest,
 na malé věži čtyři, na velké tři na každém jejím čtverci. Kdo přijde na plný čtverec, postaví se na nejbližší volné místo vedle; na plnou hradbu se už poslat nedá. Mosty místa nepočítají.

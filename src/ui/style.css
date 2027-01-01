@@ -200,3 +200,31 @@ span.tag.drahe { background: #8a6200; }
 #options .kinds button:has(.icon) { display: grid; justify-items: center; gap: 1px; font-size: 12px; }
 
 /* Tlačítka s obrázkem v panelech vpravo a v dialozích. */
+
+dialog.broad { width: min(1040px, 96vw); }
+.units { margin: 10px 0; grid-template-columns: minmax(260px, 9fr) minmax(320px, 10fr); }
+.units .preview { height: 200px; }
+.units .bars { display: grid; gap: 6px; }
+.units .bars h3 { margin: 6px 0 0; }
+.units .form p { margin: 0; }
+.stats { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 8px; align-items: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.stats b { font-weight: 600; white-space: nowrap; }
+.stats em { font-style: normal; color: #8fd66f; }
+.stats em.less, .stats .weak, .unit-label .weak { color: #f0937c; }
+.stats .strong, .unit-label .strong { color: #8fd66f; }
+.track { display: flex; height: 8px; min-width: 40px; border-radius: 4px; overflow: hidden; background: rgb(255 255 255 / 11%); }
+.track i { background: var(--hot); }
+.track .gain { background: #6cbf4b; margin-left: 1px; }
+.track .loss { background: #d4694f; margin-left: 1px; }
+.stats .two { display: grid; gap: 2px; }
+.stats .two .track { height: 5px; }
+.levels { width: 100%; border-collapse: collapse; font-size: 13px; }
+.levels th { text-align: left; font-weight: 400; padding: 2px 6px 2px 0; white-space: nowrap; }
+.levels td, .levels thead th + th { padding: 2px; text-align: center; }
+.levels input { width: 100%; min-width: 46px; padding: 3px 2px 3px 4px; text-align: right; appearance: textfield; font-variant-numeric: tabular-nums; }
+.levels input::-webkit-inner-spin-button { display: none; }
+.levels input.own { color: var(--hot); border-color: var(--hot); }
+.levels input:disabled { opacity: 0.4; }
+.levels button { width: 100%; padding: 3px 0; }
+.unit-label { z-index: 4; }
+.unit-label b { font-weight: 600; color: var(--text); }

@@ -234,7 +234,7 @@ export const gathers = (u: UnitRule): boolean => u.chopSeconds !== undefined || 
 export interface RankRule {
   name: string; /** Výstroj, slovy do panelu. */ gear: string;
   /** Kolik zkušeností je na úroveň potřeba a co výstroj stojí. */ xp: number; cost?: Record<string, number>;
-  hp: number; armor: number; /** Zranění za sekundu zblízka; bez údaje jako u druhu. */ melee: number;
+  hp: number; armor: number; /** Čtverců za sekundu; bez údaje jako u druhu. */ speed: number; /** Zranění za sekundu zblízka; bez údaje jako u druhu. */ melee: number;
   /** Jakou část střel zepředu zachytí štít. */ shield?: number;
   /** Zranění prvním nárazem při plném rozjezdu. */ charge?: number;
   /** Střelba, u ostatních samé nuly: základní přesnost od 0 do 1, dosah ve čtvercích, zranění, průraznost a nabíjení v sekundách. */
@@ -246,7 +246,7 @@ export interface UnitRule {
   /** Pořadí v nabídce; první druh je výchozí. */ order: number;
   name: string; /** Množné číslo do hlášek. */ many: string; /** K čemu se hodí, věta do panelu. */ about: string;
   role: Role;
-  /** Násobek zranění proti rolím, na které je druh silný. */ against?: Partial<Record<Role, number>>;
+  /** Násobek zranění proti rolím; nad 1 je na ně druh silný, pod 1 slabý. */ against?: Partial<Record<Role, number>>;
   /** Životy na první úrovni. */
   hp: number;
   /** Čtverců za sekundu. */
@@ -508,7 +508,7 @@ function validateSoldier(id: string, u: UnitRule, resources: Rules['resources'])
   if (u.ranks && (!Array.isArray(u.ranks) || u.ranks.length < 1 || u.ranks.length > 5)) { bad('ranks“ musí být jedna až pět úrovní.'); return out; }
   u.ranks?.forEach((r, i) => {
     if (!r.name || !r.gear) bad(`ranks[${i}]“ nemá název nebo výstroj.`);
-    plus(`ranks[${i}].`, r, ['hp', ...(u.shot ? ['accuracy', 'range', 'damage', 'reload'] : ['melee']), ...(u.charge ? ['charge'] : [])]);
+    plus(`ranks[${i}].`, r, ['hp', 'speed', ...(u.shot ? ['accuracy', 'range', 'damage', 'reload'] : ['melee']), ...(u.charge ? ['charge'] : [])]);
     for (const k of ['armor', 'xp', ...(u.shot ? ['pierce'] as const : [])] as const) if (!(r[k] >= 0)) bad(`ranks[${i}].${k}“ musí být nezáporné číslo.`);
     if (r.shield !== undefined && !(r.shield >= 0 && r.shield <= 1)) bad(`ranks[${i}].shield“ musí být od 0 do 1.`);
     if (i > 0 && !(r.xp > u.ranks![i - 1]!.xp)) bad(`ranks[${i}].xp“ musí být víc než na předchozí úrovni.`);

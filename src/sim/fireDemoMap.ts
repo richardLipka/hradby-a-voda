@@ -33,6 +33,6 @@ export function fireDemoMap(rules: Rules): MapFile {
     if (s.item) w.apply({ type: 'clutter', tile: t, slot: CENTER, kind: s.item });
     if (s.trees.length > 0) w.trees[t] = s.trees;
   }
-  const { waterDepth: _, soilRules: __, wallRules: ___, ...map } = w.toMap('pozar', base.name, base.description);
+  const { waterDepth: _, soilRules: __, wallRules: ___, unitRules: ____, ...map } = w.toMap('pozar', base.name, base.description);
   return { ...map, climate: DEMO_CLIMATE, water: base.water!, fires: DEMO_FIRES.map(([x, z]) => ({ x: Math.floor(x), y: Math.floor(z) })), units: [{ kind: 'worker', x: 24, y: 24 }] };
 }

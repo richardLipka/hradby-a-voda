@@ -18,6 +18,8 @@ export class PostavyModel {
   private kontrola = 0;
   /** Koho zrovna hráč vede. */
   vybrani: ReadonlySet<number> = new Set();
+  /** Úroveň a životy vidět u všech. */
+  set znaky(on: boolean) { this.tvary.all = on; }
 
   constructor(strany: () => readonly SideRule[]) {
     this.tvary = new Figures(strany, rovny);
@@ -45,8 +47,9 @@ export class PostavyModel {
       let f = this.figurky.get(u.id);
       const [x, y, z] = u.misto;
       const strana = p.vojsko.side(u);
+      const povysen = f !== undefined && f.rank < p.vojsko.rank(u);
       if (f && (f.side !== strana || f.rank !== p.vojsko.rank(u))) { this.tvary.drop(f, false); f = undefined; }
-      if (!f) { this.figurky.set(u.id, f = this.tvary.make(u.kind, strana, p.vojsko.rank(u))); f.root.position.set(x, f.floor = y, z); hybe = true; }
+      if (!f) { this.figurky.set(u.id, f = this.tvary.make(u.kind, strana, p.vojsko.rank(u))); f.root.position.set(x, f.floor = y, z); if (povysen) this.tvary.promote(f); hybe = true; }
       const skryt = p.vojsko.brawls(u) || (u.doma !== undefined && p.naMiste(u) === null);
       const { position: o, rotation } = f.root;
       // Na střechu nebo do lodžie rovnou vyjde, neproletí zdí; stejně tak po kroku zpět.

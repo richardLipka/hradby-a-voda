@@ -305,8 +305,69 @@ Kopiníci ji postaví rozkazem v panelu. Oddíl se srovná do řady, sekundu sto
 
 - Jezdci nesmějí na hradby, na střechy ani do domů. Mosty a brány projedou.
 - Na čtverec se vejdou nejvýš čtyři.
-- Pěší a jezdci netvoří společný oddíl.
+- Pěší a jezdci netvoří společný oddíl. Společný pluk ano, viz kapitola 15.
 
 ### Boj zblízka
 
 Šermíři, kopiníci a jízda s kopím nebo šavlí vyrazí sami na soupeře, kterého mají na dohled a dojdou k němu. Po boji se oddíl zase srovná. „Držet místo“ nebo vypnuté „Útočit samostatně“ je nechá stát.
+
+## 15. Pluky a formace
+
+Oddíl je nejvýš devět lidí. Pluk spojí až 81 vojáků všech druhů, i pěší s jezdci, a řídí se jako celek. Pluků může být dvanáct. Oddíly uvnitř pluku zůstanou a dají se dál poslat zvlášť; s dalším rozkazem celého pluku se zase zařadí.
+
+### Ovládání
+
+- **Výběr:** Shift a tažení vybere vojáky v obdélníku, Shift a klik přidá další. Klik na postavu vybere její pluk, druhý klik oddíl, třetí jen ji.
+- **Lišta dole:** „Uložit jako pluk“ dá výběru číslo a kartu. Klik na kartu pluk vybere, dvojklik k němu přesune pohled. Stejně funguje Shift + 1 až 9.
+- **Povely v liště:** formace, řada kopí, nájezd, ústup, stát a otočení čela.
+- **Přesun:** klik na místo, tažením se určí čelo a na zemi se ukážou místa. Klik na soupeře je útok.
+- **Panel vlevo:** kolik řad má obrana, držet tvar, rozpustit pluk.
+
+### Formace
+
+| Formace | K čemu |
+|---|---|
+| Řada | Kopiníci a pěchota vpředu v jedné až čtyřech řadách, střelci za nimi, jízda na křídlech, jízdní lučištníci vzadu |
+| Čtverec | Totéž na malém místě, jízda za střelci |
+| Klín | Hrot vpředu, jízda první; výchozí pro samotnou jízdu |
+| Zástup | Tři vedle sebe, na cesty, mosty a do bran |
+| Kruh | Obrana dokola čelem ven, střelci a koně uvnitř |
+| Volně | Velké rozestupy |
+
+Vpředu stojí vždycky nejdřív kopiníci, potom ostatní pěchota a až za nimi střelci. Kam druh patří, se pozná z jeho vlastností (`brace`, `shot`, `mounted`), takže nový druh se zařadí sám.
+
+### Jak to chodí
+
+- Delší přesun má tři části: srovnat se do směru pochodu, dojít a otočit se, kam má čelo mířit. Na ústupu se nesrovnávají.
+- Jdou tempem nejpomalejšího. Kdo má kratší cestu, jde pomaleji, kdo zaostal, přidá. V bráně se zúží a za ní zase srovnají.
+- **Útok:** pluk jde na soupeře ve formaci. Jízda vyrazí pět čtverců před ním, pěchota 2,6 a střelci zůstanou stát za ní.
+- **Nájezd:** jezdci z pluku se srovnají čelem k cíli, nejdéle šest sekund, a vyrazí naráz. Pěší zůstanou, kde jsou, a jezdci se k nim po boji vrátí.
+- **Držet tvar:** dokud platí, vyrazí vojáci sami jen na soupeře do 2,6 čtverce. Po boji se pluk srovná zpátky.
+- V kruhu míří řada kopí na všechny strany.
+
+Kód: tvary jsou v `src/sim/army/formation.ts`, pohyb pluku v `troops.ts` vedle něj, lišta v `src/ui/troops.ts`. Obě mapy používají totéž. Pluk se ukládá u svých lidí jako `troop`.
+
+## 16. Ladění vlastností
+
+Tlačítko „Upravit vlastnosti jednotek…“ v panelu Postavy otevře editor, stejný na obou mapách. Změna platí hned i pro vojáky na mapě; každému zůstane stejný podíl životů. Vrátí ji tlačítko Zpět.
+
+### Co se dá nastavit
+
+- **Rychlé ladění:** životy, rychlost a síla útoku se změní na všech úrovních ve stejném poměru. „Co přidá povýšení“ říká, jak velký je rozdíl mezi úrovněmi; 0 % znamená, že povýšení nic nepřidá, 100 % je původní stav.
+- **Útok proti typům:** násobek zranění proti dělníkům, střelcům, šermířům, kopiníkům a jízdě, od 0,2 do 6. Nad 1 je druh silný, pod 1 slabý. Platí pro střely, boj zblízka i nájezd.
+- **Tabulka úrovní:** každé číslo zvlášť, i zkušenosti a cena výstroje. Rychlost může mít každá úroveň jinou; v souborech mají zatím všechny úrovně stejnou. Co je jiné než původně, je oranžové.
+
+Vlevo je náhled výstroje všech pěti úrovní, ukazatele vybrané úrovně se zeleným koncem za to, co přidá další, a porovnání proti každému typu. Porovnání je odhad na stejné úrovni: nepočítá nájezd, řadu kopí, štít ani kryt.
+
+### Co je vidět ve hře
+
+- V panelu mají vybraní i ti, které teprve rozmisťuješ, stejné ukazatele jako v editoru.
+- „Úrovně a životy vidět u všech“ ukáže krokve a proužky životů nad každou postavou, i nad soupeři.
+- Najetí myší na postavu ukáže její úroveň a životy a u soupeře i to, jak silný je na něj útok vybraných a kolik od něj dostanou.
+- Povýšeného obletí zlaté jiskry.
+
+### Ukládání a soubory
+
+Ukládá se jen rozdíl proti souborům v `src/units`, takže i starší mapa dostane nové druhy a schopnosti. V klasické hře i v mapě je to `unitRules`, na křivé síti `pravidla.units`. Klasická hra si poslední nastavení pamatuje i pro nové mapy. „Stáhnout rules.json“ dá celý soubor druhu, který stačí uložit do jeho složky, a změna platí natrvalo.
+
+Kód: meze, skládání a odhad síly jsou v `src/sim/army/tuning.ts`, editor v `src/ui/unitEditor.ts`, ukazatele a štítek v `src/ui/unitStats.ts`. Při otevření zápisu se hodnoty ořežou do mezí a nesmysly se vynechají.

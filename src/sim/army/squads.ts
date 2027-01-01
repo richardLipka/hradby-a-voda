@@ -81,7 +81,7 @@ export class Squads<U extends Fighter> {
   // ---------------------------------------------------------------- cesta
 
   /** Obsazená místa v uzlech; kdo je na jiné straně, místo nebrání, dá se k němu dojít a bojovat. */
-  private taken(ids: ReadonlySet<number>, side: number): Map<number, (number | undefined)[]> {
+  taken(ids: ReadonlySet<number>, side: number): Map<number, (number | undefined)[]> {
     const out = new Map<number, (number | undefined)[]>();
     for (const o of this.field.people()) {
       if (ids.has(o.id) || this.soldier(o).side !== side) continue;
@@ -182,7 +182,7 @@ export class Squads<U extends Fighter> {
     return [...line.slice(i + 1), ...back.reverse()];
   }
   /** Rozdělí místa tak, aby se cesty nekřížily: dvojice, které by si výměnou zkrátily cestu, si místa vymění. */
-  private match(us: readonly U[], list: readonly Station[]): [U, Station][] {
+  match(us: readonly U[], list: readonly Station[]): [U, Station][] {
     const out = us.slice(0, list.length).map((u, i): [U, Station] => [u, list[i]!]);
     if (out.length < 2) return out;
     const at = out.map(([u]) => this.field.at(u) ?? this.field.middle(this.field.node(u)));

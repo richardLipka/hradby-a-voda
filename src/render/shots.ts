@@ -6,7 +6,7 @@ import { arrow } from './unitParts';
 
 /** Letící a zabodnuté šípy a šipky a obrysy míst, kam se oddíl postaví. Společné oběma mapám. */
 const MOST = 400;
-const PLACES = 64;
+const PLACES = 150;
 
 export class Shots {
   readonly group = new THREE.Group();

@@ -15,6 +15,8 @@ import type { Rules, SoilRule, WallRule } from '../sim/rules';
 import { gateSize, hasWalk, type Merlon, riseOf, towerHeight } from '../sim/walls';
 import type { BuildSpec, Climate } from '../sim/world';
 import { validateSoils, validateWalls } from '../sim/rules';
+import { tune, tuningOf, type UnitTuning } from '../sim/army/tuning';
+import { UnitLabel } from '../ui/unitStats';
 import { loadRules } from '../storage';
 import { el } from '../ui/dom';
 import { select } from '../ui/fields';
@@ -49,6 +51,7 @@ import { type Bodik, blokProc, dlazby, dvere, dvereProc, nahledVeci, osej, poloz
 import { postavTerce, type Terc, type Terce } from './terce';
 import { type Clovek, type Kam, Postavy, type ZapisLidi } from './postavy';
 import { unitPanel } from '../ui/units';
+import { Marquee, TroopBar } from '../ui/troops';
 import { attacks, choose, guarded, mates, panelHeld, panelKey } from '../ui/unitClick';
 import { PostavyModel } from './postavyModel';
 import { ctiRozsireni, KOLIK, pisRozsireni, rozsir, type Smer } from './rozsireni';
@@ -89,7 +92,7 @@ const VYCHOZI_STAVBY: Stavby = {
   hradba: { kind: 'kamen', thick: 1, high: 1, walk: 'none', crenel: false, loops: true, merlon: '' },
 };
 interface Ulozene { mrizka?: Partial<Volby>; domy?: Partial<VolbyDomu>; stavby?: Partial<Stavby>; obec?: unknown; teren?: ZapisTerenu; lide?: ZapisLidi; /** Rozehraný požár a spáleniště. */ ohen?: FireState; /** Povrchy a druhy hradeb upravené v editoru. */ pravidla?: Vlastni }
-interface Vlastni { soils?: Record<string, SoilRule>; walls?: Record<string, WallRule> }
+interface Vlastni { soils?: Record<string, SoilRule>; walls?: Record<string, WallRule>; /** Jen co hráč změnil na postavách. */ units?: UnitTuning }
 interface Krok { g: Mrizka; obec: Obec; rucni: boolean; v: Volby; d: VolbyDomu; st: Stavby; teren: Teren; mapa: string; lide: ReturnType<Postavy['kopie']>; rules: Rules; ohen: FireState | null }
 const [SITE, MESTA] = ['hradby-sit', 'hradby-mesta'];
 
@@ -114,8 +117,8 @@ let uzly = false;
 
 const stav = (): Ulozene => ({ mrizka: diff(v, VYCHOZI), domy: diff(d, VYCHOZI_DOMY), stavby: Object.fromEntries(Object.entries(st).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(VYCHOZI_STAVBY[k as keyof Stavby]))), ...(rucni ? { obec: zapis(obec) } : {}), ...(postavy.lide.length > 0 ? { lide: postavy.zapis() } : {}), ...terenZapis(), ...ohenZapis(), ...pravidlaZapis() });
 const ohenZapis = (): { ohen?: FireState } => { const x = krajina.ohen?.save(); return x ? { ohen: x } : {}; };
-const pravidlaZapis = (): { pravidla?: Vlastni } => { const p = diff({ soils: rules.soils, walls: rules.walls }, { soils: zaklad.soils, walls: zaklad.walls }); return Object.keys(p).length > 0 ? { pravidla: p } : {}; };
-const sVlastnimi = (p: Vlastni | undefined): Rules => ({ ...zaklad, ...(p?.soils && validateSoils(p.soils).length === 0 ? { soils: p.soils } : {}), ...(p?.walls && validateWalls(p.walls).length === 0 ? { walls: p.walls } : {}) });
+const pravidlaZapis = (): { pravidla?: Vlastni } => { const units = tuningOf(zaklad.units, rules.units); const p: Vlastni = { ...diff({ soils: rules.soils, walls: rules.walls }, { soils: zaklad.soils, walls: zaklad.walls }), ...(Object.keys(units).length > 0 ? { units } : {}) }; return Object.keys(p).length > 0 ? { pravidla: p } : {}; };
+const sVlastnimi = (p: Vlastni | undefined): Rules => ({ ...zaklad, units: tune(zaklad.units, p?.units), ...(p?.soils && validateSoils(p.soils).length === 0 ? { soils: p.soils } : {}), ...(p?.walls && validateWalls(p.walls).length === 0 ? { walls: p.walls } : {}) });
 const terenZapis = (): { teren?: ZapisTerenu } => { const t = zapisTeren(teren); return Object.keys(t).length > 0 ? { teren: t } : {}; };
 /** Vezme z uložených voleb jen to, co má správný typ. */
 function dopln<T extends object>(z: T, x: unknown): T {
@@ -195,6 +198,10 @@ function zmenPravidla(zmena: Pick<Partial<Rules>, 'soils' | 'walls'>): void {
   postavy.prevezmi(lide);
   model.prekresli();
   kresli();
+}
+/** Upravené vlastnosti postav. Na město vliv nemají, takže se nic nepřestavuje a postavy jdou dál. */
+function nastavJednotky(units: Rules['units']): void {
+  postavy.vojsko.refit(() => { rules = { ...rules, units }; osada.rules = osada.svet.rules = krajina.rules = rules; });
 }
 function rozvrzeni(): Obec {
   // Kudy teče voda, se posuzuje bez dosavadních staveb.
@@ -350,7 +357,8 @@ function vrat(k: Krok): Krok {
   // Čas mezitím běžel dál a dělníci něco natěžili; to se nevrací.
   if (teren.plyne && k.teren.plyne) k.teren.cas = teren.cas;
   if (k.g === g) k.obec.natezeno = { ...obec.natezeno };
-  const jinaPravidla = k.rules !== rules;
+  const jinaPravidla = k.rules.soils !== rules.soils || k.rules.walls !== rules.walls;
+  if (k.rules.units !== rules.units) nastavJednotky(k.rules.units);
   rules = k.rules;
   const jina = JSON.stringify(k.v) !== JSON.stringify(v);
   const jinaZem = jina || JSON.stringify(zapisTeren(k.teren)) !== JSON.stringify(zapisTeren(teren));
@@ -447,6 +455,7 @@ S.pred.push((t) => {
   const byl = postavy.lide.map((u) => u.doma?.spot ?? 'v').join();
   const jde = voda.rychlost > 0 && postavy.krok(dt * voda.rychlost);
   if (menu.s.tool === 'unit' && byl !== postavy.lide.map((u) => u.doma?.spot ?? 'v').join()) menu.refreshOptions();
+  figurky.znaky = menu.s.unitMarks;
   figurky.vybrani = new Set(menu.s.tool === 'unit' && menu.s.unitMode === 'lead' && !prochazka ? vedeni().map((u) => u.id) : []);
   if (figurky.ukaz(postavy, dt, t / 1000, S.camera) || jde) S.draw();
   if (prochazka) { chod(dt); S.draw(); }
@@ -456,7 +465,32 @@ S.pred.push((t) => {
 let vedeniId: number[] = [];
 /** Kdo poslouchá příkazy: vybraní, jinak první na mapě. */
 const vedeni = (): Clovek[] => { const l = postavy.lide.filter((u) => vedeniId.includes(u.id)); return l.length > 0 ? l : postavy.lide.slice(0, 1); };
-function vyberLidi(ids: number[]): void { vedeniId = ids; menu.refreshOptions(); S.draw(); }
+function vyberLidi(ids: number[]): void { vedeniId = ids; menu.refreshOptions(); pluky.refresh(); S.draw(); }
+const ramecek = new Marquee();
+/** Lišta pluků vznikne spolu s menu. */
+let pluky!: TroopBar<Clovek>;
+const listaPluku = (): TroopBar<Clovek> => new TroopBar<Clovek>({
+  army: () => postavy.vojsko, people: () => postavy.lide, units: () => rules.units, sides: () => rules.combat.sides, s: () => menu.s,
+  chosen: () => vedeni().map((u) => u.id), again: () => { menu.refreshOptions(); S.draw(); },
+  pick: (ids) => { menu.s.unitMode = 'lead'; vedeniId = ids; if (menu.s.tool === 'unit') menu.refreshOptions(); else menu.setTool('unit'); S.draw(); },
+  order: (ids, o) => { postavy.rozkaz(ids, o, zaplatVystroj); zapisAdresu(); S.draw(); },
+  look: (ids) => {
+    const l = postavy.lide.filter((u) => ids.includes(u.id));
+    if (l.length === 0) return;
+    const o = S.orbit.target;
+    const kam = new THREE.Vector3(l.reduce((n, u) => n + u.misto[0], 0) / l.length - o.x, 0, l.reduce((n, u) => n + u.misto[2], 0) / l.length - o.z);
+    o.add(kam); S.camera.position.add(kam); S.orbit.update(); S.draw();
+  },
+});
+/** Kde na obrazovce je kdo vidět. */
+function naObrazovce(): { u: Clovek; x: number; y: number }[] {
+  const r = S.renderer.domElement.getBoundingClientRect();
+  return postavy.lide.flatMap((u) => {
+    if (postavy.vojsko.brawls(u) || (u.doma && postavy.naMiste(u) === null)) return [];
+    const p = new THREE.Vector3(u.misto[0], u.misto[1] + 0.2, u.misto[2]).project(S.camera);
+    return p.z > 1 ? [] : [{ u, x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }];
+  });
+}
 /** Kam klik míří; dovnitr = na dům, ve kterém se tu nedá stát venku. */
 function kam(t: Trefa): Kam & { dovnitr?: boolean } | null {
   const b = t.bunka;
@@ -478,8 +512,9 @@ function posli(k: ReturnType<typeof kam>, celem: number | null = null): void {
   if (lide.length === 0) { hlas('Na mapě zatím nikdo není. Přepni na Rozmístit a postav první postavu.'); return; }
   const tezi = lide.some((u) => postavy.tezi(u));
   const surovina = k.patro === 0 && !k.dovnitr && !mostNad(obec, k.b) && postavy.surovina(k.b) !== null;
-  const behem = menu.s.unitRun;
-  if (behem) { menu.s.unitRun = false; menu.refreshOptions(); }
+  const { unitRun: behem, unitCharge: najezd } = menu.s;
+  if (behem || najezd) { menu.s.unitRun = menu.s.unitCharge = false; menu.refreshOptions(); pluky.refresh(); }
+  if (najezd) { postavy.pochod(lide.map((u) => u.id), k, null, false, true); S.draw(); return; }
   if (!k.dovnitr && k.spot === undefined && !surovina && (lide.length > 1 || lide.some((u) => postavy.vojsko.fights(u)))) postavy.pochod(lide.map((u) => u.id), k, celem, behem);
   else for (const u of lide) {
     if (k.dovnitr || k.spot !== undefined) postavy.vejit(u, k.b, k.spot);
@@ -545,7 +580,7 @@ function zaplatVystroj(cena: Record<string, number>): boolean {
 }
 function lidePanel(box: HTMLElement): void {
   box.append(...unitPanel({
-    units: rules.units, s: menu.s, chosen: new Set(vedeni().map((u) => u.id)), pick: vyberLidi, again: () => menu.refreshOptions(),
+    units: rules.units, combat: rules.combat, edit: (kind, rank, side) => menu.unitDialog(kind, rank, side), s: menu.s, chosen: new Set(vedeni().map((u) => u.id)), pick: vyberLidi, again: () => { menu.refreshOptions(); S.draw(); },
     all: postavy.lide.map((u) => { const kde = postavy.naMiste(u); return { u, home: u.doma !== undefined, where: kde ? SPOTS[kde] : null }; }),
     army: postavy.vojsko, goods: rules.resources, order: (ids, o) => { postavy.rozkaz(ids, o, zaplatVystroj); zapisAdresu(); S.draw(); },
     sides: rules.combat.sides, turn: (ids, side) => { kroky.add(ted()); for (const u of postavy.lide) if (ids.includes(u.id)) postavy.vojsko.setSide(u, side); menu.refreshOptions(); zapisAdresu(); S.draw(); },
@@ -944,7 +979,7 @@ const host: MenuHost = {
   net: true, lacks: chybi,
   get rules() { return zaklad; }, get world() { return osada.svet; }, get climate() { return pocasi(); }, get water() { return krajina.water; }, get fire() { return krajina.ohen; },
   // Stavby jdou přes síť, menu samo posílá jen upravené povrchy a druhy hradeb.
-  command: (c) => { if (c.type === 'soilRules') zmenPravidla({ soils: c.soils }); else if (c.type === 'wallRules') zmenPravidla({ walls: c.walls }); else if (c.type === 'quench' && (krajina.ohen?.burning ?? 0) > 0) { zapamatuj(); ohen().quenchAll(); menu.refreshStats(); S.draw(); } },
+  command: (c) => { if (c.type === 'soilRules') zmenPravidla({ soils: c.soils }); else if (c.type === 'wallRules') zmenPravidla({ walls: c.walls }); else if (c.type === 'unitRules') { zapamatuj('jednotky'); nastavJednotky(tune(zaklad.units, c.units)); zapisAdresu(); S.draw(); } else if (c.type === 'quench' && (krajina.ohen?.burning ?? 0) > 0) { zapamatuj(); ohen().quenchAll(); menu.refreshStats(); S.draw(); } },
   inspectOptions: (box) => vyber.panel(box, uhelMapy()), get chosen() { return vyber.vec !== null; },
   get gauges() { return vodocty.count; }, clearGauges: () => vodocty.clear(),
   setClimate(c) {
@@ -1232,9 +1267,16 @@ platno.addEventListener('pointerdown', (e) => {
     if (!u && prepniTady(i, naMostu())) return;
     const lide = vedeni();
     if (menu.s.unitMode === 'place' && !(u && e.shiftKey)) { rozmisti(kam(t)); return; }
-    if (u && !e.shiftKey && attacks(postavy.vojsko, lide, u)) { postavy.rozkaz(lide.map((o) => o.id), { do: 'target', unit: u.id }); S.draw(); return; }
+    if (u && !e.shiftKey && attacks(postavy.vojsko, lide, u)) {
+      const najezd = menu.s.unitCharge;
+      menu.s.unitCharge = menu.s.unitRun = false;
+      postavy.rozkaz(lide.map((o) => o.id), { do: najezd ? 'charge' : 'target', unit: u.id });
+      menu.refreshOptions(); S.draw();
+      return;
+    }
     const dalsi = u ? choose(postavy.vojsko, lide.map((o) => o.id), u.id, e.shiftKey) : null;
     if (dalsi) { vyberLidi(dalsi); return; }
+    if (e.shiftKey && !u) { ramecek.start(e); return; }
     const k = u && e.shiftKey ? null : kam(t);
     if (k && lide.length > 0) rozkaz = { k, x: e.clientX, y: e.clientY, celem: null }; else posli(k);
     return;
@@ -1252,9 +1294,18 @@ platno.addEventListener('pointerdown', (e) => {
   pod = i;
   pouzij(stopa(i, e), mazat(e), false);
 });
+const stitek = new UnitLabel<Clovek>();
+platno.addEventListener('pointerleave', () => stitek.hide());
 platno.addEventListener('pointermove', (e) => {
+  stitek.hide();
   if (prochazka) return;
   if (rozkaz) { natacej(e); return; }
+  if (ramecek.active) { ramecek.move(e); return; }
+  if (menu.s.tool === 'unit' && menu.s.unitMode === 'lead' && e.buttons === 0) {
+    bunka(e);
+    const foe = mys && figurky.pod(postavy, S.paprsek(e), S.camera.position.distanceTo(new THREE.Vector3(mys.bod[0], mys.y, mys.bod[1])));
+    if (foe) stitek.show({ army: postavy.vojsko, units: rules.units, combat: rules.combat, squad: vedeni(), foe, x: e.clientX, y: e.clientY });
+  }
   const n = KRAJINA[menu.s.tool];
   if (n === 'koryto' && !krajinou.tahne) {
     if (koryto && Math.hypot(e.clientX - koryto.x, e.clientY - koryto.y) > 6) { nastavKrajinu(); krajinou.dolu(n, koryto.e); koryto = null; }
@@ -1280,7 +1331,7 @@ platno.addEventListener('pointermove', (e) => {
   if (i < 0) S.ukaz(g, []); else S.ukaz(g, ...nanecisto(i));
 });
 platno.addEventListener('pointerleave', () => { pod = -1; mys = null; vyber.ukaz(0, null); schovejNahled(); if (start < 0) S.ukaz(g, []); });
-platno.addEventListener('pointercancel', () => { dokonciRozkaz(false); krajinou.zrus(); konec(); });
+platno.addEventListener('pointercancel', () => { dokonciRozkaz(false); ramecek.cancel(); krajinou.zrus(); konec(); });
 addEventListener('pointerup', (e) => {
   if (e.button === 2 && prave) {
     // Kliknutí pravým tlačítkem pošle dělníka, tažení jen posouvá mapu.
@@ -1294,6 +1345,12 @@ addEventListener('pointerup', (e) => {
   }
   if (e.button !== 0 || prochazka) return;
   if (rozkaz) { dokonciRozkaz(true); return; }
+  if (ramecek.active) {
+    const [prvni] = vedeni();
+    const ids = ramecek.end(e, postavy.vojsko, prvni ? postavy.vojsko.side(prvni) : null, naObrazovce());
+    if (ids === null) { const t = trefa(e); if (t) posli(kam(t)); } else if (ids.length > 0) vyberLidi(ids);
+    return;
+  }
   const list = tah;
   const polozit = start >= 0;
   const [od, t] = [odkud, mys];
@@ -1310,8 +1367,8 @@ addEventListener('keydown', (e) => {
   drzene.add(e.code);
   if (prochazka) { if (e.code === 'Space') e.preventDefault(); if (!e.repeat) klavesaChodce(e); return; }
   if (POHYB[e.code] && !jede) { jede = true; minuly = performance.now(); requestAnimationFrame(jed); }
-  if (e.repeat || menu.key(e)) return;
-  if (e.code === 'Escape') { dokonciRozkaz(false); menu.s.unitRun = false; krajinou.zrus(); konec(); S.ukaz(g, []); if (menu.s.tool === 'inspect') { vyber.vec = null; menu.refreshOptions(); } else menu.setTool('inspect'); }
+  if (e.repeat || pluky.key(e) || menu.key(e)) return;
+  if (e.code === 'Escape') { dokonciRozkaz(false); ramecek.cancel(); menu.s.unitRun = menu.s.unitCharge = false; krajinou.zrus(); konec(); S.ukaz(g, []); if (menu.s.tool === 'inspect') { vyber.vec = null; menu.refreshOptions(); } else menu.setTool('inspect'); }
   else if (e.code === 'Delete' && menu.s.tool === 'inspect') vyber.smaz();
 });
 addEventListener('keyup', (e) => drzene.delete(e.code));
@@ -1337,6 +1394,7 @@ loadRules().then((r) => {
   try { x = JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}'); } catch { /* Poškozená adresa: začne se od výchozího. */ }
   nacti(x);
   menu = new Menu(host, 'house');
+  pluky = listaPluku();
   menu.s.houseStyle = st.zastavba;
   menu.s.bridgeSize = 1;
   voda.sipky = menu.arrows.checked;

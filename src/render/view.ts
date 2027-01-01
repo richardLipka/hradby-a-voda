@@ -130,10 +130,12 @@ export class View {
   private readonly springs = new THREE.Group();
   /** Postava, která poslouchá příkazy; svítí pod ní kroužek. */
   active: ReadonlySet<number> = new Set();
+  /** Úroveň a životy vidět u všech postav. */
+  set unitMarks(on: boolean) { this.figures.all = on; }
   private readonly units = new Map<number, Figure>();
   private readonly clutter: ClutterView;
   private readonly works: Works;
-  private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1, lakes: -1, fire: -1 };
+  private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1, lakes: -1, fire: -1, units: -1 };
   private arrowTimer = 0;
   private waterTick = -1;
   private waterTime = 0;
@@ -477,11 +479,13 @@ export class View {
     for (const u of this.world.units) {
       let v = this.units.get(u.id);
       const side = army.side(u);
+      const raised = v !== undefined && v.rank < army.rank(u);
       if (v && (v.side !== side || v.rank !== army.rank(u))) { this.figures.drop(v, false); v = undefined; }
       if (!v) {
         v = this.figures.make(u.kind, side, army.rank(u));
         v.root.position.set(u.x, v.floor = this.world.unitHeight(u), u.y);
         this.units.set(u.id, v);
+        if (raised) this.figures.promote(v);
         this.shadowsDirty = true;
       }
       // V domě není vidět; na střechu nebo do lodžie rovnou vyjde, neproletí zdí.

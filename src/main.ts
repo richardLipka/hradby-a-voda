@@ -22,6 +22,8 @@ import { ohniMapu, type Volby } from './sit/generator';
 import { ctiKrivost, krivostPanel, naMapu, zapisKrivost } from './ui/krivost';
 import { LEVEL_H, MAX_LEVEL, MIN_LEVEL, TICKS_PER_SECOND } from './sim/constants';
 import { roadAt, SQUARE, townGround } from './sim/roads';
+import { tuningOf, type UnitTuning } from './sim/army/tuning';
+import { UnitLabel } from './ui/unitStats';
 import { gathers, type Rules, type SoilRule, validateSoils, validateWalls, type WallRule } from './sim/rules';
 import { type Command, type MapFile, type SaveFile, type Unit, validateMap, World } from './sim/world';
 import { db, download, loadBuiltInMaps, loadRules, type SavedGame } from './storage';
@@ -44,6 +46,7 @@ import type { Mark } from './sim/world';
 import { StructureMenu } from './ui/structureMenu';
 import { homeAt, placeAt, SPOTS, spotOf } from './sim/homes';
 import { unitPanel } from './ui/units';
+import { Marquee, TroopBar } from './ui/troops';
 import { attacks, choose, guarded, mates, panelHeld, panelKey } from './ui/unitClick';
 import { buildingAt } from './sim/army/places';
 import { straighten, brushOffsets, line, type ToolId, toolInfo, type ToolSettings } from './ui/tools';
@@ -58,6 +61,7 @@ const KRIVOST: Volby | null = PARAMS.has('krivost') ? ctiKrivost(PARAMS.get('kri
 type SKrivosti<T> = T & { krivost?: Partial<Volby> };
 const SOILS_KEY = 'hradby-povrchy';
 const WALLS_KEY = 'hradby-druhy';
+const UNITS_KEY = 'hradby-jednotky';
 
 /** Krok zpět: svět a stav, do kterého se má vrátit; bez stavu se jen ukáže původní svět. */
 interface Step { world: World; mark: Mark | null; shape: Partial<Volby> | null }
@@ -111,6 +115,9 @@ class Game {
   /** Povrchy upravené v editoru; platí pro každou mapu, která nemá vlastní. */
   private mySoils: Record<string, SoilRule> | undefined;
   private myWalls: Record<string, WallRule> | undefined;
+  /** Jen co hráč na vlastnostech postav změnil. */
+  private myUnits: UnitTuning | undefined;
+  private readonly unitLabel = new UnitLabel<Unit>();
   private shift = false;
   private alt = false;
   private readonly local = new StructureMenu();
@@ -132,6 +139,8 @@ class Game {
     this.ghost.renderOrder = this.mark.renderOrder = 3;
     this.mySoils = readStored(SOILS_KEY, validateSoils);
     this.myWalls = readStored(WALLS_KEY, validateWalls);
+    // Nesmysly v zápisu vynechá tune().
+    this.myUnits = readStored(UNITS_KEY, () => []);
     this.menu = new Menu(this.host(), 'inspect');
     this.s = this.menu.s;
     $('krivost').hidden = !KRIVOST;
@@ -162,6 +171,7 @@ class Game {
       inspectOptions: (box) => this.inspectOptions(box), unitOptions: (box) => this.unitOptions(box),
       keepSoils: (soils) => { this.mySoils = structuredClone(soils); this.store(SOILS_KEY, soils); },
       keepWalls: (walls) => { this.myWalls = structuredClone(walls); this.store(WALLS_KEY, walls); },
+      keepUnits: (units) => this.keepUnits(units),
     };
   }
   // ------------------------------------------------ panely vpravo
@@ -233,7 +243,7 @@ class Game {
 
   // ------------------------------------------------ svět
 
-  private fresh(map: MapFile): World { return new World(structuredClone(map), this.rules, { soils: map.soilRules ?? this.mySoils, walls: map.wallRules ?? this.myWalls }); }
+  private fresh(map: MapFile): World { return new World(structuredClone(map), this.rules, { soils: map.soilRules ?? this.mySoils, walls: map.wallRules ?? this.myWalls, units: map.unitRules ?? this.myUnits }); }
 
   private start(map: SKrivosti<MapFile>): void { this.replace(this.fresh(map), true, `Mapa: ${map.name}`, map.krivost); }
 
@@ -270,12 +280,19 @@ class Game {
     this.steps.add(a.before);
   }
 
+  private keepUnits(units: UnitTuning): void { this.myUnits = structuredClone(units); this.store(UNITS_KEY, units); }
   /** Zpět nebo Znovu; uprostřed tažení a na procházce počká. */
   private travel(what: 'undo' | 'redo'): void {
     if (this.drag || this.walker) return;
     this.finish();
     this.sliderKey = '';
-    if (what === 'undo' ? this.steps.undo() : this.steps.redo()) return;
+    const { world } = this;
+    const { units } = world.rules;
+    if (what === 'undo' ? this.steps.undo() : this.steps.redo()) {
+      // Vrácené vlastnosti postav neplatí ani pro další nové mapy.
+      if (this.world === world && world.rules.units !== units) this.keepUnits(tuningOf(world.baseUnits, world.rules.units));
+      return;
+    }
     this.menu.toast(what === 'undo' ? 'Není co vracet.' : 'Není co opakovat.');
   }
   private revert(step: Step): Step {
@@ -532,6 +549,7 @@ class Game {
       const seen = `${panelKey(this.world.army, this.squad(), this.world.units.length)};${this.squad().map((u) => `${u.home?.tile}.${u.home?.spot}`).join()}`;
       if (seen !== this.unitSeen && this.frames % 15 === 0 && !panelHeld()) { this.unitSeen = seen; this.menu.refreshOptions(); }
     }
+    this.view.unitMarks = this.s.unitMarks;
     this.view.active = new Set(this.s.tool === 'unit' && this.s.unitMode === 'place' ? [] : this.squad().map((u) => u.id));
     this.showThing(this.mark, this.s.tool === 'inspect' && this.chosen && thingLives(this.world, this.chosen.thing) ? this.chosen.thing : null);
   }
@@ -615,13 +633,23 @@ class Game {
     return [...out];
   }
 
+  /** Štítek postavy pod myší; při tažení a rozmisťování by překážel. */
+  private labelUnit(): void {
+    if (this.s.tool !== 'unit' || this.s.unitMode !== 'lead' || this.drag || this.aiming || this.marquee.active) return;
+    const id = unitUnder(this.world, this.ray(), this.aim());
+    const foe = id === null ? undefined : this.world.units.find((u) => u.id === id);
+    if (foe) this.unitLabel.show({ army: this.world.army, units: this.world.rules.units, combat: this.rules.combat, squad: this.squad(), foe, x: this.pointer.x, y: this.pointer.y });
+  }
+
   /** Zvýrazní, co nástroj zasáhne, a při tažení štětcem ho rovnou použije. */
   private hover(): void {
     const p = this.pointer.inside && !this.camDrag ? this.target() : null;
+    this.unitLabel.hide();
     if (!['clutter', 'door', 'loggia', 'erase', 'inspect'].includes(this.s.tool) || !p) this.showGhost([], []);
     if (!p || !SHAPERS.includes(this.s.tool)) this.overlay.preview(this.world, null);
     if (!p) { this.overlay.set(this.world, this.s.tool === 'inspect' ? this.chosen?.tiles ?? [] : [], []); return; }
     const { tool } = this.s;
+    this.labelUnit();
     if (this.drag ? this.drag.wipe : this.alt && WIPERS.has(tool)) { this.wipe(p); return; }
     if (tool === 'inspect') { this.hoverInspect(p); return; }
     if (tool === 'clutter') { this.hoverClutter(p); return; }
@@ -1304,7 +1332,25 @@ class Game {
     const b = this.blockUnder(false);
     return b && (!p || b.t < p.distanceTo(this.ray().origin)) ? this.ray().at(b.t, new THREE.Vector3()) : p;
   }
-  private pickUnits(ids: number[]): void { this.unitIds = ids; this.menu.refreshOptions(); }
+  private pickUnits(ids: number[]): void { this.unitIds = ids; this.menu.refreshOptions(); this.troops.refresh(); }
+  private readonly marquee = new Marquee();
+  private readonly troops = new TroopBar<Unit>({
+    army: () => this.world.army, people: () => this.world.units, units: () => this.world.rules.units, sides: () => this.rules.combat.sides, s: () => this.s,
+    chosen: () => this.squad().map((u) => u.id), again: () => this.menu.refreshOptions(),
+    pick: (ids) => { this.s.unitMode = 'lead'; this.unitIds = ids; if (this.s.tool === 'unit') this.menu.refreshOptions(); else this.menu.setTool('unit'); },
+    order: (units, order) => this.command({ type: 'order', units, order }),
+    look: (ids) => { const l = this.world.units.filter((u) => ids.includes(u.id)); if (l.length === 0) return; const mid = (k: 'x' | 'y'): number => l.reduce((n, u) => n + u[k], 0) / l.length; const [x, z] = ven(mid('x'), mid('y')); this.rig.target.x = x; this.rig.target.z = z; },
+  });
+  /** Kde na obrazovce je kdo vidět. */
+  private onScreen(): { u: Unit; x: number; y: number }[] {
+    const r = this.canvas.getBoundingClientRect();
+    return this.world.units.flatMap((u) => {
+      if (this.world.army.brawls(u) || (u.home && !spotOf(this.world, u.home))) return [];
+      const [x, z] = ven(u.x, u.y);
+      const p = new THREE.Vector3(x, this.world.unitHeight(u) + 0.2, z).project(this.rig.camera);
+      return p.z > 1 ? [] : [{ u, x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }];
+    });
+  }
 
   /** Kam klik míří: čtverec a jeho patro, nebo místo v domě. inside = na dům, ve kterém se tu nedá stát venku. */
   private standUnder(p = pick(this.world, this.ray(), true)): { x: number; y: number; floor: 0 | 1 | 2; spot?: number; inside?: boolean } | null {
@@ -1338,12 +1384,13 @@ class Game {
   private nodeAt({ x, y, floor }: { x: number; y: number; floor: number }): number { return this.world.tile(x, y) + floor * this.world.w * this.world.h; }
   private go(at: NonNullable<ReturnType<Game['standUnder']>>, facing: number | null = null): void {
     const { x, y, floor, spot } = at;
-    const run = this.s.unitRun;
-    if (run) { this.s.unitRun = false; this.menu.refreshOptions(); }
+    const { unitRun: run, unitCharge: charge } = this.s;
+    if (run || charge) { this.s.unitRun = this.s.unitCharge = false; this.menu.refreshOptions(); this.troops.refresh(); }
     const tile = this.world.tile(x, y);
     const resource = floor === 0 && !at.inside && (this.world.rocks[tile]! > 0 || this.world.hasWood(tile));
     const squad = this.squad();
     const digs = squad.some((u) => gathers(this.rules.units[u.kind]!));
+    if (charge) { this.command({ type: 'march', units: squad.map((u) => u.id), node: this.nodeAt(at), charge }); return; }
     if (!at.inside && spot === undefined && !resource && (squad.length > 1 || squad.some((u) => this.world.army.fights(u)))) {
       this.command({ type: 'march', units: squad.map((u) => u.id), node: this.nodeAt(at), ...(facing === null ? {} : { facing }), run });
       return;
@@ -1427,9 +1474,16 @@ class Game {
           const squad = this.squad();
           if (this.s.unitMode === 'place' && !(id !== null && e.shiftKey)) { this.station(); return; }
           const on = units.find((u) => u.id === id);
-          if (on && !e.shiftKey && attacks(army, squad, on)) { this.command({ type: 'order', units: squad.map((u) => u.id), order: { do: 'target', unit: on.id } }); return; }
+          if (on && !e.shiftKey && attacks(army, squad, on)) {
+            const charge = this.s.unitCharge;
+            this.s.unitCharge = this.s.unitRun = false;
+            this.command({ type: 'order', units: squad.map((u) => u.id), order: { do: charge ? 'charge' : 'target', unit: on.id } });
+            this.menu.refreshOptions();
+            return;
+          }
           const next = on ? choose(army, squad.map((u) => u.id), on.id, e.shiftKey) : null;
           if (next) { this.pickUnits(next); return; }
+          if (e.shiftKey && !on) { this.marquee.start(e); return; }
           const p = pick(this.world, this.ray(), true);
           const at = e.shiftKey && on ? null : this.standUnder(p);
           if (at && p) this.aiming = { at, from: this.target() ?? p, x: e.clientX, y: e.clientY, facing: null };
@@ -1456,6 +1510,7 @@ class Game {
       if (this.walker) return;
       at(e);
       if (this.aiming) { this.turnSquad(e); return; }
+      if (this.marquee.active) { this.marquee.move(e); return; }
       const d = this.camDrag;
       if (!d) return;
       const dx = e.clientX - d.x;
@@ -1478,6 +1533,13 @@ class Game {
         return;
       }
       if (this.aiming && e.button === 0) { this.endAiming(true); return; }
+      if (this.marquee.active && e.button === 0) {
+        const { army } = this.world;
+        const first = this.squad()[0];
+        const ids = this.marquee.end(e, army, first ? army.side(first) : null, this.onScreen());
+        if (ids === null) this.order(); else if (ids.length > 0) this.pickUnits(ids);
+        return;
+      }
       const d = this.drag;
       if (!d || e.button !== 0) return;
       this.hover(); // rychlé kliknutí mezi dvěma snímky se nesmí ztratit
@@ -1492,7 +1554,7 @@ class Game {
       if (this.s.tool === 'level') this.command({ type: 'level', ...this.levelRect(d.from, p), level: this.s.level ?? d.level });
     });
     addEventListener('pointerup', () => { if (!this.drag) this.finish(); this.sliderKey = ''; });
-    c.addEventListener('pointercancel', () => { this.endAiming(false); this.drag = null; this.finish(); this.camDrag = null; });
+    c.addEventListener('pointercancel', () => { this.endAiming(false); this.marquee.cancel(); this.drag = null; this.finish(); this.camDrag = null; });
     c.addEventListener('pointerleave', () => { this.pointer.inside = false; });
     c.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.walker) this.rig.distance *= Math.exp(e.deltaY * 0.0011); }, { passive: false });
     for (const type of ['keydown', 'keyup'] as const) addEventListener(type, (e) => { this.shift = e.shiftKey; this.alt = e.altKey; if (e.key === 'Alt') e.preventDefault(); });
@@ -1503,8 +1565,8 @@ class Game {
       if (e.repeat) return;
       if (e.code === 'KeyT' && e.shiftKey) { this.menu.setDrawings(!this.menu.drawings.checked); return; }
       if (this.walker) { this.walkKey(e); return; }
-      if (this.menu.key(e)) return;
-      if (e.code === 'Escape') { this.endAiming(false); this.s.unitRun = false; this.drag = null; this.chosen = null; this.menu.setTool('inspect'); } else if (e.code === 'Delete' && this.s.tool === 'inspect') this.removeChosen();
+      if (this.troops.key(e) || this.menu.key(e)) return;
+      if (e.code === 'Escape') { this.endAiming(false); this.marquee.cancel(); this.s.unitRun = this.s.unitCharge = false; this.drag = null; this.chosen = null; this.menu.setTool('inspect'); } else if (e.code === 'Delete' && this.s.tool === 'inspect') this.removeChosen();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -1519,7 +1581,7 @@ class Game {
   private unitOptions(box: HTMLElement): void {
     const { world } = this;
     box.append(...unitPanel({
-      units: this.rules.units, s: this.s, chosen: new Set(this.squad().map((u) => u.id)),
+      units: world.rules.units, combat: this.rules.combat, edit: (kind, rank, side) => this.menu.unitDialog(kind, rank, side), s: this.s, chosen: new Set(this.squad().map((u) => u.id)),
       all: world.units.map((u) => { const spot = u.home && spotOf(world, u.home); return { u, home: u.home !== undefined, where: spot ? SPOTS[spot.kind] : null }; }),
       army: world.army, goods: this.rules.resources, order: (units, order) => this.command({ type: 'order', units, order }),
       sides: this.rules.combat.sides, turn: (units, side) => { this.command({ type: 'side', units, side }); this.menu.refreshOptions(); },
