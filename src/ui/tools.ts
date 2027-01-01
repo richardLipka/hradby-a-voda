@@ -152,6 +152,8 @@ export interface ToolSettings {
   unitSquad: boolean;
   /** Další klik je místo, na které mají střelci a stroje střílet. */
   unitSpot: boolean;
+  /** Ukazovat na mapě dostřel vybraných. */
+  unitRange: boolean;
   /** Další klik je cíl nájezdu jezdců. */
   unitCharge: boolean;
   /** Výběr mění celý úsek hradby, nábřeží nebo pole, ne jen jeden čtverec. */

@@ -1,19 +1,21 @@
-import type { CombatRules, RankRule, Rules } from '../rules';
+import type { CombatRules, LoadRule, RankRule, Rules } from '../rules';
 import { behaviorOf } from '../../units';
 import { hash } from '../hash';
 import { type At, type Battlefield, type Cover, type Fighter, FLAME, has, HOLD_FIRE, LINE, type Soldier, STAY } from './field';
 import type { Place } from './holders';
-import { beneath, chance, CHEST, cover, clear, EYE, inView, reach, wound } from './shooting';
+import { bend, beneath, chance, CHEST, cover, clear, EYE, inView, type Reach, within, wound } from './shooting';
 import { fight, shoot } from './acts';
 import type { Squads } from './squads';
 import { ZEAL, type Zeal } from './troops';
 import type { Act, Clash, Man } from './unit';
 
-export type Missile = 'sip' | 'sipka' | 'strela' | 'kamen';
+export type Missile = 'sip' | 'sipka' | 'strela' | 'kamen' | 'ohen' | 'krava';
 /** Letící nebo zabodnutá střela; from a to jsou už body v prostoru, ne nohy. */
-export interface Shot { id: number; missile: Missile; from: At; to: At; arc: number; age: number; time: number; flame: boolean; /** Kdo střílel. */ by: number; /** Koho zasáhne; null = mine. */ hit: number | null; damage: number; pierce: number; through: boolean; /** Letí na místo, ne na člověka; zasáhne, kdo tam zrovna bude. */ spot?: boolean; /** Kámen: poloměr, ve kterém zraní, a kolik ubere stavbě. */ splash?: number; wreck?: number }
+export interface Shot { id: number; missile: Missile; from: At; to: At; arc: number; age: number; time: number; /** Zápalná: 1 běžná, 2 od toho, kdo to umí nejlíp. */ flame: 0 | 1 | 2; /** Kdo střílel. */ by: number; /** Koho zasáhne; null = mine. */ hit: number | null; damage: number; pierce: number; through: boolean; /** Letí na místo, ne na člověka; zasáhne, kdo tam zrovna bude. */ spot?: boolean; /** Kámen: poloměr, ve kterém zraní, a kolik ubere stavbě. */ splash?: number; wreck?: number; /** Šance, že zapálí místo dopadu, když není jako u šípu. */ fire?: number; foul?: LoadRule['foul'] }
 /** Čím se střílí. */
 interface Gun { missile: Missile; arc: number; riding?: number }
+/** Vlastnosti střelce i s dostřelem, jak je právě má. */
+export type Aimed = RankRule & Reach;
 
 /** Jak často hledá střelec cíl a jak často se počítá boj v domech, v sekundách. */
 const [LOOK, BRAWL] = [1 / 3, 0.2];
@@ -24,12 +26,15 @@ const STUCK = 4;
 const OVER = 0.55;
 /** Jak daleko od středu určeného místa střely dopadají a jak blízko zasáhnou člověka. */
 const [SCATTER, GRAZE] = [0.48, 0.24];
+/** Kolikrát víc se rozptýlí rána za dobře mířitelnou vzdáleností. */
+export const WILD = 2;
 /** Kolik ran zbyde tomu, kdo se bije a přitom couvá. */
 const BACKING = 0.6;
 const SALVO = 8;
-/** Obsluha stroje se jen brání a stroj hoří líp, než se do něj dá střílet. */
+/** Obsluha stroje se jen brání. */
 const MANNING: readonly Act[] = [(b, m, dt) => fight(b, m, dt)];
-const BLAZE = 4;
+/** Jak daleko od stroje ještě zápalný šíp chytne a o kolik radši na něj lučištník se zápalnými šípy míří. */
+const [SINGE, LURE] = [0.4, 4];
 /** O kolik výš sedí jezdec. */
 const SADDLE = 0.17;
 /** Kolik lidí se v domě smí vrhnout na jednoho. */
@@ -38,6 +43,10 @@ const CROWD = 2;
 /** Náraz nájezdu, aby ho šlo nakreslit. */
 export interface Crash { at: At; age: number; /** Zarazila ho řada kopí. */ stopped: boolean }
 const DUST = 0.6;
+/** Smradlavý mrak nad mrtvou krávou. */
+export interface Cloud { at: At; age: number; foul: NonNullable<LoadRule['foul']> }
+/** Hořící stroj, aby ho šlo nakreslit; level je síla ohně od 0 do 1. */
+export interface Blaze { id: number; at: At; tall: number; level: number }
 
 export class Battle<U extends Fighter> {
   shots: Shot[] = [];
@@ -46,6 +55,14 @@ export class Battle<U extends Fighter> {
   /** Hýbe se něco, co je třeba kreslit? */
   active = false;
   crashes: Crash[] = [];
+  blazes: Blaze[] = [];
+  clouds: Cloud[] = [];
+  /** Kde stojí otrávení. */
+  ill: At[] = [];
+  /** Zápalný šíp zasáhl stroj; jestli chytne, rozhodne siege.ts. */
+  singe: (u: U, luck: number, chance: number) => void = () => {};
+  /** Hoří už stroj? */
+  ablaze: (u: Fighter) => boolean = () => false;
   readonly ALERT = ALERT;
   clock = 0;
   private count = 0;
@@ -63,6 +80,16 @@ export class Battle<U extends Fighter> {
   /** Umí postava schopnost své nebo nižší úrovně? */
   skilled(u: Fighter, skill: string): boolean { return this.rules().units[u.kind]!.ranks?.slice(0, this.soldier(u).rank).some((r) => r.skill === skill) ?? false; }
   can(m: Man, skill: string): boolean { return this.skilled(m.u, skill); }
+  /** Má nasazené zápalné šípy? Umějí je všichni, kdo střílejí šípy z luku. */
+  flaming(u: Fighter): boolean { return this.rules().units[u.kind]!.shot?.missile === 'sip' && has(this.soldier(u), FLAME); }
+  /** Dostřel a nabíjení teď: zápalný šíp je těžší a déle se chystá, hejtman už to umí bez ztráty. */
+  gun(u: Fighter): Aimed | null {
+    const [rank, { shot }] = [this.rank(u), this.rules().units[u.kind]!];
+    if (!rank || !shot) return null;
+    const k = this.flaming(u) && !this.skilled(u, 'zapalne_sipy') ? this.combat.shooting.flame : { range: 1, reload: 1 };
+    const range = rank.range * k.range;
+    return { ...rank, range, far: range * (shot.far ?? 1), least: shot.least ?? 0, reload: rank.reload * k.reload };
+  }
   get combat(): CombatRules { return this.rules().combat; }
   /** Má před sebou postavenou pavézu? */
   shielded(u: U): boolean { const m = this.men.get(u.id); return m !== undefined && this.pavise(m); }
@@ -105,6 +132,7 @@ export class Battle<U extends Fighter> {
     for (const c of this.crashes) c.age += dt;
     this.crashes = this.crashes.filter((c) => c.age < DUST);
     this.fly(dt);
+    this.reek(dt);
     this.list = [];
     if (!busy) { this.brawlers.clear(); this.shuns.clear(); for (const { s } of men.values()) { if (s.phase !== 'load') this.rest(s); delete s.prey; delete s.wheel; } return; }
     if (Math.floor(this.clock / BRAWL) !== Math.floor((this.clock - dt) / BRAWL)) this.brawl();
@@ -120,6 +148,27 @@ export class Battle<U extends Fighter> {
     }
     for (const { s } of list) if (s.phase !== 'load' || s.stab || s.own) this.active = true;
     if (this.brawlers.size > 0) this.active = true;
+  }
+  /** Mraky otráví každého, kdo v nich stojí, ať patří k jakékoli straně; otrávený ztrácí životy, i když už z mraku odešel. */
+  private reek(dt: number): void {
+    this.ill = [];
+    const rain = 1 + Math.min(1, (this.field.rain?.() ?? 0) / this.combat.march.ground.rain);
+    for (const c of this.clouds) c.age += dt * rain;
+    this.clouds = this.clouds.filter((c) => c.age < c.foul.last);
+    for (const m of this.men.values()) {
+      const { s } = m;
+      if (m.rule.engine || s.hp <= 0 || (this.clouds.length === 0 && s.sick === undefined)) continue;
+      const at = this.field.at(m.u);
+      const c = at && this.clouds.find((o) => Math.abs(o.at.h - at.h) < 1 && Math.hypot(o.at.x - at.x, o.at.y - at.y) <= o.foul.radius);
+      if (c) { s.sick = c.foul.sick; s.harm = c.foul.harm; }
+      if (s.sick === undefined) continue;
+      this.hurt(m.u, (s.harm ?? 1) * Math.min(dt, s.sick));
+      s.sick -= dt;
+      if (s.sick <= 0) { delete s.sick; delete s.harm; }
+      if (at) this.ill.push(at);
+      this.active = true;
+    }
+    if (this.clouds.length > 0) this.active = true;
   }
   /** Co dělá ten, kdo se chce dostat pryč: couvá čelem k soupeři, nebo jen běží. */
   private backing(m: Man<U>): readonly Act[] {
@@ -301,7 +350,7 @@ export class Battle<U extends Fighter> {
     const { shot } = m.rule;
     if (!rank || !shot) return false;
     s.wait -= dt;
-    if (s.spot && this.shell(m, s.spot, rank)) return true;
+    if (s.spot && this.shell(m, s.spot)) return true;
     if (s.phase === 'load') {
       s.next -= dt;
       if (s.next > 0) return false;
@@ -319,13 +368,14 @@ export class Battle<U extends Fighter> {
       return true;
     }
     const foe = this.men.get(s.foe!);
-    if (!foe?.at || foe.s.hp <= 0 || this.brawlers.has(foe.u.id) || Math.hypot(foe.at.x - at.x, foe.at.y - at.y) > reach(this.rules().combat, rank, at.h - foe.at.h) || beneath(this.combat, at, foe.at)) { this.rest(s); s.wait = 0; return false; }
+    if (!foe?.at || foe.s.hp <= 0 || this.brawlers.has(foe.u.id) || !within(this.gun(u)!, at, foe.at) || beneath(this.combat, at, foe.at)) { this.rest(s); s.wait = 0; return false; }
     this.turn(m, foe.at);
     s.alert = ALERT;
     if (s.phase === 'ready' || s.wait > 0) return true;
-    this.loose(m, foe);
+    const gun = this.gun(u)!;
+    this.hurl(m, foe, gun, shot);
     s.phase = 'load';
-    s.wait = rank.reload;
+    s.wait = gun.reload;
     s.next = 0;
     return true;
   }
@@ -341,7 +391,8 @@ export class Battle<U extends Fighter> {
   /** Koho zasáhnout: nařízený cíl, jinak nejvyšší šance × zranění s výhodou pro toho, koho jde dorazit. */
   private pick(m: Man<U>, list: readonly Man<U>[], planned: ReadonlyMap<number, number>): { foe: Man<U>; blind: boolean } | null {
     const { combat } = this.rules();
-    const rank = this.rank(m.u)!;
+    const rank = this.gun(m.u)!;
+    const flame = this.flaming(m.u);
     const { arc } = this.rules().units[m.u.kind]!.shot!;
     const free = !has(m.s, HOLD_FIRE);
     const lead = this.lead(m);
@@ -351,15 +402,15 @@ export class Battle<U extends Fighter> {
     for (const foe of list) {
       if (foe.s.side === m.s.side || foe.s.hp <= 0 || (!free && foe.u.id !== m.s.target)) continue;
       const d = Math.hypot(foe.at!.x - m.at!.x, foe.at!.y - m.at!.y);
-      if (d > reach(combat, rank, m.at!.h - foe.at!.h) || (d > near && foe.u.id !== m.s.target) || beneath(combat, m.at!, foe.at!) || !inView(combat, own, m.at!, foe.at!)) continue;
+      if (!within(rank, m.at!, foe.at!) || (d > near && foe.u.id !== m.s.target) || beneath(combat, m.at!, foe.at!) || !inView(combat, own, m.at!, foe.at!)) continue;
       const p = chance(combat, rank, m.at!, foe.at!, this.coversOf(foe), foe.s.phase === 'aim', { lead });
-      const hit = wound(combat, rank.damage, rank.pierce, foe.rank?.armor ?? 0) * (m.rule.against?.[foe.rule.role] ?? 1);
+      const hit = wound(combat, rank.damage, rank.pierce, foe.rank?.armor ?? 0) * (m.rule.against?.[foe.rule.role] ?? 1) * (flame && foe.rule.engine && !this.ablaze(foe.u) ? LURE : 1);
       const done = (planned.get(foe.u.id) ?? 0) >= foe.s.hp;
       goals.push({ foe, score: foe.u.id === m.s.target ? 1e6 : p * Math.min(hit, foe.s.hp) * (hit >= foe.s.hp ? 1.5 : 1) * (done ? 0.2 : 1) });
     }
     goals.sort((a, b) => b.score - a.score || a.foe.u.id - b.foe.u.id);
     const top = (x: number, y: number): number => this.field.top(x, y);
-    for (const { foe } of goals) if (clear(top, m.at!, foe.at!, arc)) return { foe, blind: false };
+    for (const { foe } of goals) if (clear(top, m.at!, foe.at!, bend(rank, m.at!, foe.at!, arc))) return { foe, blind: false };
     // Zkušený lučištník střílí přes překážku na toho, na koho právě míří někdo z oddílu.
     if (!this.skilled(m.u, 'pres_hradbu')) return null;
     const seen = new Set(this.squads.squad(m.u.id)?.members.flatMap((id) => { const o = this.men.get(id)?.s; return o?.foe !== undefined && !o.blind ? [o.foe] : []; }));
@@ -367,16 +418,18 @@ export class Battle<U extends Fighter> {
     return null;
   }
   /** Dá se z místa střílet na určené místo? */
-  covers(rank: RankRule, arc: number, a: At, b: At): boolean {
-    return Math.hypot(a.x - b.x, a.y - b.y) <= reach(this.combat, rank, a.h - b.h) && !beneath(this.combat, a, b) && [arc, OVER].some((k) => clear((x, y) => this.field.top(x, y), a, b, k));
+  covers(gun: Reach, arc: number, a: At, b: At): boolean {
+    return within(gun, a, b) && !beneath(this.combat, a, b) && [arc, OVER].some((k) => clear((x, y) => this.field.top(x, y), a, b, k));
   }
   /** Střílí na určené místo, ať tam někdo je, nebo ne. false = odsud na něj nedostřelí. */
-  private shell(m: Man<U>, spot: At, rank: RankRule): boolean {
+  private shell(m: Man<U>, spot: At): boolean {
     const { u, s, rule } = m;
+    const gun = this.gun(u)!;
     const shot = rule.shot!;
+    const flat = bend(gun, m.at!, spot, shot.arc);
     if (s.phase === 'load') {
       if (s.wait > 0) { s.look = this.toward(m.at!, spot); return true; }
-      if (!this.covers(rank, shot.arc, m.at!, spot) || !inView(this.combat, this.coversOf(m), m.at!, spot)) return false;
+      if (!this.covers(gun, flat, m.at!, spot) || !inView(this.combat, this.coversOf(m), m.at!, spot)) return false;
       s.phase = s.salvo === undefined ? 'aim' : 'ready';
       s.wait = shot.aim * (this.skilled(u, 'rychle_kryti') ? this.combat.skills.quickAim : 1);
     }
@@ -385,23 +438,23 @@ export class Battle<U extends Fighter> {
     this.turn(m, spot);
     if (s.phase === 'ready' || s.wait > 0) return true;
     const n = ++this.count;
-    const [f, r] = [hash(u.id, n, 1) * Math.PI * 2, SCATTER * Math.sqrt(hash(u.id, n, 2))];
+    const [f, r] = [hash(u.id, n, 1) * Math.PI * 2, SCATTER * (flat > shot.arc ? WILD : 1) * Math.sqrt(hash(u.id, n, 2))];
     const [x, y] = [spot.x + Math.cos(f) * r, spot.y + Math.sin(f) * r];
-    const arc = clear((i, j) => this.field.top(i, j), m.at!, spot, shot.arc) ? shot.arc : OVER;
+    const arc = clear((i, j) => this.field.top(i, j), m.at!, spot, flat) ? flat : OVER;
     this.launch(m, n, { x, y, h: Math.max(spot.h, this.field.top(x, y)) + 0.02 }, arc, null);
     s.phase = 'load';
-    s.wait = rank.reload;
+    s.wait = gun.reload;
     return true;
   }
   private toward(a: At, b: At): [number, number] { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; return [(b.x - a.x) / d, (b.y - a.y) / d]; }
-  private launch(m: Man<U>, id: number, to: At, arc: number, hit: number | null, rank = this.rank(m.u)!, through = false): void {
+  private launch(m: Man<U>, id: number, to: At, arc: number, hit: number | null, rank = this.rank(m.u)!, through = false, fire?: number): void {
     const a = m.at!;
-    this.shots.push({ id, missile: m.rule.shot?.missile ?? 'strela', from: { ...a, h: a.h + EYE + (m.rule.mounted ? SADDLE : 0) }, to, arc, age: 0, time: Math.max(0.05, (Math.hypot(to.x - a.x, to.y - a.y) * (1 + arc)) / this.combat.shooting.speed), flame: has(m.s, FLAME) && this.skilled(m.u, 'zapalne_sipy'), by: m.u.id, hit, damage: rank.damage, pierce: rank.pierce, through: through || this.skilled(m.u, 'prustrel'), ...(hit === null && m.s.spot ? { spot: true } : {}) });
+    this.shots.push({ id, missile: m.rule.shot?.missile ?? 'strela', from: { ...a, h: a.h + EYE + (m.rule.mounted ? SADDLE : 0) }, to, arc, age: 0, time: Math.max(0.05, (Math.hypot(to.x - a.x, to.y - a.y) * (1 + arc)) / this.combat.shooting.speed), ...(fire ? { fire } : {}), flame: fire ? 1 : !this.flaming(m.u) ? 0 : this.skilled(m.u, 'zapalne_sipy') ? 2 : 1, by: m.u.id, hit, damage: rank.damage, pierce: rank.pierce, through: through || this.skilled(m.u, 'prustrel'), ...(hit === null && m.s.spot ? { spot: true } : {}) });
     this.active = true;
   }
   /** Vystřelí stroj na místo. */
   fling(by: number, gun: RankRule, { missile, arc }: Gun, from: At, to: At, extra: Partial<Shot>): void {
-    this.shots.push({ id: ++this.count, missile, from, to, arc, age: 0, time: Math.max(0.2, (Math.hypot(to.x - from.x, to.y - from.y) * (1 + arc)) / (this.combat.shooting.speed * (missile === 'kamen' ? 0.55 : 1))), flame: false, by, hit: null, damage: gun.damage, pierce: gun.pierce, through: false, ...extra });
+    this.shots.push({ id: ++this.count, missile, from, to, arc, age: 0, time: Math.max(0.2, (Math.hypot(to.x - from.x, to.y - from.y) * (1 + arc)) / (this.combat.shooting.speed * (missile === 'strela' ? 1 : 0.55))), flame: 0, by, hit: null, damage: gun.damage, pierce: gun.pierce, through: false, ...extra });
     this.active = true;
   }
   /** Kámen zraní každého soupeře kolem dopadu, nejvíc uprostřed, a otluče stavbu. */
@@ -413,6 +466,7 @@ export class Battle<U extends Fighter> {
       const d = Math.hypot(m.at.x - o.to.x, m.at.y - o.to.y);
       if (d <= o.splash!) this.wounds(by?.u ?? null, m, wound(this.combat, o.damage, o.pierce, m.rank?.armor ?? 0) * (by?.rule.against?.[m.rule.role] ?? 1) * (1 - 0.6 * (d / o.splash!)));
     }
+    if (o.foul) this.clouds.push({ at: { ...o.to, h: o.to.h }, age: 0, foul: o.foul });
     if (o.wreck) this.field.batter?.(o.to.x, o.to.y, o.wreck);
   }
   /** Koho zasáhne střela, která dopadla na určené místo naslepo. */
@@ -428,11 +482,10 @@ export class Battle<U extends Fighter> {
     return best && hash(o.id, o.by, 9) < 1 - cover(this.combat, this.coversOf(best), { ...o.from, h: o.from.h - EYE }, best.at!, best.s.phase === 'aim') ? best : null;
   }
   /** O zásahu se rozhodne při výstřelu, zranění přijde s dopadem. */
-  private loose(m: Man<U>, foe: Man<U>): void { this.hurl(m, foe, this.rank(m.u)!, m.rule.shot!); }
-  hurl(m: Man<U>, foe: Man<U>, rank: RankRule, shot: Gun, through = false): void {
+  hurl(m: Man<U>, foe: Man<U>, rank: Aimed, shot: Gun, through = false, fire?: number): void {
     const { combat } = this;
     const [a, b] = [m.at!, foe.at!];
-    const arc = m.s.blind ? OVER : shot.arc;
+    const arc = m.s.blind ? OVER : bend(rank, a, b, shot.arc);
     const n = ++this.count;
     // Než stihl namířit, mohl se cíl schovat; pak střela letí do zábrany.
     const p = m.s.blind || clear((x, y) => this.field.top(x, y), a, b, arc)
@@ -449,7 +502,7 @@ export class Battle<U extends Fighter> {
       to = { x, y, h: this.field.top(x, y) + 0.02 };
       if (to.h > a.h + EYE + 0.4 && to.h > b.h + 0.6) to = { x: b.x - ux * 0.2, y: b.y - uy * 0.2, h: b.h + 0.05 };
     }
-    this.launch(m, n, hit && foe.rule.mounted ? { ...to, h: to.h + SADDLE } : to, arc, hit ? foe.u.id : null, rank, through);
+    this.launch(m, n, hit && foe.rule.mounted ? { ...to, h: to.h + SADDLE } : to, arc, hit ? foe.u.id : null, rank, through, fire);
   }
   private fly(dt: number): void {
     const { combat } = this.rules();
@@ -457,7 +510,7 @@ export class Battle<U extends Fighter> {
       const flying = o.age < o.time;
       o.age += dt;
       if (!flying || o.age < o.time) return o.age < o.time + STUCK;
-      if (o.flame && hash(o.id, o.by, 7) < combat.shooting.kindle) this.field.ignite(o.to.x, o.to.y);
+      if (o.flame) this.flare(o);
       if (o.splash) { this.burst(o); return true; }
       if (o.hit === null && !o.spot) return true;
       const foe = o.hit === null ? this.grazed(o) : this.men.get(o.hit);
@@ -465,11 +518,19 @@ export class Battle<U extends Fighter> {
       const from = this.men.get(o.by);
       const by = from?.u ?? null;
       if (!foe || foe.s.hp <= 0) return false;
-      const amount = wound(combat, o.damage, o.pierce, foe.rank?.armor ?? 0) * (from?.rule.against?.[foe.rule.role] ?? 1) * (o.flame && foe.rule.engine ? BLAZE : 1);
+      const amount = wound(combat, o.damage, o.pierce, foe.rank?.armor ?? 0) * (from?.rule.against?.[foe.rule.role] ?? 1);
       this.wounds(by, foe, amount);
       if (o.through) this.behind(o, foe, by);
       return false;
     });
+  }
+  /** Zápalný šíp dopadl: může chytnout místo pod ním, nebo s menší pravděpodobností stroj, do kterého se zabodl. */
+  private flare(o: Shot): void {
+    const { shooting, blaze } = this.combat;
+    if (hash(o.id, o.by, 7) < (o.fire ?? shooting.kindle * o.flame)) this.field.ignite(o.to.x, o.to.y);
+    const hit = o.hit === null ? undefined : this.men.get(o.hit);
+    const m = hit ?? [...this.men.values()].find((e) => e.rule.engine && e.at && Math.hypot(e.at.x - o.to.x, e.at.y - o.to.y) < (o.splash ?? SINGE) && o.to.h - e.at.h < e.rule.engine.tall);
+    if (m?.rule.engine && m.s.hp > 0) this.singe(m.u, hash(o.id, o.by, 8), o.fire === undefined ? blaze.hit * o.flame : o.fire * 0.4);
   }
   /** Šipka projde a zasáhne ještě toho, kdo stojí těsně za prvním. */
   private behind(o: Shot, first: Man<U>, by: Fighter | null): void {

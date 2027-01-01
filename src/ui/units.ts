@@ -2,6 +2,7 @@ import type { Army, Fighter, Order } from '../sim/army/army';
 import { FLAME, has, HOLD_FIRE, LINE, STAY } from '../sim/army/field';
 import { type Shape, SHAPES, SQUAD } from '../sim/army/squads';
 import type { CombatRules, SideRule, UnitRule } from '../sim/rules';
+import { RANGE_COLORS } from '../render/rangeRings';
 import { unitPicture } from '../units/models';
 import { type Zeal, MOODS, ZEAL } from '../sim/army/troops';
 import { check, command, pair, range, segments } from './fields';
@@ -9,7 +10,7 @@ import { el } from './dom';
 import { tip } from './menu';
 import { flagPicture, pics, picture } from './pictures';
 import type { ToolSettings } from './tools';
-import { statBars, versusBars, versusNote } from './unitStats';
+import { say, statBars, versusBars, versusNote } from './unitStats';
 import { mates } from './unitClick';
 
 /** Kolik postav: 1 postava, 3 postavy, 7 postav. */
@@ -116,6 +117,7 @@ export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
     ] : []),
     ...engineFields(o, men, give),
     ...squadFields(o, men, ids, whole, troop !== null, give),
+    ...rangeFields(o, men),
     check('Opatrně: šetřit pole a držet se cest', men.every((u) => army.careful(u)), (on) => give({ do: 'careful', on })),
     ...(men.some((u) => army.fights(u)) || men.every((u) => army.engine(u)) ? [] : [command('Úprk', () => give({ do: 'flee' }), 'Utečou od nepřítele, jak nejrychleji dovedou')]),
     ...rankFields(o, men, give),
@@ -150,6 +152,17 @@ function zealFields(z: Zeal, archers: boolean, give: (o: Order) => void): HTMLEl
     ...(archers ? [slider('Střelci střílejí na', 'fire', (v) => (v === 0 ? 'celý dostřel' : tiles(v)))] : []),
   ];
 }
+/** Přepínač obrysů dostřelu a co která barva znamená. */
+function rangeFields<U extends Fighter>(o: UnitPanel<U>, men: U[]): HTMLElement[] {
+  const guns = men.flatMap((u) => o.army.reach(u) ?? []);
+  if (guns.length === 0) return [];
+  const span = (of: (g: (typeof guns)[number]) => number): string => { const l = guns.map(of); const [a, b] = [Math.min(...l), Math.max(...l)]; return say(a) === say(b) ? say(a) : `${say(a)} až ${say(b)}`; };
+  const row = (zone: keyof typeof RANGE_COLORS, text: string): HTMLElement => { const dot = el('b', {}, '● '); dot.style.color = RANGE_COLORS[zone]; return el('div', {}, dot, text); };
+  return [
+    check('Ukázat dostřel na mapě', o.s.unitRange, (on) => { o.s.unitRange = on; o.again(); }),
+    ...(o.s.unitRange || o.s.unitSpot ? [el('div', {}, row('least', `blíž než ${span((g) => g.least ?? 0)} nestřílí`), row('aimed', `do ${span((g) => g.range)} se dobře míří`), row('far', `do ${span((g) => g.far ?? g.range)} doletí, ale často mine`)), el('p', {}, 'Ve čtvercích na rovině. Z výšky se dostřelí dál, do kopce blíž.')] : []),
+  ];
+}
 /** Obsluha stroje, co právě dělá a povely. */
 function engineFields<U extends Fighter>(o: UnitPanel<U>, men: U[], give: (o: Order) => void): HTMLElement[] {
   const { army, s } = o;
@@ -159,8 +172,16 @@ function engineFields<U extends Fighter>(o: UnitPanel<U>, men: U[], give: (o: Or
   const sum = (key: 'crew' | 'ready' | 'need' | 'full'): number => all.reduce((n, e) => n + e[key], 0);
   const [one] = all;
   const short = all.some((e) => e.ready < e.need);
+  const fires = engines.filter((u) => o.units[u.kind]!.engine!.loads);
+  const loads = fires.length === engines.length && fires.every((u) => u.kind === fires[0]!.kind) ? o.units[fires[0]!.kind]!.engine!.loads! : null;
+  const load = all.every((e) => e.load === one!.load) ? one!.load : null;
+  const guns = all.filter((e) => e.loaded !== null);
+  const ready = guns.filter((e) => e.loaded === 1).length;
   return [
     el('p', {}, `Obsluha u stroje: ${sum('ready')} z ${sum('full')}${sum('crew') > sum('ready') ? `, ${sum('crew') - sum('ready')} na cestě` : ''}.${short ? ` Nejméně ${all.length > 1 ? 'celkem ' : ''}${sum('need')}, jinak se nehne.` : ''}`),
+    ...(all.some((e) => e.fire > 0) ? [el('p', {}, el('strong', {}, 'Hoří! '), all.some((e) => e.fire > 0 && e.ready === 0) ? 'U stroje nikdo není, zavolej obsluhu, ať ho uhasí.' : 'Obsluha hasí, zatím nenabíjí ani netlačí.')] : []),
+    ...(guns.length === 0 ? [] : [el('p', {}, guns.length > 1 ? `Nabito: ${ready} z ${guns.length}.` : one!.loaded === 1 ? 'Nabito, vystřelí i jediný člověk.' : `Nabíjí se: ${Math.round(one!.loaded! * 100)} %.${one!.ready < one!.full ? ` Čeká na plnou obsluhu, chybí ${one!.full - one!.ready}.` : ''}`)]),
+    ...(loads ? [segments('Čím střílí', load, Object.entries(loads).map(([id, l]) => [id as string | null, l.name, picture(`naboj.${id}`)!] as const), (id) => give({ do: 'load', load: id! }), 3), ...(load ? [el('p', {}, `${loads[load]!.about} Výměna střely znamená nabít znovu.`)] : [])] : []),
     ...(all.length === 1 && one!.aim ? [el('p', {}, `Cíl: ${one!.aim}${one!.left === null ? '' : `, zbývá ${Math.ceil(one!.left * 100)} %`}.`)] : []),
     ...(all.length === 1 && one!.docked ? [el('p', {}, 'Přistavená u hradby, nahoru po ní vyjdou jen vlastní vojáci.')] : []),
     pair(command('Zavolat obsluhu', () => give({ do: 'crew', on: true }), 'Přijdou nejbližší volní pěší vojáci', sum('crew') >= sum('full')), command('Propustit obsluhu', () => give({ do: 'crew', on: false }), 'Vojáci zůstanou stát vedle stroje', sum('crew') === 0)),
@@ -176,6 +197,7 @@ function squadFields<U extends Fighter>(o: UnitPanel<U>, men: U[], ids: number[]
   if (soldiers.length === 0) return [];
   const rule = (u: U): UnitRule => o.units[u.kind]!;
   const spears = soldiers.filter((u) => rule(u).brace);
+  const bows = soldiers.filter((u) => army.torches(u));
   const why = whole ? null : army.whyNot(ids);
   const squad = army.squadOf(ids[0]!);
   const every = (bit: number, us = soldiers): boolean => us.every((u) => has(army.soldier(u), bit));
@@ -187,7 +209,7 @@ function squadFields<U extends Fighter>(o: UnitPanel<U>, men: U[], ids: number[]
     ...(spears.length > 0 ? [check('Postavit řadu kopí', every(LINE, spears), (on) => give({ do: 'line', on })), ...(every(LINE, spears) ? [el('p', {}, army.wholeTroop(ids)?.shape === 'kruh' ? 'V kruhu míří kopí na všechny strany; za pochodu je zvednou.' : 'Řada chrání jen zepředu. Tažením myši ji otočíš proti soupeři; za pochodu kopí zvednou.')] : [])] : []),
     check(soldiers.every((u) => army.shoots(u)) ? 'Střílet samostatně' : 'Útočit samostatně', !every(HOLD_FIRE), (free) => give({ do: 'fire', free })),
     check('Držet místo', every(STAY), (on) => give({ do: 'stay', on })),
-    ...(soldiers.some((u) => army.skilled(u, 'zapalne_sipy')) ? [check('Zápalné šípy', every(FLAME), (on) => give({ do: 'flame', on }))] : []),
+    ...(bows.length > 0 ? [check('Zápalné šípy', every(FLAME, bows), (on) => give({ do: 'flame', on })), ...(every(FLAME, bows) ? [el('p', {}, 'Zapalují trávu, stavby i stroje. Letí o něco blíž a déle se chystají, jen hejtman to umí bez ztráty.')] : [])] : []),
     pair(...[
       ...(soldiers.some((u) => army.skilled(u, 'salva')) ? [command('Salva', () => give({ do: 'salvo' }), 'Na povel vystřelí celý oddíl naráz')] : [])]),
     ...(s.unitSpot && !men.some((u) => army.engine(u)) ? [el('p', {}, AIM_TIP)] : soldiers.some((u) => army.soldier(u).retreat) ? [el('p', {}, 'Stahují se od nepřítele. Klikni na mapu, když jim chceš určit kam.')] : s.unitCharge ? [el('p', {}, 'Klikni na soupeře nebo na místo, kam mají jezdci najet.')] : []),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '../src/sim/army/army';
 import { coversAt, obstacleAt } from '../src/sim/army/cover';
-import { chance, clear, cover, inView, reach, wound } from '../src/sim/army/shooting';
+import { chance, clear, cover, inView, zones, wound } from '../src/sim/army/shooting';
 import { homeAt } from '../src/sim/homes';
 import { validateRules } from '../src/sim/rules';
 import { World } from '../src/sim/world';
@@ -26,13 +26,20 @@ const count = (w: World, side: number): number => w.units.filter((u) => w.army.s
 const at = (x: number, h: number): { x: number; y: number; h: number } => ({ x, y: 0, h });
 
 describe('počty střelby', () => {
-  it('výška prodlouží dosah, šance klesá s dálkou a zbroj ubírá zranění', () => {
-    expect([reach(combat, luk[0]!, 0), reach(combat, luk[0]!, 2), reach(combat, luk[0]!, 20)]).toEqual([7, 7.8, 9.5]);
-    expect(reach(combat, luk[0]!, -1)).toBeCloseTo(6.8);
-    const p = (d: number, h = 0): number => chance(combat, luk[0]!, at(0, h), at(d, 0), [], false);
+  it('dostřel se řídí šikmým vrhem, šance klesá s dálkou a zbroj ubírá zranění', () => {
+    const gun = { ...luk[0]!, range: 6, far: 8, least: 1 };
+    expect(zones(gun, 0)).toEqual({ least: 1, aimed: 6, far: 8 });
+    // Vrh pod 45°: y = x − x²/R dopadne o dh níž právě ve vzdálenosti R·√(1 + 2·dh/R) až na malý rozdíl; nejlepší úhel dává přesně tuhle.
+    const best = (dh: number): number => { let m = 0; for (let a = 1; a < 89; a += 0.1) { const t = Math.tan((a * Math.PI) / 180); const k = (1 + t * t) / (2 * 8); m = Math.max(m, (t + Math.sqrt(Math.max(0, t * t + 4 * k * dh))) / (2 * k)); } return m; };
+    for (const dh of [0, 1, 3]) expect(zones(gun, dh).far).toBeCloseTo(best(dh), 2);
+    expect(zones(gun, -1).far).toBeLessThan(8);
+    expect(zones(gun, -5).far).toBe(0);
+    const p = (d: number, h = 0): number => chance(combat, gun, at(0, h), at(d, 0), [], false);
     expect(p(2)).toBeGreaterThan(p(4));
-    expect(p(4)).toBeGreaterThan(p(6.9));
-    expect([p(7.2), p(7.2, 1) > 0]).toEqual([0, true]);
+    expect(p(4)).toBeGreaterThan(p(6));
+    // Za dobře mířitelnou vzdáleností šance rychle padá, pod nejmenší není žádná.
+    expect(p(6) - p(7)).toBeGreaterThan(1.3 * (p(5) - p(6)));
+    expect([p(0.5), p(8.2), p(8.2, 1) > 0]).toEqual([0, 0, true]);
     expect([wound(combat, 12, 0, 0), wound(combat, 12, 0, 5), wound(combat, 24, 4, 3), wound(combat, 5, 0, 9)]).toEqual([12, 4.5, 24, 2]);
   });
   it('zub kryje nabíjejícího víc než mířícího, shora míň a zezadu vůbec', () => {
@@ -99,7 +106,7 @@ describe('bitvy vycházejí jako v tabulce návrhu', () => {
   }, 30000);
   it('hejtmané porazí dvojnásobek nováčků a kušičníci lučištníky stejné úrovně', () => {
     expect(fight((w) => { squad(w, 7, 4, 0, 'archer', 0, 5); squad(w, 6, 9, 1); squad(w, 8, 9, 1); }, 6).win).toBeGreaterThan(0.6);
-    expect(fight((w) => { squad(w, 7, 4, 0, 'crossbow'); squad(w, 7, 9, 1); }, 12).win).toBeGreaterThan(0.5);
+    expect(fight((w) => { squad(w, 7, 4, 0, 'crossbow'); squad(w, 7, 9, 1); }, 24).win).toBeGreaterThan(0.5);
   }, 30000);
 });
 

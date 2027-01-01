@@ -1487,6 +1487,7 @@ class Game {
     chosen: () => this.squad().map((u) => u.id), again: () => this.menu.refreshOptions(),
     pick: (ids) => { this.s.unitMode = 'lead'; this.unitIds = ids; if (this.s.tool === 'unit') this.menu.refreshOptions(); else this.menu.setTool('unit'); },
     order: (units, order) => this.command({ type: 'order', units, order }),
+    rings: (ids) => this.view.shots.rings.show(ids.length > 0 ? this.world.army.outline(ids) : []),
     look: (ids) => { const l = this.world.units.filter((u) => ids.includes(u.id)); if (l.length === 0) return; const mid = (k: 'x' | 'y'): number => l.reduce((n, u) => n + u[k], 0) / l.length; const [x, z] = ven(mid('x'), mid('y')); this.rig.target.x = x; this.rig.target.z = z; },
   });
   /** Kde na obrazovce je kdo vidět. */

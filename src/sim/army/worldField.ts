@@ -35,6 +35,8 @@ export function worldField(w: World): Battlefield<Unit> {
     },
     face(u, dx, dy) { const d = Math.hypot(dx, dy); if (d > 0) u.heading = [dx / d, dy / d]; },
     ignite: (x, y) => w.catchFire(x, y),
+    alight: (x, y) => w.fire !== null && w.fire.burning > 0 && w.fire.alight(w.tile(Math.floor(x), Math.floor(y))),
+    rain: () => w.wetness,
     node: (u) => w.nodeOf(u),
     stand(u) {
       if (u.home || u.job.type === 'gather' || u.job.type === 'enter') return null;

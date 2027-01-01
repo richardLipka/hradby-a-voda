@@ -2,11 +2,16 @@
   "order": 110,
   "name": "Balista",
   "many": "Balisty",
-  "about": "Obří kuše na kolech. Oštěp prorazí i zbroj a zasáhne také toho, kdo stojí za prvním. Bez rozkazu střílí po nejbližším soupeři.",
+  "about": "Obří kuše na kolech. Oštěp prorazí i zbroj a zasáhne také toho, kdo stojí za prvním. Bez rozkazu střílí po nejbližším soupeři. Nabije ji jen plná obsluha, vystřelí i jeden.",
   "role": "stroj",
   "hp": 130,
   "speed": 1.25,
   "maxWade": 0.1,
   "melee": 1,
-  "engine": {"work": "bolt", "crew": [2, 3], "tall": 0.55, "reload": 5, "range": 12, "accuracy": 0.85, "damage": 75, "pierce": 9, "arc": 0.05, "posts": [[-0.34, 0.14], [-0.34, -0.14], [-0.05, 0.34]]}
+  "engine": {"work": "bolt", "crew": [2, 3], "tall": 0.55, "reload": 5, "range": 8, "far": 11, "least": 1.5, "accuracy": 0.85, "damage": 75, "pierce": 9, "arc": 0.05,
+    "loads": {
+      "ostep": {"name": "Oštěp", "about": "Prorazí zbroj a zasáhne i druhého v řadě.", "missile": "strela"},
+      "ohen": {"name": "Zápalný oštěp", "about": "Zraní o něco míň, ale často zapálí místo, do kterého se zabodne.", "missile": "strela", "damage": 60, "fire": 0.35}
+    },
+    "posts": [[-0.34, 0.14], [-0.34, -0.14], [-0.05, 0.34]]}
 }

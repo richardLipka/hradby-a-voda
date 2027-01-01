@@ -1,22 +1,25 @@
 import { hash } from '../hash';
-import type { CombatRules, EngineRule, RankRule, UnitRule } from '../rules';
-import type { Battle } from './battle';
+import type { CombatRules, EngineRule, LoadRule, UnitRule } from '../rules';
+import { type Aimed, type Battle, WILD } from './battle';
 import { type At, type Battlefield, type Fighter, has, HOLD_FIRE, type Soldier } from './field';
-import { clear, EYE } from './shooting';
+import { bend, clear, EYE, type Reach, within, zones } from './shooting';
 
 /**
  * Obléhací stroje: beranidlo, balista, trebuchet a obléhací věž. Stroj je postava jako každá jiná, ale sám nic nesvede.
- * Musí ho obsluhovat vlastní pěší vojáci: bez nich se nehne ani nevystřelí, s neúplnou obsluhou jde všechno pomaleji.
+ * Musí ho obsluhovat vlastní pěší vojáci: bez nich se nehne ani nevystřelí, s neúplnou obsluhou jede a buší pomaleji.
+ * Balistu a trebuchet nabije jen plná obsluha, z nabitých ale vystřelí i jediný člověk. Stroj může chytnout a hoří, dokud ho obsluha neuhasí.
  */
 type Aim = { what: 'wreck' | 'spot' | 'dock'; at: At; node: number } | { what: 'unit'; id: number };
-interface Rig { crew: number[]; aim?: Aim; /** Do další rány. */ wait: number; /** Jak dávno byla poslední. */ beat: number; /** Přistavená věž: odkud a kam se z ní přechází. */ dock?: { from: number; to: number }; next: number }
-/** Co o stroji a obsluze zůstane v souboru: číslo stroje a přistavení. */
-export interface RigNote { tag: number; dock?: [from: number, to: number] }
+interface Rig { crew: number[]; aim?: Aim; /** Do další rány. */ wait: number; /** Jak dávno byla poslední. */ beat: number; /** Přistavená věž: odkud a kam se z ní přechází. */ dock?: { from: number; to: number }; next: number; /** Jak silně hoří, 0 až 1. */ fire?: number; /** Čím je nabitý; bez údaje první střela z loads. */ load?: string }
+/** Co o stroji a obsluze zůstane v souboru: číslo stroje, přistavení, kolik sekund zbývá do nabití a jak hoří. */
+export interface RigNote { tag: number; dock?: [from: number, to: number]; wait?: number; fire?: number; load?: string }
 
 /** Odkud se obsluha svolá, jak blízko už drží stroj a jak často se znovu hledá cesta. */
 const [CALL, HOLD, AGAIN] = [14, 1.15, 1];
 /** Na jak vysokou hradbu můstek věže dosáhne. */
 const REACH = 3.6;
+/** Jak silně stroj hoří, když chytne, a jak často ohrožuje oheň vedle něj, v sekundách. */
+const [SPARK, LICK] = [0.3, 0.5];
 const gap = (a: At, b: At): number => Math.hypot(a.x - b.x, a.y - b.y);
 const NOBODY = 'Ke stroji není koho poslat, poblíž nestojí žádný volný pěší voják.';
 
@@ -40,6 +43,7 @@ export class Siege<U extends Fighter> {
   private tags = new Map<number, number>();
   private waiting: [id: number, tag: number][] = [];
   private count = 0;
+  private clock = 0;
 
   constructor(private readonly field: Battlefield<U>, private readonly soldier: (u: Fighter) => Soldier, private readonly rule: (u: Fighter) => UnitRule, private readonly battle: Battle<U>, private readonly free: (u: U) => void) {}
 
@@ -50,17 +54,29 @@ export class Siege<U extends Fighter> {
   private ready(r: Rig): number { return r.crew.reduce((n, id) => { const u = this.here.get(id); return n + (u && this.soldier(u).manning ? 1 : 0); }, 0); }
 
   /** Stav stroje do panelu. */
-  state(u: Fighter): { crew: number; ready: number; need: number; full: number; aim: string | null; left: number | null; docked: boolean } | null {
+  state(u: Fighter): { crew: number; ready: number; need: number; full: number; aim: string | null; left: number | null; docked: boolean; /** Nabito od 0 do 1; null = nestřílí. */ loaded: number | null; /** Jak silně hoří. */ fire: number; /** Čím se nabíjí. */ load: string | null } | null {
     const e = this.engine(u);
     if (!e) return null;
     const r = this.rigs.get(u.id);
     const [aim, hit] = [r?.aim, r?.aim && r.aim.what === 'wreck' ? this.field.bulwark?.(r.aim.at.x, r.aim.at.y) : null];
-    return { crew: r?.crew.length ?? 0, ready: r ? this.ready(r) : 0, need: e.crew[0], full: e.crew[1], aim: hit?.name ?? (aim?.what === 'dock' ? 'hradba' : aim?.what === 'unit' ? 'soupeř' : aim ? 'místo na zemi' : null), left: hit ? hit.left : null, docked: r?.dock !== undefined };
+    return { crew: r?.crew.length ?? 0, ready: r ? this.ready(r) : 0, need: e.crew[0], full: e.crew[1], aim: hit?.name ?? (aim?.what === 'dock' ? 'hradba' : aim?.what === 'unit' ? 'soupeř' : aim ? 'místo na zemi' : null), left: hit ? hit.left : null, docked: r?.dock !== undefined, loaded: e.range === undefined ? null : Math.floor(this.loaded(e, r) * 10) / 10, fire: Math.ceil((r?.fire ?? 0) * 10) / 10, load: this.loadOf(e, r)?.[0] ?? null };
   }
-  /** Násobek rychlosti podle obsluhy. */
-  pace(u: Fighter): number { const [e, r] = [this.engine(u)!, this.rigs.get(u.id)]; const n = r ? this.ready(r) : 0; return n < e.crew[0] ? 0 : Math.min(1, n / e.crew[1]); }
+  private loadOf(e: EngineRule, r: Rig | undefined): [string, LoadRule] | null { const all = Object.entries(e.loads ?? {}); return all.find(([id]) => id === r?.load) ?? all[0] ?? null; }
+  /** Vymění střelu; stroj se pak musí nabít znovu. */
+  reload(us: readonly U[], load: string): string | null {
+    const able = us.filter((u) => Object.hasOwn(this.engine(u)!.loads ?? {}, load));
+    for (const u of able) { const [e, r] = [this.engine(u)!, this.rig(u)]; if (this.loadOf(e, r)![0] === load) continue; r.load = load; r.wait = e.reload; }
+    return able.length > 0 ? null : 'Takovou střelou se tenhle stroj nabít nedá.';
+  }
+  private loaded(e: EngineRule, r: Rig | undefined): number { return Math.min(1, Math.max(0, 1 - (r?.wait ?? 0) / e.reload)); }
+  /** Jak silně stroj hoří, 0 = nehoří. */
+  burning(u: Fighter): number { return this.rigs.get(u.id)?.fire ?? 0; }
+  /** Stroj chytne. */
+  light(u: Fighter): void { if (this.engine(u)) this.rig(u).fire ??= SPARK; }
+  /** Násobek rychlosti podle obsluhy; hořící stroj stojí, lidé hasí. */
+  pace(u: Fighter): number { const [e, r] = [this.engine(u)!, this.rigs.get(u.id)]; const n = r ? this.ready(r) : 0; return n < e.crew[0] || r?.fire ? 0 : Math.min(1, n / e.crew[1]); }
   /** Jak dávno byla poslední rána a jestli je věž přistavená; podle toho se stroj nakreslí. */
-  motion(u: Fighter): { beat: number; docked: boolean; loaded: number; deck: number } { const r = this.rigs.get(u.id); const e = this.engine(u); return { beat: r?.beat ?? 99, docked: r?.dock !== undefined, deck: r?.dock ? this.rise(r.dock.from, r.dock.to) : 0, loaded: e && r && r.beat < 90 ? Math.min(1, Math.max(0, 1 - r.wait / e.reload)) : 1 }; }
+  motion(u: Fighter): { beat: number; docked: boolean; loaded: number; deck: number } { const r = this.rigs.get(u.id); const e = this.engine(u); return { beat: r?.beat ?? 99, docked: r?.dock !== undefined, deck: r?.dock ? this.rise(r.dock.from, r.dock.to) : 0, loaded: e ? this.loaded(e, r) : 1 }; }
   private rise(from: number, to: number): number { return this.field.middle(to).h - this.field.middle(from).h; }
   crewOf(id: number): readonly number[] { return this.rigs.get(id)?.crew ?? []; }
 
@@ -122,7 +138,7 @@ export class Siege<U extends Fighter> {
     let why: string | null = null;
     for (const u of us) {
       const e = this.engine(u)!;
-      why = this.begin(u, men) ?? why;
+      why = this.begin(u, men, !wall || wall.open) ?? why;
       if (!wall || wall.open) why = this.travel(u, node) ?? why;
       else if (e.work === 'ram') why = this.beside(u, node, { what: 'wreck', at: wall.at, node }) ?? why;
       else if (e.work === 'stone') why = this.close(u, wall.at, { what: 'wreck', at: wall.at, node }, node) ?? why;
@@ -138,7 +154,7 @@ export class Siege<U extends Fighter> {
     const at = this.field.middle(node);
     const wall = this.field.bulwark?.(at.x, at.y) ?? null;
     let why: string | null = null;
-    for (const u of us) if (this.engine(u)!.range) why = this.begin(u, men) ?? this.close(u, wall?.at ?? at, { what: wall && this.engine(u)!.work === 'stone' ? 'wreck' : 'spot', at: wall?.at ?? at, node }, node) ?? why;
+    for (const u of us) if (this.engine(u)!.range) why = this.shoot(u, men, () => this.close(u, wall?.at ?? at, { what: wall && this.engine(u)!.work === 'stone' ? 'wreck' : 'spot', at: wall?.at ?? at, node }, node)) ?? why;
     return why;
   }
   /** Míří na soupeře; beranidlo a věž k němu jen přijedou. */
@@ -146,10 +162,17 @@ export class Siege<U extends Fighter> {
     const at = this.field.at(foe);
     if (!at) return 'Cíl je uvnitř domu, stroj ho nevidí.';
     let why: string | null = null;
-    for (const u of us) why = this.begin(u, men) ?? (this.engine(u)!.range ? this.close(u, at, { what: 'unit', id: foe.id }, this.field.node(foe)) : 'Na vojáky míří jen balista a trebuchet.') ?? why;
+    for (const u of us) why = (this.engine(u)!.range ? this.shoot(u, men, () => this.close(u, at, { what: 'unit', id: foe.id }, this.field.node(foe))) : this.begin(u, men) ?? 'Na vojáky míří jen balista a trebuchet.') ?? why;
     return why;
   }
-  private begin(u: U, men: ReadonlySet<number>): string | null { const r = this.rig(u); delete r.aim; return this.staff(u, men) ? null : NOBODY; }
+  /** Svolá obsluhu; balistě a trebuchetu připomene, že je nabije jen plná. */
+  private begin(u: U, men: ReadonlySet<number>, ride = true): string | null {
+    const [r, e] = [this.rig(u), this.engine(u)!];
+    delete r.aim;
+    if (!this.staff(u, men) && (ride || e.range === undefined || r.crew.length === 0)) return NOBODY;
+    return ride || e.range === undefined || r.crew.length >= e.crew[1] ? null : `Nabije ho jen plná obsluha, je jich ${r.crew.length} z ${e.crew[1]}.${r.wait > 0 ? '' : ' Nabitou ránu ještě vystřelí.'}`;
+  }
+  private shoot(u: U, men: ReadonlySet<number>, go: () => string | null): string | null { const why = this.begin(u, men, false); return why === NOBODY ? why : go() ?? why; }
   /** Uzly, které zabral nebo zabere jiný stroj. */
   private taken(u: U): Set<number> { return new Set(this.field.people().flatMap((o) => { const s = o !== u && this.engine(o) ? this.field.stand(o) : null; return s ? [s.node] : []; })); }
   private travel(u: U, node: number): string | null {
@@ -173,15 +196,16 @@ export class Siege<U extends Fighter> {
     return null;
   }
   private covers(e: EngineRule, a: At, b: At): boolean {
-    const d = gap(a, b);
-    return d <= e.range! && d >= (e.least ?? 0) && (e.work === 'stone' || clear((x, y) => this.field.top(x, y), { ...a, h: a.h + 0.2 }, b, e.arc ?? 0));
+    const gun = e as Reach;
+    return within(gun, a, b) && (e.work === 'stone' || clear((x, y) => this.field.top(x, y), { ...a, h: a.h + 0.2 }, b, bend(gun, a, b, e.arc ?? 0)));
   }
   private close(u: U, at: At, aim: Aim, node: number): string | null {
     const e = this.engine(u)!;
     this.rig(u).aim = aim;
     if (this.covers(e, this.where(u), at)) { if (this.field.left(u) > 0) this.field.send(u, [], undefined); return null; }
     const taken = this.taken(u);
-    const path = this.field.route(u, (n) => !taken.has(n) && gap(this.field.middle(n), at) < e.range! * 0.95 && this.covers(e, this.field.middle(n), at), node);
+    // Když už musí popojet, dojede tam, odkud se dá dobře mířit.
+    const path = this.field.route(u, (n) => { const a = this.field.middle(n); return !taken.has(n) && gap(a, at) < zones(e as Reach, a.h - at.h).aimed * 0.95 && this.covers(e, a, at); }, node);
     if (!path) { delete this.rig(u).aim; return 'Odnikud v okolí se tam nedá dostřelit.'; }
     if (path.length > 0) this.go(u, path);
     return null;
@@ -198,14 +222,37 @@ export class Siege<U extends Fighter> {
       this.tags.clear();
     }
     let busy = false;
+    const lick = Math.floor(this.clock / LICK) !== Math.floor((this.clock + dt) / LICK);
+    this.clock += dt;
+    if (lick && this.field.alight) for (const u of here.values()) if (this.engine(u) && !this.burning(u)) this.threat(u);
+    this.battle.blazes = [];
     for (const [id, r] of [...this.rigs]) {
       const u = here.get(id);
       const side = u && this.soldier(u).side;
       for (const n of [...r.crew]) { const o = here.get(n); if (o && (!u || this.soldier(o).side !== side)) this.quit(o); else if (!o) r.crew = r.crew.filter((k) => k !== n); }
       if (!u) { this.rigs.delete(id); continue; }
-      busy = this.work(u, r, dt) || busy;
+      busy = (r.fire ? this.burn(u, r, dt) : this.work(u, r, dt)) || busy;
     }
     return busy;
+  }
+  /** Oheň hned vedle stroje na něj může přeskočit. */
+  private threat(u: U): void {
+    const a = this.where(u);
+    const near = [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9]].some(([x, y]) => this.field.alight!(a.x + x!, a.y + y!));
+    if (near && hash(u.id, Math.round(this.clock / LICK), 6) < this.battle.combat.blaze.near * LICK) this.light(u);
+  }
+  /** Oheň sílí, obsluha a déšť ho hasí; dokud hoří, nikdo nenabíjí ani netlačí. */
+  private burn(u: U, r: Rig, dt: number): boolean {
+    const { blaze, march } = this.battle.combat;
+    const me = this.where(u);
+    this.man(u, r, me, dt);
+    const fire = Math.min(1, r.fire! + dt * (blaze.grow - blaze.crew * this.ready(r) - blaze.rain * Math.min(1, (this.field.rain?.() ?? 0) / march.ground.rain)));
+    if (fire <= 0) { delete r.fire; return true; }
+    r.fire = fire;
+    this.battle.blazes.push({ id: u.id, at: me, tall: this.engine(u)!.tall, level: fire });
+    const m = this.battle.men.get(u.id);
+    if (m && m.s.hp > 0) this.battle.wounds(null, m, blaze.burn * fire * dt);
+    return true;
   }
   private work(u: U, r: Rig, dt: number): boolean {
     const e = this.engine(u)!;
@@ -214,10 +261,11 @@ export class Siege<U extends Fighter> {
     if (r.beat < 90) r.beat += dt;
     this.man(u, r, me, dt);
     if (moving) { delete r.dock; return true; }
-    const part = this.pace(u);
-    if (r.wait > 0) r.wait -= dt * part;
+    const [part, hands] = [this.pace(u), this.ready(r)];
+    // K beranidlu stačí neúplná obsluha, balistu a trebuchet nabije jen plná.
+    if (r.wait > 0) r.wait = Math.max(0, r.wait - dt * (e.range === undefined ? part : hands >= e.crew[1] ? 1 : 0));
     if (r.dock && !this.field.beside?.(r.dock.to).includes(r.dock.from)) delete r.dock;
-    if (part === 0) return r.beat < 3;
+    if (e.range === undefined ? part === 0 : hands === 0) return r.beat < 3;
     const { aim } = r;
     if (!aim) return (e.work === 'bolt' && this.watch(u, r, e, me)) || r.beat < 3;
     if (aim.what === 'dock') {
@@ -262,15 +310,17 @@ export class Siege<U extends Fighter> {
   private loose(u: U, r: Rig, e: EngineRule, me: At, at: At, foe?: number): void {
     r.wait = e.reload; r.beat = 0;
     const n = ++this.count;
-    const gun: RankRule = { name: '', gear: '', xp: 0, hp: 0, armor: 0, speed: 0, melee: 0, accuracy: e.accuracy ?? 0.5, range: e.range!, damage: e.damage ?? 0, pierce: e.pierce ?? 0, reload: e.reload };
-    const shot = { missile: e.work === 'stone' ? 'kamen' as const : 'strela' as const, aim: 0, arc: e.arc ?? 0 };
+    const load = this.loadOf(e, r)?.[1];
+    const gun: Aimed = { name: '', gear: '', xp: 0, hp: 0, armor: 0, speed: 0, melee: 0, accuracy: e.accuracy ?? 0.5, range: e.range!, far: e.far ?? e.range!, least: e.least ?? 0, damage: load?.damage ?? e.damage ?? 0, pierce: e.pierce ?? 0, reload: e.reload };
+    const shot = { missile: load?.missile ?? (e.work === 'stone' ? 'kamen' as const : 'strela' as const), aim: 0, arc: e.arc ?? 0 };
+    const wild = gap(me, at) > zones(gun, me.h - at.h).aimed ? WILD : 1;
     const [by, to] = [this.battle.men.get(u.id), foe === undefined ? undefined : this.battle.men.get(foe)];
-    if (e.work === 'bolt' && by?.at && to?.at) { this.battle.hurl(by, to, gun, shot, true); return; }
+    if (e.work === 'bolt' && by?.at && to?.at) { this.battle.hurl(by, to, gun, shot, true, load?.fire); return; }
     // Čím dál, tím víc se kámen odchýlí.
-    const [f, off] = [hash(u.id, n, 1) * Math.PI * 2, (1 - gun.accuracy) * (0.35 + gap(me, at) * 0.06) * Math.sqrt(hash(u.id, n, 2)) * 1.6];
+    const [f, off] = [hash(u.id, n, 1) * Math.PI * 2, (1 - gun.accuracy) * (0.35 + gap(me, at) * 0.06) * Math.sqrt(hash(u.id, n, 2)) * 1.6 * wild];
     const [x, y] = [at.x + Math.cos(f) * off, at.y + Math.sin(f) * off];
     const top = this.field.top(x, y);
-    this.battle.fling(u.id, gun, shot, { ...me, h: me.h + (e.work === 'stone' ? 0.9 : EYE) }, { x, y, h: (Number.isFinite(top) ? top : at.h) + 0.03 }, e.splash ? { splash: e.splash, wreck: e.wreck ?? 0 } : { spot: true, through: true });
+    this.battle.fling(u.id, gun, { ...shot, arc: bend(gun, me, at, shot.arc) }, { ...me, h: me.h + (e.work === 'stone' ? 0.9 : EYE) }, { x, y, h: (Number.isFinite(top) ? top : at.h) + 0.03 }, { ...(e.splash ? { splash: load?.splash ?? e.splash, wreck: load?.wreck ?? e.wreck ?? 0 } : { spot: true, through: true }), ...(load?.fire ? { flame: 1 as const, fire: load.fire } : {}), ...(load?.foul ? { foul: load.foul } : {}) });
   }
   private turn(u: U, a: At, b: At): void { this.field.face(u, b.x - a.x, b.y - a.y); }
   private ring(u: U, me: At): void { const [x, y] = this.field.look?.(u) ?? [1, 0]; this.battle.crashes.push({ at: { x: me.x + x * 0.5, y: me.y + y * 0.5, h: this.field.top(me.x + x, me.y + y) }, age: 0, stopped: false }); }
@@ -300,7 +350,7 @@ export class Siege<U extends Fighter> {
   // ---------------------------------------------------------------- ukládání
 
   note(u: Fighter): { rig: RigNote } | { crew: number } | null {
-    if (this.engine(u)) { const d = this.rigs.get(u.id)?.dock; return { rig: { tag: u.id, ...(d ? { dock: [d.from, d.to] } : {}) } }; }
+    if (this.engine(u)) { const r = this.rigs.get(u.id); const d = r?.dock; return { rig: { tag: u.id, ...(d ? { dock: [d.from, d.to] } : {}), ...(r && r.wait > 0.05 ? { wait: Math.round(r.wait * 10) / 10 } : {}), ...(r?.load ? { load: r.load } : {}), ...(r?.fire ? { fire: Math.round(r.fire * 100) / 100 } : {}) } }; }
     const { crew } = this.soldier(u);
     return crew === undefined ? null : { crew };
   }
@@ -309,7 +359,11 @@ export class Siege<U extends Fighter> {
       if (!Number.isInteger(rig?.tag)) return;
       this.tags.set(rig!.tag, u.id);
       const d = rig!.dock;
-      const r: Rig = { crew: [], wait: 0, beat: 99, next: 0 };
+      const num = (v: unknown, most: number): number => (typeof v === 'number' && v > 0 ? Math.min(most, v) : 0);
+      const r: Rig = { crew: [], wait: num(rig!.wait, this.engine(u)!.reload), beat: 99, next: 0 };
+      const fire = num(rig!.fire, 1);
+      if (fire > 0) r.fire = fire;
+      if (typeof rig!.load === 'string' && Object.hasOwn(this.engine(u)!.loads ?? {}, rig!.load)) r.load = rig!.load;
       this.rigs.set(u.id, r);
       if (Array.isArray(d) && d.length === 2 && d.every((n) => Number.isInteger(n) && n >= 0)) r.dock = { from: d[0], to: d[1] };
     } else if (Number.isInteger(crew)) this.waiting.push([u.id, crew!]);

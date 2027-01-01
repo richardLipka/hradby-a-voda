@@ -9,18 +9,18 @@
   "speed": 2,
   "maxWade": 0.25,
   "melee": 6,
-  "shot": {"missile": "sip", "aim": 0.6, "arc": 0.18},
+  "shot": {"missile": "sip", "aim": 0.6, "arc": 0.18, "far": 1.2, "least": 0.8},
   "ranks": [
-    {"name": "Nováček", "gear": "lovecký luk a kápě", "xp": 0, "hp": 50, "armor": 0, "accuracy": 0.5, "range": 7, "damage": 12, "pierce": 0, "reload": 2},
-    {"name": "Střelec", "gear": "tisový luk a chránič předloktí", "xp": 60, "cost": {"wood": 6}, "hp": 53, "armor": 0, "accuracy": 0.54, "range": 7.25, "damage": 12, "pierce": 0, "reload": 1.95, "skill": "salva"},
-    {"name": "Zkušený", "gear": "dlouhý luk a prošívanice", "xp": 150, "cost": {"wood": 10}, "hp": 56, "armor": 1, "accuracy": 0.58, "range": 7.5, "damage": 12, "pierce": 1, "reload": 1.9, "skill": "pres_hradbu"},
-    {"name": "Mistr", "gear": "kroužková kápě a bodkinové hroty", "xp": 300, "cost": {"wood": 10, "stone": 8}, "hp": 59, "armor": 2, "accuracy": 0.62, "range": 7.75, "damage": 13, "pierce": 1, "reload": 1.8, "skill": "rychle_kryti"},
-    {"name": "Hejtman", "gear": "brigantina, péro a praporek", "xp": 550, "cost": {"wood": 12, "stone": 16}, "hp": 62, "armor": 3, "accuracy": 0.66, "range": 8, "damage": 13, "pierce": 2, "reload": 1.7, "skill": "zapalne_sipy"}
+    {"name": "Nováček", "gear": "lovecký luk a kápě", "xp": 0, "hp": 50, "armor": 0, "accuracy": 0.5, "range": 6, "damage": 12, "pierce": 0, "reload": 2},
+    {"name": "Střelec", "gear": "tisový luk a chránič předloktí", "xp": 60, "cost": {"wood": 6}, "hp": 53, "armor": 0, "accuracy": 0.54, "range": 6.25, "damage": 12, "pierce": 0, "reload": 1.95, "skill": "salva"},
+    {"name": "Zkušený", "gear": "dlouhý luk a prošívanice", "xp": 150, "cost": {"wood": 10}, "hp": 56, "armor": 1, "accuracy": 0.58, "range": 6.5, "damage": 12, "pierce": 1, "reload": 1.9, "skill": "pres_hradbu"},
+    {"name": "Mistr", "gear": "kroužková kápě a bodkinové hroty", "xp": 300, "cost": {"wood": 10, "stone": 8}, "hp": 59, "armor": 2, "accuracy": 0.62, "range": 6.75, "damage": 13, "pierce": 1, "reload": 1.8, "skill": "rychle_kryti"},
+    {"name": "Hejtman", "gear": "brigantina, péro a praporek", "xp": 550, "cost": {"wood": 12, "stone": 16}, "hp": 62, "armor": 3, "accuracy": 0.66, "range": 7, "damage": 13, "pierce": 2, "reload": 1.7, "skill": "zapalne_sipy"}
   ],
   "skills": {
     "salva": ["Salva", "na povel vystřelí celý oddíl naráz"],
     "pres_hradbu": ["Přes hradbu", "střílí i na cíl, který vidí jen spolubojovník"],
     "rychle_kryti": ["Rychlé krytí", "míří kratší dobu"],
-    "zapalne_sipy": ["Zápalné šípy", "na povel zapalují místo, kam dopadnou"]
+    "zapalne_sipy": ["Smolné šípy", "nezkracují dostřel, rychle se chystají a chytají dvakrát snáz"]
   }
 }

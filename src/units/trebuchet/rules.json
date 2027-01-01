@@ -2,11 +2,17 @@
   "order": 120,
   "name": "Trebuchet",
   "many": "Trebuchety",
-  "about": "Prak s protizávažím hází kameny přes hradby. Boří stavby a zraní každého kolem dopadu, na blízko ale nestřílí.",
+  "about": "Prak s protizávažím hází kameny přes hradby. Boří stavby a zraní každého kolem dopadu, na blízko ale nestřílí. Nabije ho jen plná obsluha, vystřelí i jeden.",
   "role": "stroj",
   "hp": 180,
   "speed": 0.7,
   "maxWade": 0.1,
   "melee": 1,
-  "engine": {"work": "stone", "crew": [3, 5], "tall": 1.3, "reload": 9, "range": 16, "least": 4, "accuracy": 0.7, "damage": 60, "pierce": 12, "splash": 0.8, "wreck": 170, "arc": 0.35, "posts": [[-0.45, 0.2], [-0.45, -0.2], [-0.1, 0.42], [-0.1, -0.42], [0.25, 0.42]]}
+  "engine": {"work": "stone", "crew": [3, 5], "tall": 1.3, "reload": 9, "range": 11, "far": 14, "least": 5, "accuracy": 0.7, "damage": 60, "pierce": 12, "splash": 0.8, "wreck": 170, "arc": 0.35,
+    "loads": {
+      "kamen": {"name": "Kámen", "about": "Boří stavby a zraní každého kolem dopadu.", "missile": "kamen"},
+      "ohen": {"name": "Zápalná střela", "about": "Smolný sud skoro jistě zapálí, co v místě dopadu hoří. Zdi téměř nepoškodí.", "missile": "ohen", "damage": 30, "splash": 0.9, "wreck": 20, "fire": 0.7},
+      "krava": {"name": "Mrtvá kráva", "about": "Z místa dopadu se táhne smradlavý mrak. Kdo v něm stojí, otráví se a ubývají mu životy, i vlastní lidé.", "missile": "krava", "damage": 20, "splash": 0.5, "wreck": 10, "foul": {"radius": 1.7, "last": 25, "sick": 10, "harm": 2}}
+    },
+    "posts": [[-0.45, 0.2], [-0.45, -0.2], [-0.1, 0.42], [-0.1, -0.42], [0.25, 0.42]]}
 }

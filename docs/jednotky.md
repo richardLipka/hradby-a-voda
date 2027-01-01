@@ -135,9 +135,23 @@ kryt  = (výška zábrany − odstup od ní × sklon) / výška postavy     omez
 ## 7. Střelba
 
 ```
-dosah  = dosah úrovně + převýšení × 0,4  (nejvýš +2,5);  když je cíl výš, − převýšení × 0,2 (nejvýš −0,6)
-šance  = přesnost × (1 − 0,5 × (vzdálenost / dosah)²) × (1 − kryt)     omezeno na 3 až 95 %
+k              = √(1 + 2 × převýšení / R)          R = největší dostřel na rovině
+přesný dostřel = range × k                          největší dostřel = R × k
+v přesném      = přesnost × (1 − 0,4 × (vzdálenost / přesný dostřel)²) × (1 − kryt)
+za ním         = plynule klesá až na 0,2 × přesnost × (1 − kryt)          omezeno na 3 až 95 %
 ```
+
+Vzorec pro `k` je šikmý vrh: střela vypuštěná pod 45° doletí na rovině R = v²/g a na místo o `převýšení` níž R × k. Blíž než `least` se nestřílí. Za přesným dostřelem letí střela vysokým obloukem. Počítá to `zones()` v `shooting.ts`, čísla jsou v `combat.json` (`falloff`, `lob`) a v `shot` nebo `engine` každého druhu (`far`, `least`).
+
+| Kdo | Nejblíž | Přesný dostřel | Největší dostřel |
+|---|---|---|---|
+| Lučištník | 0,8 | 6 až 7 | 1,2× víc |
+| Kušičník | 0,8 | 6 až 7 | 1,15× víc |
+| Jízdní lučištník | 0,8 | 4,75 až 5,75 | 1,25× víc |
+| Balista | 1,5 | 8 | 11 |
+| Trebuchet | 5 | 11 | 14 |
+
+**Obrysy na mapě.** Tlačítko Dostřel v dolní liště nebo zaškrtávátko v panelu nakreslí vybraným tři čáry: červenou (blíž nestřílí), zelenou (přesný dostřel) a žlutou čárkovanou (největší dostřel). Při povelu Na místo se ukážou samy. Skupina má jeden společný obrys a čáry počítají s výškou terénu, hradeb a domů, kam střela dopadne; co stojí v dráze, v nich není. Je to v `army/ranges.ts` a `render/rangeRings.ts`.
 
 Převýšení je rozdíl skutečných výšek nohou, takže kopec, hradba, věž i střecha fungují stejně a sčítají se: hradba na kopci má obojí.
 
@@ -158,7 +172,7 @@ Jeden rychlý a obloukem, druhý pomalý, přesný a proti zbroji.
 | Na úrovni 1 → 5 | Lučištník | Kušičník |
 |---|---|---|
 | Přesnost | 50 → 66 % | 62 → 74 % |
-| Dosah | 7 → 8 | 7 → 8 |
+| Přesný dostřel | 6 → 7 | 6 → 7 |
 | Síla střely | 12 → 13 | 24 → 27 |
 | Průraznost | 0 → 2 | 4 → 6 |
 | Nabíjení | 2,0 → 1,7 s | 6,0 → 5,0 s |
@@ -242,7 +256,7 @@ Do vlajky na věži se počítá jen ten, kdo na ní stojí, ne kdo jí procház
 - **Kapacita domu** platí pro každou stranu zvlášť, jinak by se do plného domu nedalo vtrhnout. Stejně tak soupeř na věži nezabírá místo útočníkům.
 - **Držet místo** platí i v domě: kdo má tenhle rozkaz a stojí na střeše nebo v lodžii, dolů bojovat nejde.
 - **Cizí bránu** postavy neotevřou. Nástroj Brána a procházka ano, ty patří staviteli.
-- **Zápalný šíp** zapálí místo dopadu asi v každém osmém případě (`shooting.kindle`), jen když tam má co hořet. Platí to i pro střelbu na místo a pro šípy, které minuly.
+- **Zápalné šípy** mají všichni lučištníci, pěší i jízdní. Zkrátí dostřel na 85 % a prodlouží nabíjení o čtvrtinu (`shooting.flame`); hejtman střílí bez ztráty a jeho šípy chytají dvakrát snáz. Šíp zapálí místo dopadu asi v každém osmém případě (`shooting.kindle`), jen když tam má co hořet. Platí to i pro střelbu na místo a pro šípy, které minuly.
 - **Boření staveb** v návrhu nebylo, umějí ho obléhací stroje z kapitoly 18.
 - **Výstroj** se zaplatí natrvalo, krok zpět ji nevrátí.
 - **Kdo zůstane odříznutý** zavřenou bránou, stojí na své straně. Zvláštní hlášení zatím není.
@@ -401,14 +415,18 @@ Stroj je postava jako každá jiná, ve složce `src/units/` a s rolí `stroj`. 
 | Stroj | Obsluha | Co umí |
 |---|---|---|
 | Beranidlo | 2 až 6 | Přijede až ke stavbě a buší do ní |
-| Balista | 2 až 3 | Dosah 12, oštěp prorazí dva za sebou. Bez rozkazu střílí po nejbližším soupeři |
-| Trebuchet | 3 až 5 | Dosah 16, nejblíž 4. Hází přes hradby, boří stavby a zraní každého soupeře kolem dopadu |
+| Balista | 2 až 3 | Oštěp prorazí dva za sebou. Bez rozkazu střílí po nejbližším soupeři |
+| Trebuchet | 3 až 5 | Hází přes hradby, boří stavby a zraní každého soupeře kolem dopadu |
 | Obléhací věž | 4 až 8 | Přistaví se k hradbě vysoké nejvýš 3,6 a vlastní vojáci po ní vyjdou na ochoz. Do brány ani pod most se nevejde |
 
-- **Obsluha:** bez ní se stroj nehne ani nevystřelí, s neúplnou jde všechno pomaleji. S rozkazem se svolá sama z nejbližších volných pěších vojáků do 14 čtverců, nejdřív z těch, kdo jsou ve výběru. Kdo dostane jiný rozkaz, od stroje odejde.
+- **Obsluha:** bez ní se stroj nehne ani nevystřelí, s neúplnou jede a buší pomaleji. S rozkazem se svolá sama z nejbližších volných pěších vojáků do 14 čtverců, nejdřív z těch, kdo jsou ve výběru. Kdo dostane jiný rozkaz, od stroje odejde.
+- **Nabíjení:** balistu a trebuchet nabije jen plná obsluha, z nabitých vystřelí i jediný člověk. Nově postavený stroj je nabitý. Stav nabití se ukládá.
+- **Střely** (`engine.loads`): trebuchet hází kámen, zápalnou střelu nebo mrtvou krávu, balista oštěp nebo zápalný oštěp. Výměna střely znamená nabít znovu.
+- **Mrtvá kráva:** na 25 sekund zamoří okruh 1,7 čtverce. Kdo v mraku stojí, i vlastní, otráví se: ještě 10 sekund po odchodu ztrácí 2 životy za sekundu. Déšť mrak rozežene dřív, lékárník a lazebník otravu vyléčí. Uvnitř domu se nikdo neotráví. Otrava se ukládá, mrak a letící střely ne.
+- **Hoření** (`combat.json`, `blaze`): stroj chytne od zápalného šípu s pravděpodobností 5 % (místo na zemi a dům 12 %), od ohně hned vedle 6 % za sekundu. Oheň sílí a bere životy. Plná obsluha ho uhasí, pomáhá i déšť, ale mezitím nikdo nenabíjí ani netlačí. Bez lidí stroj shoří.
 - **Rozkazy:** klik na hradbu, věž, bránu nebo dům znamená útok, klik jinam přesun.
 - **Boření:** kolik stavba vydrží, je v `combat.json` pod `siege`. Zeď se rozsype, věž a dům zůstanou v troskách a z brány zmizí vrata, takže už nejde zavřít. Poškození (`dent`) se ukládá se stavbou.
 - **Obrana:** šípy strojům skoro nevadí, zápalné ano. Nejúčinnější je pobít obsluhu.
 - **Zrušení věže:** když věž odjede, přechod na hradbu zmizí a kdo je nahoře, musí dolů jinudy.
 
-Kód je v `src/sim/army/siege.ts`, mapy dodají jen `bulwark`, `batter`, `beside`, `deck` a `carry` z `field.ts`. Hlídá to `test/oblehani.test.ts`, kapitolu 17 `test/pohyb.test.ts`.
+Kód je v `src/sim/army/siege.ts`, mapy dodají jen `bulwark`, `batter`, `beside`, `deck`, `carry`, `alight` a `rain` z `field.ts`. Hlídá to `test/oblehani.test.ts` a `test/strelivo.test.ts`, kapitolu 17 `test/pohyb.test.ts`.

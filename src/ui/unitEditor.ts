@@ -25,7 +25,7 @@ type Key = RankKey | PlainKey;
 const ROWS: Record<Key, readonly [name: string, title: string, show?: number]> = {
   hp: ['Životy', 'Kolik zranění vydrží'], speed: ['Rychlost', 'Čtverců za sekundu'], armor: ['Zbroj', 'Zmenší každé utržené zranění'],
   melee: ['Boj zblízka', 'Zranění za sekundu'], shield: ['Štít (%)', 'Kolik střel zepředu zachytí', 100], charge: ['Nájezd', 'Zranění nárazem při plném rozjezdu'],
-  accuracy: ['Přesnost (%)', 'Šance na zásah zblízka', 100], range: ['Dostřel', 'Ve čtvercích'], damage: ['Zranění střelou', 'Jednou střelou'], pierce: ['Průraznost', 'Kolik zbroje střela nevnímá'], reload: ['Nabíjení (s)', 'Sekund mezi střelami'],
+  accuracy: ['Přesnost (%)', 'Šance na zásah zblízka', 100], range: ['Přesný dostřel', 'Na kolik čtverců se dá dobře mířit; střela doletí o něco dál'], damage: ['Zranění střelou', 'Jednou střelou'], pierce: ['Průraznost', 'Kolik zbroje střela nevnímá'], reload: ['Nabíjení (s)', 'Sekund mezi střelami'],
   xp: ['Zkušenosti', 'Kolik je jich na úroveň potřeba'], chopSeconds: ['Kácení (s)', 'Sekund na strom'], mineSeconds: ['Lámání (s)', 'Sekund na kámen'],
 };
 

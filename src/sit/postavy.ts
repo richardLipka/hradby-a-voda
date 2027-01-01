@@ -473,6 +473,8 @@ export class Postavy {
       covers: (u) => (u.doma ? this.dum(u.doma.b)?.mista[u.doma.spot]?.kryt : this.mista(this.uzel(u))?.[Math.max(0, u.post ?? 0)]?.kryt) ?? [],
       face: (u, dx, dy) => { const d = Math.hypot(dx, dy); if (d > 0) u.smer = [dx / d, dy / d]; },
       ignite: (x, y) => { const b = this.bunkaV(x, y); if (b >= 0) this.zapal(b); },
+      alight: (x, y) => { const o = this.os.voda?.ohen; if (!o || o.burning === 0) return false; const b = this.bunkaV(x, y); return b >= 0 && o.alight(b); },
+      rain: () => this.dest,
       node: (u) => this.uzel(u),
       stand: (u) => {
         if (u.doma || u.job.type === 'gather' || u.job.type === 'enter') return null;

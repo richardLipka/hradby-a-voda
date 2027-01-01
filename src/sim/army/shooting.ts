@@ -6,10 +6,22 @@ import type { At, Cover } from './field';
 /** Výška postavy, odkud se střílí a kam se míří, nad nohama. */
 export const [BODY, EYE, CHEST] = [0.38, 0.27, 0.2] as const;
 
-/** Dosah s převýšením dh; nahoře se dostřelí dál, do kopce o něco míň. */
-export function reach({ shooting: s }: CombatRules, rank: RankRule, dh: number): number {
-  return rank.range + (dh > 0 ? Math.min(s.highest, dh * s.higher) : -Math.min(s.lowest, -dh * s.lower));
+/** Dostřel na rovině ve čtvercích: kam se dá dobře mířit, kam až střela doletí a jak blízko už se střílet nedá. */
+export interface Reach { range: number; far?: number; least?: number }
+export interface Zones { least: number; aimed: number; far: number }
+/**
+ * Dostřel s převýšením dh podle šikmého vrhu. Střela vypuštěná pod 45° doletí na rovině R = v²/g, na místo o dh níž R·√(1 + 2·dh/R).
+ * Stejně se natáhne nebo zkrátí i vzdálenost, na kterou se dá dobře mířit.
+ */
+export function zones({ range, far = range, least = 0 }: Reach, dh: number): Zones {
+  const k = Math.sqrt(Math.max(0, 1 + (2 * dh) / far));
+  return { least, aimed: range * k, far: far * k };
 }
+/** Je cíl v dostřelu? */
+export function within(gun: Reach, from: At, to: At): boolean { const d = Math.hypot(from.x - to.x, from.y - to.y); const z = zones(gun, from.h - to.h); return d <= z.far && d >= z.least; }
+/** Oblouk při střelbě na největší dálku: pod 45° je vrchol ve čtvrtině vzdálenosti. */
+const LOB = 0.25;
+export const bend = (gun: Reach, from: At, to: At, arc: number): number => (Math.hypot(from.x - to.x, from.y - to.y) > zones(gun, from.h - to.h).aimed ? Math.max(arc, LOB) : arc);
 /** Stojí cíl moc blízko pod střelcem? K patě vlastní hradby se vyklonit nedá, tu musí krýt někdo odjinud. */
 export function beneath({ shooting: s }: CombatRules, from: At, to: At): boolean {
   return from.h - to.h > 0.5 && from.h + EYE - to.h - CHEST > s.steep * Math.hypot(to.x - from.x, to.y - from.y);
@@ -34,12 +46,15 @@ export function inView(rules: CombatRules, covers: readonly Cover[], from: At, t
 }
 export interface Aim { /** Střelec s určeným cílem a pevnou rukou neztrácí přesnost s dálkou. */ sure?: boolean; /** Velení hejtmana. */ lead?: number; /** Střílí naslepo přes překážku. */ blind?: boolean }
 /** Šance na zásah; 0 = nedostřelí. */
-export function chance(rules: CombatRules, rank: RankRule, from: At, to: At, covers: readonly Cover[], aiming: boolean, o: Aim = {}): number {
+export function chance(rules: CombatRules, gun: Reach & Pick<RankRule, 'accuracy'>, from: At, to: At, covers: readonly Cover[], aiming: boolean, o: Aim = {}): number {
   const d = Math.hypot(from.x - to.x, from.y - to.y);
-  const far = reach(rules, rank, from.h - to.h);
-  if (d > far) return 0;
-  const { falloff, least, most } = rules.shooting;
-  const p = (rank.accuracy + (o.lead ?? 0)) * (o.sure ? 1 : 1 - falloff * (d / far) ** 2) * (1 - cover(rules, covers, from, to, aiming)) * (o.blind ? rules.skills.blind : 1);
+  const { least: near, aimed, far } = zones(gun, from.h - to.h);
+  if (d > far || d < near) return 0;
+  const { falloff, lob, least, most } = rules.shooting;
+  // Do dobře mířitelné vzdálenosti přesnost klesá zvolna, za ní rychle až na podíl lob.
+  const edge = o.sure ? 1 : 1 - falloff;
+  const keep = d > aimed ? edge + (Math.min(lob, edge) - edge) * ((d - aimed) / (far - aimed)) : o.sure ? 1 : 1 - falloff * (d / aimed) ** 2;
+  const p = (gun.accuracy + (o.lead ?? 0)) * keep * (1 - cover(rules, covers, from, to, aiming)) * (o.blind ? rules.skills.blind : 1);
   return Math.min(most, Math.max(least, p));
 }
 export const wound = ({ shooting: s }: CombatRules, damage: number, pierce: number, armor: number): number => Math.max(s.leastDamage, damage - Math.max(0, armor - pierce) * s.armor);

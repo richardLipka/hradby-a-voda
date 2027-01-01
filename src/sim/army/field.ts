@@ -27,6 +27,10 @@ export interface Battlefield<U extends Fighter> {
   face(u: U, dx: number, dy: number): void;
   /** Zapálí místo, kam dopadl zápalný šíp. */
   ignite(x: number, y: number): void;
+  /** Hoří v místě něco? */
+  alight?(x: number, y: number): boolean;
+  /** Jak silně prší. */
+  rain?(): number;
 
   // ---- cesta oddílu; uzel = čtverec nebo buňka a jeho patro
   node(u: U): number;
@@ -86,6 +90,7 @@ export interface Soldier {
   /** Místo, na které má střílet, ať tam někdo je, nebo ne. */ spot?: At;
   /** Který stroj obsluhuje a jestli už u něj je. */ crew?: number; manning?: boolean;
   /** Kde byl minule, kam se hýbe a kolik čtverců už ujel bez zastavení. */ last?: At; way?: [number, number]; dash?: number;
+  /** Kolik sekund je ještě otrávený a kolik životů za sekundu ho to stojí. */ sick?: number; harm?: number;
   /** Kdy zase hledá cíl. */ next: number;
 }
 export const recruit = (side: number, hp: number): Soldier => ({ side, hp, rank: 1, xp: 0, orders: 0, phase: 'load', wait: 0, alert: 0, still: 0, next: 0 });

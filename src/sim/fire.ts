@@ -129,6 +129,8 @@ export class Fire {
 
   /** Kolik buněk hoří. */
   get burning(): number { const s = new Set<number>(); for (const k of this.active) if (this.flame[k]! > 0) s.add(Math.floor(k / LAYERS)); return s.size; }
+  /** Hoří v buňce aspoň něco? */
+  alight(i: number): boolean { for (let l = 0; l < LAYERS; l++) if ((this.flame[i * LAYERS + l] ?? 0) > 0) return true; return false; }
   /** Kolik buněk je spálených. */
   get scorched(): number { return this.burned.size; }
   /** Děje se něco, co je třeba počítat? */

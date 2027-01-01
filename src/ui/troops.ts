@@ -19,12 +19,14 @@ export interface TroopHost<U extends Fighter> {
   order(ids: number[], o: Order): void;
   /** Přesune pohled nad vybrané. */ look(ids: number[]): void;
   s(): ToolSettings;
+  /** Ukáže na mapě dostřel postav; prázdný seznam ho schová. */ rings(ids: number[]): void;
   /** Překreslí panel nástroje, když se tu změní povel. */ again(): void;
 }
 
 export class TroopBar<U extends Fighter> {
   private readonly box = el('div', { id: 'troops', className: 'panel', hidden: true, role: 'region', ariaLabel: 'Pluky' });
   private key_ = '';
+  private ringKey = '';
   constructor(private readonly host: TroopHost<U>) {
     document.body.append(this.box);
     setInterval(() => this.refresh(), 250);
@@ -42,6 +44,14 @@ export class TroopBar<U extends Fighter> {
   private select(ids: number[]): void { this.host.pick(ids); this.refresh(); }
   private give(ids: number[], o: Order): void { this.host.order(ids, o); this.host.again(); this.refresh(); }
 
+  /** Obrysy se počítají znovu, jen když se vybraní pohnuli nebo mají jiný dostřel. */
+  private rings(ids: number[]): void {
+    const key = ids.length === 0 ? '' : this.host.army().reaches(ids).map(({ at, gun }) => [at.x.toFixed(1), at.y.toFixed(1), at.h.toFixed(1), gun.range, gun.far, gun.least].join()).join(';');
+    if (key === this.ringKey) return;
+    this.ringKey = key;
+    this.host.rings(key === '' ? [] : ids);
+  }
+
   refresh(): void {
     const { host } = this;
     const army = host.army();
@@ -51,6 +61,7 @@ export class TroopBar<U extends Fighter> {
     const chosen = leads ? host.chosen().filter((id) => people.has(id) && army.able(people.get(id)!)) : [];
     const fighters = chosen.filter((id) => army.fights(people.get(id)!));
     const shooters = chosen.some((id) => army.aims(people.get(id)!));
+    this.rings(shooters && (s.unitRange || s.unitSpot) ? chosen : []);
     const flight = fighters.length > 0 && fighters.every((id) => army.soldier(people.get(id)!).retreat === army.soldier(people.get(fighters[0]!)!).retreat) ? army.soldier(people.get(fighters[0]!)!).retreat : undefined;
     const troops = [...army.troops.all.values()].map((t) => ({ t, us: t.members.flatMap((id) => people.get(id) ?? []) })).filter((o) => o.us.length > 0).sort((a, b) => a.t.id - b.t.id);
     const now = army.wholeTroop(chosen);
@@ -63,7 +74,7 @@ export class TroopBar<U extends Fighter> {
     const riders = chosen.some((id) => host.units()[people.get(id)!.kind]!.charge);
     const lined = spears.length > 0 && spears.every((id) => has(army.soldier(people.get(id)!), LINE));
     const why = fighters.length > 1 && !now ? army.whyNoTroop(chosen) ?? '' : null;
-    const key = JSON.stringify([cards, chosen, now?.shape, now?.depth, lined, riders, shooters, flight, s.unitSpot, s.unitCharge, why, leads]);
+    const key = JSON.stringify([cards, chosen, now?.shape, now?.depth, lined, riders, shooters, flight, s.unitSpot, s.unitRange, s.unitCharge, why, leads]);
     if (key === this.key_ || this.box.matches(':has(button:active)')) return;
     this.key_ = key;
     this.box.hidden = cards.length === 0 && chosen.length === 0;
@@ -82,7 +93,8 @@ export class TroopBar<U extends Fighter> {
       group('Povely',
       ...(spears.length > 0 ? [button('Řada kopí', 'akce.kopi', lined ? 'Kopiníci zvednou kopí' : 'Kopiníci skloní kopí a zastaví nájezd zepředu', () => this.give(chosen, { do: 'line', on: !lined }), lined)] : []),
       ...(riders ? [button('Nájezd', 'akce.najezd', 'Klikni pak na soupeře nebo na místo. Jezdci se srovnají a vyrazí naráz.', () => aim('unitCharge'), s.unitCharge)] : []),
-      ...(shooters ? [button('Na místo', 'akce.misto', 'Klikni pak na čtverec, na který mají střílet, i když tam nikdo není', () => aim('unitSpot'), s.unitSpot)] : []),
+      ...(shooters ? [button('Na místo', 'akce.misto', 'Klikni pak na čtverec, na který mají střílet, i když tam nikdo není', () => aim('unitSpot'), s.unitSpot),
+        button('Dostřel', 'akce.dostrel', 'Ukáže na mapě, kam vybraní dostřelí: zeleně dobře mířitelná vzdálenost, žlutě největší dostřel, červeně kam už je to moc blízko', () => { s.unitRange = !s.unitRange; host.again(); this.refresh(); }, s.unitRange)] : []),
       ...(fighters.length > 0 ? [
         button('Ústup', 'akce.ustup', 'Pomalu couvají od nepřítele, střelci mimo ohrožení kryjí ostatní. Klik na mapu určí kam, další stisk je zastaví.', () => this.give(chosen, { do: flight === 'withdraw' ? 'halt' : 'withdraw' }), flight === 'withdraw'),
         button('Úprk', 'akce.uprk', 'Utíkají, co jim nohy stačí, a nebrání se. Klik na mapu určí kam, další stisk je zastaví.', () => this.give(chosen, { do: flight === 'flee' ? 'halt' : 'flee' }), flight === 'flee')] : []),

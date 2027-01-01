@@ -482,6 +482,7 @@ const listaPluku = (): TroopBar<Clovek> => new TroopBar<Clovek>({
   chosen: () => vedeni().map((u) => u.id), again: () => { menu.refreshOptions(); S.draw(); },
   pick: (ids) => { menu.s.unitMode = 'lead'; vedeniId = ids; if (menu.s.tool === 'unit') menu.refreshOptions(); else menu.setTool('unit'); S.draw(); },
   order: (ids, o) => { postavy.rozkaz(ids, o, zaplatVystroj); zapisAdresu(); S.draw(); },
+  rings: (ids) => { figurky.strely.rings.show(ids.length > 0 ? postavy.vojsko.outline(ids) : []); S.draw(); },
   look: (ids) => {
     const l = postavy.lide.filter((u) => ids.includes(u.id));
     if (l.length === 0) return;

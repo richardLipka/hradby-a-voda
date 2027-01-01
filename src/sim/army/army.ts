@@ -3,7 +3,8 @@ import { Battle } from './battle';
 import { type At, type Battlefield, type Fighter, CAREFUL, FLAME, has, HOLD_FIRE, LINE, ORDERS, recruit, type Soldier, STAY } from './field';
 import { type Holding, holders } from './holders';
 import { type RigNote, Siege } from './siege';
-import { beneath, clear, reach } from './shooting';
+import { beneath, bend, clear, type Reach, zones } from './shooting';
+import { type Edge, outline } from './ranges';
 import { type Flight, Retreats } from './retreat';
 import { type Formation, FORMATIONS, partOf } from './formation';
 import { type Shape, SHAPES, SQUAD, type Squad, Squads, type Station } from './squads';
@@ -16,7 +17,7 @@ export type { Battlefield, Fighter } from './field';
  */
 
 /** Údaje jedné postavy v souboru; co je obvyklé (první strana, plné životy, nováček), se neukládá. */
-export interface SoldierNote { side?: number; hp?: number; rank?: number; xp?: number; /** Rozkazy, viz field.ts. */ orders?: number; /** Číslo oddílu, tvar a kam se dívá ve stupních. */ squad?: [id: number, shape: Shape, facing: number | null]; /** Pluk, viz troops.ts. */ troop?: TroopNote; /** Stroj a jeho obsluha, viz siege.ts. */ rig?: RigNote; crew?: number }
+export interface SoldierNote { side?: number; hp?: number; rank?: number; xp?: number; /** Rozkazy, viz field.ts. */ orders?: number; /** Číslo oddílu, tvar a kam se dívá ve stupních. */ squad?: [id: number, shape: Shape, facing: number | null]; /** Pluk, viz troops.ts. */ troop?: TroopNote; /** Stroj a jeho obsluha, viz siege.ts. */ rig?: RigNote; crew?: number; /** Otrava: kolik sekund zbývá a kolik životů za sekundu bere. */ sick?: [left: number, harm: number] }
 /** Blok v uložené hře. Nejstarší měl u postavy jen stranu a životy. */
 export type ArmySave = ([id: number, note: SoldierNote] | [id: number, side: number, hp: number])[];
 /** Co s kým udělat; stejné rozkazy znají obě mapy. */
@@ -38,6 +39,8 @@ export type Order =
   | { do: 'spot'; node: number }
   /** Svolat obsluhu ke stroji, nebo ji propustit. */
   | { do: 'crew'; on: boolean }
+  /** Čím nabíjet stroj. */
+  | { do: 'load'; load: string }
   /** Otočit čelo o úhel ve stupních, nebo k nejbližšímu soupeři. */
   | { do: 'turn'; by: number | 'foe' }
   | { do: 'halt' }
@@ -65,8 +68,10 @@ export class Army<U extends Fighter = Fighter> {
     this.battle = new Battle(field, rules, (u) => this.of(u), this.squads, (u, n) => this.hurt(u, n));
     this.battle.front = (u) => this.front(u);
     this.battle.leash = (id) => this.troops.leash(id);
-    this.retreats = new Retreats(field, (u) => this.of(u), { rule: (u) => this.rules().units[u.kind]!, range: (u) => (this.shoots(u) ? this.rankRule(u)?.range ?? 0 : 0), walk: (us, goal, facing) => this.walk(us, goal, facing, true) });
+    this.retreats = new Retreats(field, (u) => this.of(u), { rule: (u) => this.rules().units[u.kind]!, range: (u) => this.battle.gun(u)?.range ?? 0, walk: (us, goal, facing) => this.walk(us, goal, facing, true) });
     this.siege = new Siege(field, (u) => this.of(u), (u) => this.rules().units[u.kind]!, this.battle, (u) => { this.calm(u, true); this.squads.leave(u.id); this.troops.leave(u.id); });
+    this.battle.singe = (u, luck, chance) => { if (luck < chance) this.siege.light(u); };
+    this.battle.ablaze = (u) => this.siege.burning(u) > 0;
     this.squads.room = (u) => this.rules().units[u.kind]!.room ?? 0;
     this.squads.speed = (u) => this.speed(u) * this.limp(u);
   }
@@ -96,7 +101,7 @@ export class Army<U extends Fighter = Fighter> {
   soldier(u: Fighter): Readonly<Soldier> { return this.of(u); }
   /** Zařadí postavu; neznámá strana nebo nesmyslná čísla ze souboru se nahradí obvyklými. */
   enlist(u: Fighter, note: SoldierNote = {}): void {
-    const { side, hp, rank, xp, orders, squad, troop, rig, crew } = note;
+    const { side, hp, rank, xp, orders, squad, troop, rig, crew, sick } = note;
     const s = recruit(this.knows(side) ? side : 0, 1);
     this.soldiers.set(u.id, s);
     s.rank = Number.isInteger(rank) ? Math.min(Math.max(1, rank!), Math.max(1, this.ranks(u).length)) : 1;
@@ -106,6 +111,7 @@ export class Army<U extends Fighter = Fighter> {
     s.hp = typeof hp === 'number' && hp > 0 && hp < max ? hp : max;
     if (Array.isArray(squad) && Number.isInteger(squad[0]) && Object.hasOwn(SHAPES, squad[1]) && this.fights(u)) this.squads.join(u.id, squad[0], squad[1], typeof squad[2] === 'number' ? (squad[2] * Math.PI) / 180 : null);
     if (Array.isArray(troop) && this.fights(u)) this.troops.join(u.id, troop);
+    if (Array.isArray(sick) && sick.every((v) => typeof v === 'number' && v > 0 && v < 1000)) [s.sick, s.harm] = sick;
     this.siege.read(u, { rig, crew });
   }
   private knows(side: unknown): side is number { return Number.isInteger(side) && this.rules().combat.sides[side as number] !== undefined; }
@@ -116,6 +122,14 @@ export class Army<U extends Fighter = Fighter> {
   able(u: Fighter): boolean { return this.fights(u) || this.engine(u); }
   /** Umí střílet na místo. */
   aims(u: Fighter): boolean { return this.shoots(u) || this.rules().units[u.kind]!.engine?.range !== undefined; }
+  /** Může střílet zápalné šípy? */
+  torches(u: Fighter): boolean { return this.rules().units[u.kind]!.shot?.missile === 'sip'; }
+  /** Dostřel postavy nebo stroje na rovině; null = nestřílí. */
+  reach(u: Fighter): Reach | null { const e = this.rules().units[u.kind]!.engine; return e ? (e.range === undefined ? null : { range: e.range, far: e.far ?? e.range, least: e.least ?? 0 }) : this.battle.gun(u); }
+  /** Odkud a jak daleko vybraní dostřelí; kdo není vidět, chybí. */
+  reaches(ids: readonly number[]): { at: At; gun: Reach }[] { return this.pickMen(ids).flatMap((u) => { const [gun, at] = [this.reach(u), this.field.at(u)]; return gun && at ? [{ at, gun: { range: gun.range, far: gun.far ?? gun.range, least: gun.least ?? 0 } }] : []; }); }
+  /** Obrysy dostřelu vybraných, položené na terén. */
+  outline(ids: readonly number[]): Edge[] { return outline(this.reaches(ids), (x, y) => this.field.top(x, y)); }
   engine(u: Fighter): boolean { return this.rules().units[u.kind]!.engine !== undefined; }
   /** Stojí u stroje a pohybuje se s ním. */
   manning(u: Fighter): boolean { return this.soldiers.get(u.id)?.manning === true; }
@@ -185,6 +199,8 @@ export class Army<U extends Fighter = Fighter> {
       const place = this.field.place(u);
       if (!place?.house || this.brawls(u) || held.get(place.key)!.side !== this.side(u)) continue;
       const s = this.of(u);
+      // Lékárník a lazebník vyléčí i otravu.
+      if (healing.crafts[place.craft ?? ''] !== undefined) { delete s.sick; delete s.harm; }
       s.hp = Math.min(this.maxHp(u), s.hp + (healing.crafts[place.craft ?? ''] ?? healing.home) * dt);
     }
     return lost;
@@ -251,11 +267,12 @@ export class Army<U extends Fighter = Fighter> {
   order(ids: readonly number[], o: Order, purse: Purse = () => true): string | null {
     const all = this.pickMen(ids);
     const engines = all.filter((u) => this.engine(u));
-    if (engines.length > 0 && ['target', 'spot', 'halt', 'charge', 'withdraw', 'flee', 'crew'].includes(o.do)) {
+    if (engines.length > 0 && ['target', 'spot', 'halt', 'charge', 'withdraw', 'flee', 'crew', 'load'].includes(o.do)) {
       const [men, rest] = this.apart(all, engines);
       let why: string | null = null;
       if (o.do === 'halt') this.siege.halt(engines);
       else if (o.do === 'crew') { if (!o.on) this.siege.dismiss(engines); else for (const u of engines) if (!this.siege.staff(u, men)) why = 'Poblíž není dost volných pěších vojáků.'; return why; }
+      else if (o.do === 'load') return this.siege.reload(engines, o.load);
       else if (o.do === 'spot') why = engines.some((u) => this.rules().units[u.kind]!.engine!.range) ? this.siege.spot(engines, o.node, men) : rest.length > 0 ? null : 'Střílet umí jen balista a trebuchet.';
       else if (o.do === 'target') { const [foe] = this.pickMen([o.unit]); why = foe ? this.siege.target(engines, foe, men) : null; }
       else if (rest.length === 0) why = 'Stroj neutíká ani nenajíždí. Klikni, kam ho mají odtlačit.';
@@ -277,7 +294,12 @@ export class Army<U extends Fighter = Fighter> {
       }
       case 'fire': set(HOLD_FIRE, !o.free); for (const u of us) { const s = this.of(u); delete s.target; if (!o.free) { s.phase = 'load'; delete s.foe; } } return null;
       case 'stay': set(STAY, o.on); return null;
-      case 'flame': set(FLAME, o.on); return null;
+      case 'flame': {
+        const bows = us.filter((u) => this.torches(u));
+        if (bows.length === 0) return 'Zápalné šípy střílejí jen lučištníci.';
+        for (const u of bows) { const s = this.of(u); s.orders = o.on ? s.orders | FLAME : s.orders & ~FLAME; }
+        return null;
+      }
       case 'careful': set(CAREFUL, o.on); return null;
       case 'line': {
         const men = us.filter((u) => this.rules().units[u.kind]!.brace);
@@ -310,6 +332,7 @@ export class Army<U extends Fighter = Fighter> {
         return this.retreats.start(go, o.do);
       }
       case 'spot': return this.spot(us, o.node);
+      case 'load': return null;
       case 'crew': for (const u of us) this.siege.quit(u); return null;
       case 'turn': {
         const turn = (now: number | null, u: U): number => (o.by === 'foe' ? this.toFoe(u) : (now ?? 0) + (o.by * Math.PI) / 180);
@@ -432,8 +455,9 @@ export class Army<U extends Fighter = Fighter> {
   /** Dojde se střelci tak blízko, aby na místo dostřelili; aim jim cíl zapíše. */
   private closer(archers: readonly U[], goal: At, end: number, t: Troop | null, aim: () => void, cut: string | null): string | null {
     const far = (u: U, a = this.field.at(u)): boolean => {
-      const [rule, shot] = [this.rankRule(u), this.rules().units[u.kind]!.shot];
-      return !a || !rule || !shot || Math.hypot(a.x - goal.x, a.y - goal.y) > reach(this.rules().combat, rule, a.h - goal.h) * 0.9 || beneath(this.rules().combat, a, goal) || !clear((x, y) => this.field.top(x, y), a, goal, shot.arc);
+      const [gun, shot] = [this.battle.gun(u), this.rules().units[u.kind]!.shot];
+      // Dojdou až tam, odkud se dá dobře mířit.
+      return !a || !gun || !shot || Math.hypot(a.x - goal.x, a.y - goal.y) > zones(gun, a.h - goal.h).aimed * 0.95 || beneath(this.rules().combat, a, goal) || !clear((x, y) => this.field.top(x, y), a, goal, bend(gun, a, goal, shot.arc));
     };
     const apart = archers.filter((u) => far(u) && !has(this.of(u), STAY));
     // Pluk střelců se nerozdělí: jdou všichni, nebo nikdo.
@@ -483,12 +507,12 @@ export class Army<U extends Fighter = Fighter> {
   // ---------------------------------------------------------------- ukládání
 
   note(u: Fighter): SoldierNote {
-    const { side, hp, rank, xp, orders } = this.of(u);
+    const { side, hp, rank, xp, orders, sick, harm } = this.of(u);
     const q = this.squads.squad(u.id);
     const troop = this.troops.note(u.id);
     return {
       ...(side === 0 ? {} : { side }), ...(hp < this.maxHp(u) ? { hp } : {}), ...(rank > 1 ? { rank } : {}), ...(xp > (this.ranks(u)[rank - 1]?.xp ?? 0) ? { xp: Math.round(xp * 10) / 10 } : {}),
-      ...(orders ? { orders } : {}), ...(q ? { squad: [q.id, q.shape, q.facing === null ? null : Math.round((q.facing * 180) / Math.PI)] } : {}), ...(troop ? { troop } : {}), ...this.siege.note(u),
+      ...(orders ? { orders } : {}), ...(sick !== undefined ? { sick: [Math.ceil(sick * 10) / 10, harm ?? 1] as [number, number] } : {}), ...(q ? { squad: [q.id, q.shape, q.facing === null ? null : Math.round((q.facing * 180) / Math.PI)] } : {}), ...(troop ? { troop } : {}), ...this.siege.note(u),
     };
   }
   save(): ArmySave { return this.field.people().map((u) => [u.id, this.note(u)]); }
