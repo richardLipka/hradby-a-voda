@@ -11,7 +11,8 @@ import { isGateSide, isPassage, links, structure } from '../sim/walls';
 import { type BuildSpec, type MapFile, type Structure, World } from '../sim/world';
 import type { Mesto } from './domy';
 import type { Mrizka } from './generator';
-import { type Dno, type Krajina } from './krajina';
+import type { Bod } from './sit';
+import { type Dno, type Krajina, stredBunky } from './krajina';
 import { doSides, KROK, type Mapka, MAPKA, type Misto, zeSides } from './mapka';
 import { kopieVrstev, type Nalozeno, nahrajVrstvy, otocDum, prazdneVrstvy, nactiVrstvy, pred, prikaz, vratZmeny, type Vrstvy, zapisVrstev, type ZapisVrstev } from './vrstvy';
 import { type Dil, nactiHradby, otoc, zapisHradeb } from './hradby';
@@ -63,22 +64,62 @@ export class Osada {
   pravidelny(p: number): boolean { return !this.g.rim.has(p) && this.kolem.get(p)!.length === 4; }
 
   /**
-   * Obdélník mezi dvěma buňkami měřený po síti: v každém směru tolik dílků, kolik je mezi nimi kroků.
-   * Kde je síť zakřivená, ohne se obdélník s ní.
+   * Souvislý obdélník mezi středy dvou buněk. Měří se v ploše mapy, ne kroky po síti: kolem uzlu, kde se nepotkávají čtyři buňky,
+   * vede ke stejnému místu víc různě dlouhých cest a vybraly by se i buňky odjinud. Strany má podle převládajícího směru sítě mezi oběma konci.
    */
   obdelnik(a: number, b: number): number[] {
-    if (this.rozmery?.a !== a) {
-      const kde = new Map([[a, { b: a, r: 0, x: 0, y: 0 }]]);
-      for (const m of kde.values()) for (let e = 0; e < 4; e++) { const n = this.prejdi(m, e); if (n && !kde.has(n.b)) kde.set(n.b, { ...n, x: m.x + KROK[e]![0], y: m.y + KROK[e]![1] }); }
-      this.rozmery = { a, kde };
-    }
-    const { kde } = this.rozmery;
-    const c = kde.get(b);
-    if (!c) return [a];
-    const uvnitr = (x: number, y: number): boolean => x >= Math.min(0, c.x) && x <= Math.max(0, c.x) && y >= Math.min(0, c.y) && y <= Math.max(0, c.y);
-    return [...kde.values()].filter((m) => uvnitr(m.x, m.y)).map((m) => m.b);
+    if (a === b) return [a];
+    const { g } = this;
+    this.stredy ??= g.quads.map((q, i) => {
+      const [p, r, s, t] = q.map((n) => g.P[n]!) as [Bod, Bod, Bod, Bod];
+      // Čtvrtotočka směr hrany nemění, proto se průměruje čtyřnásobek úhlu.
+      const uhel = 4 * Math.atan2(r[1] + s[1] - p[1] - t[1], r[0] + s[0] - p[0] - t[0]);
+      return { c: stredBunky(g, i), smer: [Math.cos(uhel), Math.sin(uhel)], velka: Math.sqrt(Math.abs((s[0] - p[0]) * (t[1] - r[1]) - (t[0] - r[0]) * (s[1] - p[1])) / 2) };
+    });
+    const { stredy } = this;
+    const [od, po] = [stredy[a]!.c, stredy[b]!.c];
+    const [mx, mz, dosah] = [(od[0] + po[0]) / 2, (od[1] + po[1]) / 2, Math.hypot(po[0] - od[0], po[1] - od[1]) / 2 + 0.01];
+    let [sx, sz] = [0, 0];
+    for (const { c, smer } of stredy) if (Math.hypot(c[0] - mx, c[1] - mz) <= dosah) { sx += smer[0]!; sz += smer[1]!; }
+    const f = Math.atan2(sz, sx) / 4;
+    const na = ([x, z]: Bod): Bod => [(x - mx) * Math.cos(f) + (z - mz) * Math.sin(f), (z - mz) * Math.cos(f) - (x - mx) * Math.sin(f)];
+    const [pu, pv] = na(po).map(Math.abs) as [number, number];
+    const uvnitr = new Set(stredy.flatMap(({ c, velka }, i) => { const [u, v] = na(c); const okraj = velka * 0.35; return i === a || i === b || (Math.abs(u) <= pu + okraj && Math.abs(v) <= pv + okraj) ? [i] : []; }));
+    let out = this.souvisle(a, uvnitr);
+    // Úzký pruh šikmo přes síť nebo záliv na kraji mapy: konce spojí nejpřímější cesta po buňkách.
+    if (!out.has(b)) { for (const i of this.spojnice(a, b)) uvnitr.add(i); out = this.souvisle(a, uvnitr); }
+    return [...out];
   }
-  private rozmery: { a: number; kde: Map<number, Misto & { x: number; y: number }> } | null = null;
+  private stredy: { c: Bod; smer: number[]; velka: number }[] | null = null;
+  /** Buňky z výběru, na které se dá z a dojít přes strany. */
+  private souvisle(a: number, vyber: ReadonlySet<number>): Set<number> {
+    const out = new Set([a]);
+    for (const i of out) for (const n of this.g.sousedi[i]!) if (n >= 0 && vyber.has(n)) out.add(n);
+    return out;
+  }
+  private spojnice(a: number, b: number): number[] {
+    const stredy = this.stredy!;
+    const [[ax, az], [bx, bz]] = [stredy[a]!.c, stredy[b]!.c];
+    const l = Math.hypot(bx - ax, bz - az) || 1;
+    const mimo = ([x, z]: Bod): number => Math.abs((x - ax) * (bz - az) - (z - az) * (bx - ax)) / l;
+    const cena = new Map([[a, 0]]);
+    const pred = new Map<number, number>();
+    const ceka = new Set([a]);
+    while (ceka.size > 0) {
+      let i = -1;
+      for (const k of ceka) if (i < 0 || cena.get(k)! < cena.get(i)!) i = k;
+      ceka.delete(i);
+      if (i === b) break;
+      for (const n of this.g.sousedi[i]!) {
+        if (n < 0) continue;
+        const c = cena.get(i)! + Math.hypot(stredy[n]!.c[0] - stredy[i]!.c[0], stredy[n]!.c[1] - stredy[i]!.c[1]) + mimo(stredy[n]!.c);
+        if (c < (cena.get(n) ?? Infinity)) { cena.set(n, c); pred.set(n, i); ceka.add(n); }
+      }
+    }
+    const out: number[] = [];
+    for (let i: number | undefined = pred.has(b) ? b : undefined; i !== undefined; i = pred.get(i)) out.push(i);
+    return out;
+  }
 
   /** Co má obec na skladě. */
   sklad(o: Obec): Zasoby { return Object.fromEntries(Object.entries(this.rules.resources).map(([id, r]) => [id, r.start + (o.natezeno[id] ?? 0) - (o.utraceno[id] ?? 0)])); }

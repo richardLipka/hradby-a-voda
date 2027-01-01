@@ -190,6 +190,14 @@ it('obdélník pro tažení domů jde po síti a na obou koncích je stejný', (
     expect(list).toContain(a);
     expect(list).toContain(b);
     expect(new Set(list).size).toBe(list.length);
+    expect([...krive.obdelnik(b, a)].sort((p, q) => p - q)).toEqual([...list].sort((p, q) => p - q));
+    // Souvislý a bez děr: z okraje sítě se dá obejít všechno, co vybrané není.
+    const [vybrane, dojde] = [new Set(list), new Set([a])];
+    for (const i of dojde) for (const k of t.sousedi[i]!) if (vybrane.has(k)) dojde.add(k);
+    expect(dojde.size).toBe(list.length);
+    const venku = new Set(t.quads.flatMap((_, i) => (!vybrane.has(i) && t.sousedi[i]!.some((k) => k < 0) ? [i] : [])));
+    for (const i of venku) for (const k of t.sousedi[i]!) if (k >= 0 && !vybrane.has(k)) venku.add(k);
+    expect(venku.size + list.length).toBe(t.quads.length);
   }
   expect(krive.obdelnik(3, 3)).toEqual([3]);
 });
