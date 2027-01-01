@@ -15,7 +15,8 @@ import { survey } from './render/survey';
 import { unitUnder, clutterUnder, type Thing, thingKey, thingLives, thingMark, thingTile, thingUnder } from './render/things';
 import { type Trim, trimMark, trimUnder } from './render/trims';
 import { removal, selectionPanel } from './ui/selection';
-import { addMound, fillShape, trimShape, gullyShape, moatShape, type Mound, moundShape, sealingSoil, type Shape, type Shaped, terraceShape } from './sim/shaping';
+import { massifSize } from './sim/massif';
+import { massifShape, addMound, fillShape, trimShape, gullyShape, moatShape, type Mound, moundShape, sealingSoil, type Shape, type Shaped, terraceShape } from './sim/shaping';
 import { EYE, Walker } from './render/walker';
 import { itemSpot, sideAt, turnSpot } from './sim/place';
 import { jeKriva, KrivyPaprsek, nastavKrivku, odVysky, otoc, ven, zapni, zpet } from './render/krivka';
@@ -40,6 +41,7 @@ import { footprint, hasWalk } from './sim/walls';
 import { deckMiddle, planSpan, sliceOf, spanTiles, towerAt, type Viaduct } from './sim/viaducts';
 import { Gauges } from './ui/gauges';
 import { el } from './ui/dom';
+import { type FilesHost, readFile, saveDialog } from './ui/filesDialog';
 import { StepHistory } from './ui/history';
 import { walkbar } from './ui/walkbar';
 import { Menu, type MenuHost, SHAPERS } from './ui/menu';
@@ -99,7 +101,7 @@ class Game {
   /** Rozdělané tažení nástrojem. */
   /** Díl naposledy postavené hradby s ochozem za zdí, kterému tlačítko prohodí stranu. */
   private lastWall: number | null = null;
-  private drag: { from: THREE.Vector3; last: THREE.Vector3; level: number; /** Mažou se jen drobnosti. */ item?: boolean; /** Tažení s klávesou Alt maže. */ wipe?: boolean; done: Set<number>; /** Dům: tažení začalo na domě, takže jen přidává podlaží. */ onHouse: boolean; /** Klik věc otočil, tažení už nic nepokládá. */ turned?: boolean; /** Klik vyřízl blok domu, tažení už nemaže. */ cut?: boolean; /** Kopec: terén na začátku tahu a co k němu tah přidává. */ mound?: { base: Int8Array; stroke: Map<number, number>; sent: string } } | null = null;
+  private drag: { from: THREE.Vector3; last: THREE.Vector3; level: number; /** Mažou se jen drobnosti. */ item?: boolean; /** Tažení s klávesou Alt nebo pravým tlačítkem maže. */ wipe?: boolean; /** Pravé tlačítko; jinak levé. */ right?: boolean; /** Domy v obdélníku: provede se až po puštění. */ rect?: boolean; done: Set<number>; /** Dům: tažení začalo na domě, takže jen přidává podlaží. */ onHouse: boolean; /** Klik věc otočil, tažení už nic nepokládá. */ turned?: boolean; /** Klik vyřízl blok domu, tažení už nemaže. */ cut?: boolean; /** Kopec: terén na začátku tahu a co k němu tah přidává. */ mound?: { base: Int8Array; stroke: Map<number, number>; sent: string } } | null = null;
   /** Poslední spočítaný tvar terénu; platí, dokud se nezmění zadání ani svět. */
   private lastShape: { key: string; shape: Shaped } | null = null;
   /** Věc vybraná nástrojem Vybrat a stav světa, pro který je popis spočítaný. */
@@ -163,7 +165,7 @@ class Game {
       command: (c) => this.command(c), setClimate: (change) => this.command({ type: 'climate', change }),
       toolChanged: () => { this.drag = null; }, history: (what) => this.travel(what),
       reset: () => this.reset(), pickMap: (id) => { const m = this.maps().find((x) => x.id === id); if (m) this.start(m); },
-      files: () => void this.filesDialog(), walk: () => this.setWalking(true),
+      files: this.files(), walk: () => this.setWalking(true),
       leaving: () => { if (!this.unsaved.has(this.world)) return true; this.leaveDialog(); return false; },
       setArrows: (on) => { this.view.showArrows = on; }, setDrawings: (on) => { this.view.drawings = on; },
       get canFlip() { return game.lastWall !== null && game.world.structures[game.lastWall]?.inner !== undefined; },
@@ -589,7 +591,7 @@ class Game {
 
   private target(): THREE.Vector3 | null {
     if (this.drag?.mound) return pickLevels(this.world, this.drag.mound.base, this.ray());
-    const terrain = ['raise', 'lower', 'level', 'smooth', 'lake', 'hill', 'gully', 'fill', 'terrace'].includes(this.s.tool);
+    const terrain = ['raise', 'lower', 'level', 'smooth', 'lake', 'hill', 'massif', 'gully', 'fill', 'terrace'].includes(this.s.tool);
     // Při tažení hradby se míří na terén, jinak by paprsek zachytávala právě stavěná zeď.
     const rising = this.s.tool === 'wall' || this.s.tool === 'bridge' || (this.s.tool === 'house' && !this.drag?.onHouse);
     const ray = this.ray();
@@ -691,8 +693,9 @@ class Game {
       const { span, tiles } = this.plan(this.drag.from, p);
       this.overlay.set(this.world, tiles.filter(([x, y]) => this.world.isLand(x, y)).map(([x, y]) => this.world.tile(x, y)), [], span !== null, span ? Math.max(span.ha, span.hb) : undefined);
     } else {
+      if (this.drag?.rect && !this.isClick(this.drag, p)) { this.drag.last.copy(p); const tiles = this.houseRect(this.drag.from, p, this.drag); const free = this.menu.repainting() ? tiles : tiles.filter((t) => this.world.houseProblem(t, this.menu.spec('house'), this.s.ruined) === null); this.showHouses(free.length > 0 ? free : tiles, free.length > 0); return; }
       const tiles = this.tilesAround(p);
-      if (this.drag && tool !== 'unit') {
+      if (this.drag && !this.drag.rect && tool !== 'unit') {
         const fresh = this.stroke(p, (q) => this.tilesAround(q)).filter((t) => !this.drag!.done.has(t));
         fresh.forEach((t) => this.drag!.done.add(t));
         if (fresh.length > 0) this.useOnTiles(tool, fresh);
@@ -713,9 +716,45 @@ class Game {
     }
   }
 
-  /** Klávesa Alt mění stavební nástroj na mazání; štětec přitom nehraje roli. */
+  /** Čtverce obdélníku, kterých se tah s domy dotkne: volná místa, nebo hotové domy. */
+  private houseRect(a: THREE.Vector3, b: THREE.Vector3, d: { onHouse: boolean; wipe?: boolean }): number[] {
+    const { world } = this;
+    const [ax, ay, bx, by] = [a.x, a.z, b.x, b.z].map(Math.floor) as [number, number, number, number];
+    const out: number[] = [];
+    for (let y = Math.min(ay, by); y <= Math.max(ay, by); y++) for (let x = Math.min(ax, bx); x <= Math.max(ax, bx); x++) {
+      if (!world.isLand(x, y)) continue;
+      const o = world.structureAt(x, y);
+      const house = o?.type === 'house';
+      if (d.wipe ? house : this.menu.repainting() ? house && !o.ruined : (house && !o.ruined) === (d.onHouse && !this.s.ruined)) out.push(world.tile(x, y));
+    }
+    return out;
+  }
+  private isClick(d: { from: THREE.Vector3 }, p: THREE.Vector3): boolean { return Math.floor(d.from.x) === Math.floor(p.x) && Math.floor(d.from.z) === Math.floor(p.z); }
+  /** Puštění tlačítka po tažení obdélníku; jediný čtverec se chová jako obyčejný klik. */
+  private dropHouses(d: NonNullable<Game['drag']>): void {
+    const p = this.target() ?? d.last;
+    d.rect = false;
+    if (this.isClick(d, p)) { d.last.copy(p); return; }
+    const tiles = this.houseRect(d.from, p, d);
+    // Další krok už by stavěl štětcem, tah je tím hotový.
+    this.drag = null;
+    if (tiles.length === 0) { this.menu.toast(d.wipe ? 'V obdélníku žádný dům není.' : d.onHouse || this.menu.repainting() ? 'Tady žádný dům není.' : 'Není tu volné místo.'); this.finish(); return; }
+    if (d.wipe) this.command({ type: 'erase', tiles });
+    else if (this.menu.repainting() || this.s.ruined) { this.drag = d; this.useOnTiles('house', tiles); this.drag = null; }
+    else this.command({ type: 'build', structure: 'house', tiles, ruined: false, free: this.s.free, spec: this.menu.spec('house') });
+    this.finish();
+  }
+
+  /** Klávesa Alt mění stavební nástroj na mazání, u domů i pravé tlačítko; štětec přitom nehraje roli. */
   private wipe(p: THREE.Vector3): void {
     const [x, y] = [Math.floor(p.x), Math.floor(p.z)];
+    if (this.drag?.rect) {
+      const click = this.isClick(this.drag, p);
+      this.showGhost([], []);
+      this.drag.last.copy(p);
+      this.showHouses(click && this.world.isLand(x, y) ? [this.world.tile(x, y)] : this.houseRect(this.drag.from, p, this.drag), false);
+      return;
+    }
     this.showGhost([], []);
     if (this.s.brush === 1 && this.eraseItem(p)) return;
     if (!this.world.isLand(x, y)) { this.overlay.set(this.world, [], []); return; }
@@ -967,6 +1006,33 @@ class Game {
     this.ghost.visible = true;
   }
 
+  /** Obrys podlaží, která při tažení obdélníku přibudou nebo zmizí; u nového domu celá jeho výška. */
+  private showHouses(tiles: number[], ok: boolean): void {
+    const { world } = this;
+    this.overlay.set(world, tiles, [], ok);
+    const wipe = this.drag?.wipe === true;
+    const key = `domy${tiles.join()}|${ok}|${wipe}|${this.s.houseStyle}|${world.rev.structures}`;
+    if (key === this.ghostKey) return;
+    this.ghostKey = key;
+    this.ghost.geometry.dispose();
+    const m = new MeshBuilder();
+    for (const t of tiles) {
+      const [x, y] = [t % world.w, Math.floor(t / world.w)];
+      const s = world.structures[t];
+      const house = s?.type === 'house' && !s.ruined ? s.house! : null;
+      if (wipe && !house) continue;
+      const { floorHeight, minFloors } = world.rules.houses.styles[house?.style ?? this.s.houseStyle]!;
+      const k = house ? house.floors.length - (wipe || this.menu.repainting() ? 1 : 0) : 0;
+      const y0 = (house ? unitBase(world, x, y) : Math.max(...world.corners(x, y))) + k * floorHeight;
+      m.box(x + 0.5, y + 0.5, 0.96, 0.96, y0 + 0.01, y0 + floorHeight * (house ? 1 : minFloors) - 0.01, new THREE.Color('#ffd34d'));
+    }
+    this.ghost.geometry = m.build();
+    this.ghost.userData.key = '';
+    this.ghost.material.emissive.set('#000000');
+    this.ghost.material.color.set(ok ? '#ffffff' : '#ff5a4a');
+    this.ghost.visible = true;
+  }
+
   /** Stavba pod myší; u domu rozhoduje i jeho střecha, na kterou paprsek narazí dřív než na zem. */
   private buildingUnder(p: THREE.Vector3): [number, number] | null {
     const { world } = this;
@@ -1088,12 +1154,13 @@ class Game {
     const { world, s } = this;
     const why = this.lastShape && typeof this.lastShape.shape === 'string';
     const tiles = s.tool === 'terrace' ? (this.drag && !why ? [] : this.areaTiles(this.drag?.from ?? p, p)) : world.isLand(Math.floor(p.x), Math.floor(p.z)) ? [world.tile(Math.floor(p.x), Math.floor(p.z))] : [];
-    this.overlay.set(world, tiles, shape?.way ?? [], !why || (s.tool === 'terrace' && !this.drag));
+    this.overlay.set(world, tiles, shape?.way ?? [], !why || ((s.tool === 'terrace' || s.tool === 'massif') && !this.drag));
   }
 
   /** Tvar, který by nástroj na tomhle místě vytvořil. */
   private shapeAt(p: THREE.Vector3): Shape | null {
     const { world, s } = this;
+    if (s.tool === 'massif') { const [a, b] = [this.drag?.from ?? p, p].map((q) => [Math.round(q.x), Math.round(q.z)] as const); return this.shapeFor(['massif', s.massif, a, b], () => massifShape(world, s.massif, a!, b!)); }
     if (s.tool === 'gully') { const [x, y] = [Math.round(p.x), Math.round(p.z)]; return this.shapeFor(['gully', s.gully, x, y], () => gullyShape(world, x, y, s.gully)); }
     // Na které straně zdi myš je, stačí po čtvrtinách čtverce.
     if (s.tool === 'moat') { const [x, y] = [Math.floor(p.x * 4) / 4 + 0.125, Math.floor(p.z * 4) / 4 + 0.125]; return this.shapeFor(['moat', s.moat, x, y], () => moatShape(world, x, y, { ...s.moat, lining: s.moat.lining === null || world.rules.soils[s.moat.lining] ? s.moat.lining : sealingSoil(world.rules) })); }
@@ -1124,6 +1191,12 @@ class Game {
     if (shape.walls) this.command({ type: 'build', structure: 'wall', tiles: shape.walls, free: s.free, spec: { ...this.menu.spec('wall'), high: s.terraceHigh } });
     if (spring !== undefined) this.command({ type: 'source', tile: spring, rate: s.rate });
     if (s.tool === 'gully') s.gully.seed++;
+    if (s.tool === 'massif') {
+      const from = this.drag?.from ?? p;
+      s.massif.radius = massifSize(s.massif, [Math.round(from.x), Math.round(from.z)], [Math.round(p.x), Math.round(p.z)]).radius;
+      s.massif.seed++;
+      this.menu.refreshOptions();
+    }
     const name = toolInfo(s.tool).name;
     this.menu.toast(shape.note ?? `${name}: hotovo.`, this.undoOf(this.action?.added ? this.steps.last : undefined));
   }
@@ -1522,10 +1595,14 @@ class Game {
       at(e);
       (document.activeElement as HTMLElement | null)?.blur();
       c.setPointerCapture(e.pointerId);
-      if (e.button !== 0) { this.camDrag = { button: e.button, x: e.clientX, y: e.clientY, moved: 0 }; return; }
-      if (this.alt && WIPERS.has(this.s.tool)) {
+      if (this.drag) return;
+      // U domů pravé tlačítko rovnou maže, se Shiftem posouvá mapu jako jinde.
+      const right = e.button === 2 && this.s.tool === 'house' && !e.shiftKey;
+      const rect = this.s.tool === 'house' && this.s.houseDrag === 'rect';
+      if (e.button !== 0 && !right) { this.camDrag = { button: e.button, x: e.clientX, y: e.clientY, moved: 0 }; return; }
+      if (right || (this.alt && WIPERS.has(this.s.tool))) {
         const p = this.target();
-        if (p) { this.drag = { from: p.clone(), last: p.clone(), level: 0, done: new Set(), onHouse: false, wipe: true }; this.hover(); }
+        if (p) { this.drag = { from: p.clone(), last: p.clone(), level: 0, done: new Set(), onHouse: false, wipe: true, right, rect }; this.hover(); }
         return;
       }
       if (this.s.tool === 'bridge' && this.s.bridgeTower) {
@@ -1575,11 +1652,11 @@ class Game {
       if (this.s.tool === 'lake') { const p = this.target(); if (p) this.pourAt(p); return; }
       if (this.s.tool === 'drain') { const p = this.target(); if (p) this.command({ type: 'drain', tile: this.world.tile(Math.floor(p.x), Math.floor(p.z)) }); return; }
       if (this.s.tool === 'measure') { const p = this.target(); if (p) this.gauges.toggle(p.x, p.z); return; }
-      if (SHAPERS.includes(this.s.tool) && this.s.tool !== 'hill' && this.s.tool !== 'terrace') { const g = this.target(); if (g) this.carve(g); return; }
+      if (SHAPERS.includes(this.s.tool) && !['hill', 'terrace', 'massif'].includes(this.s.tool)) { const g = this.target(); if (g) this.carve(g); return; }
       const p = this.target();
       if (!p) return;
       const v = Math.round(p.z) * (this.world.w + 1) + Math.round(p.x);
-      this.drag = { from: p.clone(), last: p.clone(), level: this.world.levels[v]!, done: new Set(), onHouse: this.world.structures[this.world.tile(Math.floor(p.x), Math.floor(p.z))]?.type === 'house' };
+      this.drag = { from: p.clone(), last: p.clone(), level: this.world.levels[v]!, done: new Set(), onHouse: this.world.structures[this.world.tile(Math.floor(p.x), Math.floor(p.z))]?.type === 'house', rect };
     });
     c.addEventListener('pointermove', (e) => {
       if (this.walker) return;
@@ -1616,11 +1693,12 @@ class Game {
         return;
       }
       const d = this.drag;
-      if (!d || e.button !== 0) return;
+      if (!d || e.button !== (d.right ? 2 : 0)) return;
+      if (d.rect) this.dropHouses(d);
       this.hover(); // rychlé kliknutí mezi dvěma snímky se nesmí ztratit
       if (d.wipe) { this.drag = null; this.finish(); return; }
       const p = this.target() ?? d.from;
-      if (this.s.tool === 'terrace') this.carve(p);
+      if (this.s.tool === 'terrace' || this.s.tool === 'massif') this.carve(p);
       this.drag = null;
       if (this.s.tool === 'bridge' && this.s.spanKind !== null) this.command({ type: 'span', kind: this.s.spanKind, x0: Math.floor(d.from.x), y0: Math.floor(d.from.z), x1: Math.floor(p.x), y1: Math.floor(p.z), free: this.s.free, ...(this.s.spanEnd ? { end: this.s.spanEnd } : {}) });
       if (this.s.tool === 'wall') this.drawWall(this.wallTiles(d.from, p));
@@ -1678,42 +1756,29 @@ class Game {
   private leaveDialog(href = $<HTMLAnchorElement>('home').href, title = 'Odejít na úvodní stránku?'): void {
     const d = $<HTMLDialogElement>('dialog');
     d.replaceChildren(el('h2', {}, title), el('p', {}, 'Od posledního uložení se ve hře něco změnilo. Když odejdeš bez uložení, změny se ztratí.'),
-      el('div', { className: 'row' }, el('button', { onclick: () => { d.close(); void this.filesDialog(); } }, 'Uložit hru'), el('button', { onclick: () => { location.href = href; } }, 'Odejít bez uložení'), el('button', { onclick: () => d.close() }, 'Zůstat')));
+      el('div', { className: 'row' }, el('button', { onclick: () => { d.close(); void saveDialog(this.files()); } }, 'Uložit hru'), el('button', { onclick: () => { location.href = href; } }, 'Odejít bez uložení'), el('button', { onclick: () => d.close() }, 'Zůstat')));
     d.showModal();
   }
 
-  private async filesDialog(): Promise<void> {
-    const d = $<HTMLDialogElement>('dialog');
-    const again = (): void => void this.filesDialog();
-    const guard = (f: () => Promise<void>) => (): void => void f().catch((e: unknown) => this.menu.toast(`Nepovedlo se: ${(e as Error).message}`));
-    const games = (await db.all<SavedGame>('games')).sort((a, b) => b.date - a.date);
-    const name = el('input', { value: `${this.world.map.name} ${new Date().toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}`, ariaLabel: 'Název uložené hry' });
-    const mapName = el('input', { placeholder: 'Název mapy', ariaLabel: 'Název mapy' });
-    const file = el('input', { type: 'file', accept: '.json,application/json', ariaLabel: 'Soubor JSON', onchange: guard(async () => { if (file.files?.[0]) { await this.importFile(await file.files[0].text()); d.close(); } }) });
-    d.replaceChildren(
-      el('h2', {}, 'Uložit a načíst'),
-      el('h3', {}, 'Rozehraná hra'),
-      el('div', { className: 'row' }, name, el('button', { onclick: guard(async () => {
-        await db.put('games', { name: name.value.trim() || 'Hra', date: Date.now(), data: this.world.save(), ...(KRIVOST ? { krivost: zapisKrivost(KRIVOST) } : {}) } satisfies SavedGame);
-        this.unsaved.delete(this.world);
-        this.menu.toast('Hra je uložená v prohlížeči.');
-        again();
-      }) }, 'Uložit'), el('button', { onclick: () => { download(name.value || 'hra', this.withShape(this.world.save())); this.unsaved.delete(this.world); } }, 'Do souboru')),
-      ...games.map((g) => el('div', { className: 'row' }, el('span', {}, g.name), el('button', { onclick: () => { d.close(); this.openGame(g); } }, 'Načíst'), el('button', { onclick: guard(async () => { await db.remove('games', g.name); again(); }) }, 'Smazat'))),
-      el('h3', {}, 'Vlastní mapa'),
-      el('small', {}, 'Uloží současný terén, stavby, vybavení, porost, prameny i vodu jako novou mapu do seznamu.'),
-      el('div', { className: 'row' }, mapName, el('button', { onclick: guard(async () => {
-        const n = mapName.value.trim() || 'Moje mapa';
-        await this.addMap(this.withShape(this.world.toMap(`vlastni-${Date.now()}`, n, 'Vlastní mapa')));
-        this.menu.toast(`Mapa „${n}“ je v seznamu.`);
-        again();
-      }) }, 'Uložit mapu'), el('button', { onclick: () => download(mapName.value || 'mapa', this.withShape(this.world.toMap(`vlastni-${Date.now()}`, mapName.value || 'Moje mapa', 'Vlastní mapa'))) }, 'Do souboru')),
-      ...this.custom.map((m) => el('div', { className: 'row' }, el('span', {}, m.name), el('button', { onclick: guard(async () => { await db.remove('maps', m.id); this.custom = this.custom.filter((x) => x.id !== m.id); this.fillMaps(); again(); }) }, 'Smazat'))),
-      el('h3', {}, 'Ze souboru'),
-      el('div', { className: 'row' }, file),
-      el('button', { onclick: () => d.close() }, 'Zavřít'),
-    );
-    if (!d.open) d.showModal();
+  /** Co společné dialogy Uložit a Načíst potřebují od klasické hry. */
+  private files(): FilesHost {
+    const game = this;
+    const map = (n: string): SKrivosti<MapFile> => this.withShape(this.world.toMap(`vlastni-${Date.now()}`, n, 'Vlastní mapa'));
+    return {
+      what: 'hru', get title() { return game.world.map.name; }, toast: (text) => this.menu.toast(text),
+      list: async () => (await db.all<SavedGame>('games')).map((g) => ({ name: g.name, date: g.date, ...(g.krivost ? { note: 'křivá mapa' } : {}), load: () => this.openGame(g), remove: async () => { await db.remove('games', g.name); } })),
+      save: async (name) => {
+        const { world } = this;
+        await db.put('games', { name, date: Date.now(), data: world.save(), ...(KRIVOST ? { krivost: zapisKrivost(KRIVOST) } : {}) } satisfies SavedGame);
+        this.unsaved.delete(world);
+      },
+      download: (name) => { download(name, this.withShape(this.world.save())); this.unsaved.delete(this.world); },
+      open: (text) => this.importFile(text),
+      maps: {
+        list: () => this.custom.map((m) => ({ name: m.name, load: () => this.start(m), remove: async () => { await db.remove('maps', m.id); this.custom = this.custom.filter((x) => x.id !== m.id); this.fillMaps(); } })),
+        save: (name) => this.addMap(map(name)), download: (name) => download(name, map(name)),
+      },
+    };
   }
 
   private async addMap(m: MapFile): Promise<void> {
@@ -1723,7 +1788,9 @@ class Game {
   }
 
   private async importFile(text: string): Promise<void> {
-    const data = JSON.parse(text) as SKrivosti<SaveFile> | SKrivosti<MapFile>;
+    const file = readFile(text);
+    if (file.kind === 'mesto') throw new Error('Tohle je město z křivé sítě. Otevři ho na stránce Město na křivé síti.');
+    const data = file.data as SKrivosti<SaveFile> | SKrivosti<MapFile>;
     if (data.format === 'hradby-hra' && data.krivost && !KRIVOST) throw new Error('Tahle hra je z ohnuté mapy. V editoru křivostí otevři Celou hru na ohnuté mapě a načti ji tam.');
     if (data.format === 'hradby-hra') {
       this.replace(World.load(data, this.rules), true, 'Hra je načtená ze souboru.', data.krivost); return; }

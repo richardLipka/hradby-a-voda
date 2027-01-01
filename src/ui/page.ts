@@ -21,7 +21,8 @@ export function buildPage(view: 'canvas' | 'main'): void {
       <span id="speed" class="seg" role="group" aria-label="Rychlost"></span>
       <span class="seg">
         <button id="walk" title="Projít se po mapě z pohledu očí (V)">🚶 Projít se</button>
-        <button id="files" title="Uložit a načíst hru nebo mapu">💾 Uložit</button>
+        <button id="save" title="Uložit do prohlížeče nebo do souboru (Ctrl + S)">💾 Uložit</button>
+        <button id="load" title="Načíst uložené nebo otevřít soubor (Ctrl + O)">📂 Načíst</button>
         <button id="help" title="Ovládání a rady" aria-label="Ovládání a rady">?</button>
       </span>
     </header>

@@ -124,17 +124,17 @@ export function readPlants(x: unknown, old: Plants = structuredClone(TEMPERATE))
 
 // ---------------------------------------------------------------- tvar
 
-const smooth = (t: number): number => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
+export const smooth = (t: number): number => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 /** Plynulý šum od −1 do 1. */
-function noise(x: number, y: number, seed: number): number {
+export function noise(x: number, y: number, seed: number): number {
   const [i, j] = [Math.floor(x), Math.floor(y)];
   const [u, v] = [smooth(x - i), smooth(y - j)];
   const h = (a: number, b: number): number => hash(a, b, seed) * 2 - 1;
   return mix(mix(h(i, j), h(i + 1, j), u), mix(h(i, j + 1), h(i + 1, j + 1), u), v);
 }
 /** Několik vrstev šumu; rough přidává jemné. */
-function fbm(x: number, y: number, seed: number, rough: number): number {
+export function fbm(x: number, y: number, seed: number, rough: number): number {
   let [sum, all, k, f] = [0, 0, 1, 1];
   for (let n = 0; n < 4; n++) { sum += k * noise(x * f + n * 17.3, y * f - n * 9.1, seed + n * 31); all += k; k *= 0.2 + rough * 0.4; f *= 2; }
   return Math.min(1, Math.max(-1, (sum / all) * 1.6));

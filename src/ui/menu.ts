@@ -16,8 +16,11 @@ import { INNER_AUTO } from '../sim/innerWalk';
 import { type Merlon, MERLONS, hasMerlons, merlonOf, BATTLEMENT, DOOR_AUTO, DOOR_NONE, isFort, costOf, GATES, HEIGHTS, strengthOf, THICKNESS, TOWERS, WATER_GATE, canRoof, canCrenel, canGallery, canLoops, GATE_HEIGHTS, levelsOf, TALL, WALL_HEIGHTS, wallExtras } from '../sim/walls';
 import { bridgeTowerCost, TOWER_HEIGHTS } from '../sim/viaducts';
 import { el } from './dom';
+import { type FilesHost, loadDialog, saveDialog } from './filesDialog';
 import { auto, check, chips, image, pair, range, segments, select } from './fields';
 import { toolIcon } from './icons';
+import { MASSIF_RADIUS, massifOf } from '../sim/massif';
+import { massifOptions } from './massifOptions';
 import { pics, picture as pic } from './pictures';
 import { soilEditor } from './soilEditor';
 import { wallEditor } from './wallEditor';
@@ -50,7 +53,7 @@ const signed = (v: number): string => String(v).replace('-', '−');
 const roof = (byItself: string, value: boolean | null, set: (v: boolean | null) => void): HTMLElement => segments<boolean | null>('Střecha', value, pics<boolean | null>('strecha', [[null, byItself], [true, 'ano'], [false, 'ne']]), set);
 
 /** Nástroje, které před provedením ukazují budoucí tvar terénu. */
-export const SHAPERS: ToolId[] = ['hill', 'gully', 'moat', 'trim', 'fill', 'terrace'];
+export const SHAPERS: ToolId[] = ['hill', 'massif', 'gully', 'moat', 'trim', 'fill', 'terrace'];
 const MAX_RADIUS = 15;
 
 /** Kousek mozaiky do ovládání; tiles je šířka náhledu ve čtvercích. */
@@ -96,7 +99,8 @@ export interface MenuHost {
   history(what: 'undo' | 'redo'): void;
   reset(): void;
   pickMap(id: string): void;
-  files(): void;
+  /** Uložení a načtení rozehraného. */
+  files: FilesHost;
   walk(): void;
   /** Odchod na úvodní stránku; false = stránka se nejdřív zeptá. */
   leaving(): boolean;
@@ -122,6 +126,7 @@ export class Menu {
   readonly s: ToolSettings = {
     lake: { way: 'edge', level: 1, radius: 3, depth: 3 }, fire: 'light',
     hill: { radius: 6, height: 4, flat: 0, form: 'cone', valley: false },
+    massif: massifOf('mountain'),
     gully: { depth: 2, width: 2, wild: 0.4, branches: 1, seed: 1, spring: true },
     moat: { depth: 2, width: 1, gap: 0, side: 'outer', even: true, dam: true, lining: 'ubity_jil' },
     trim: { reach: 4, side: 'low', whole: true },
@@ -130,7 +135,7 @@ export class Menu {
     terrace: { level: null, steps: 3, axis: 'auto', rise: null, walls: 'need', ramp: true },
     eraseClutter: false, unitMode: 'lead', unitKind: '', unitMarks: false, unitSide: 0, unitRank: 1, unitSquad: false, unitRun: false, unitCharge: false, wholePart: true, quay: 'auto', quayLevel: null,
     walk: 'none', crenel: false, merlon: null, loops: false,
-    tool: 'inspect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', cropMode: 'one', cropKind: 'psenice', vine: null, clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
+    tool: 'inspect', houseDrag: 'rect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', cropMode: 'one', cropKind: 'psenice', vine: null, clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   speed = 1;
   private ready = false;
   private clock: { text: HTMLElement; hour: HTMLInputElement } | null = null;
@@ -186,7 +191,14 @@ export class Menu {
     const off = (e: HTMLElement, why: string | null): void => { if (why === null) return; e.title = why; (e as HTMLButtonElement).disabled = true; };
     $('walk').onclick = () => { $('walk').blur(); host.walk(); };
     off($('walk'), this.lacks('walk'));
-    $('files').onclick = () => host.files();
+    $('save').onclick = () => void saveDialog(host.files);
+    $('load').onclick = () => void loadDialog(host.files);
+    addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.code !== 'KeyS' && e.code !== 'KeyO')) return;
+      e.preventDefault();
+      if (e.repeat || document.pointerLockElement || $<HTMLDialogElement>('dialog').open) return;
+      void (e.code === 'KeyS' ? saveDialog : loadDialog)(host.files);
+    });
     $('home').onclick = (e) => { if (!e.ctrlKey && !e.metaKey && !host.leaving()) e.preventDefault(); };
     $('help').onclick = () => this.helpDialog();
     off(this.drawings, this.lacks('drawings'));
@@ -274,6 +286,7 @@ export class Menu {
     else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
       const by = e.code === 'BracketRight' ? 1 : -1;
       if (s.tool === 'hill') s.hill.radius = Math.min(MAX_RADIUS, Math.max(1, s.hill.radius + by));
+      else if (s.tool === 'massif') s.massif.radius = Math.min(MASSIF_RADIUS[1], Math.max(MASSIF_RADIUS[0], s.massif.radius + by));
       else s.brush = Math.min(7, Math.max(1, s.brush + by));
       this.refreshOptions();
     } else return false;
@@ -588,6 +601,7 @@ export class Menu {
         steep,
       );
     }
+    if (tool === 'massif') box.append(...massifOptions(this.s.massif, () => this.refreshOptions(), levelsText, '[ ]'));
     if (tool === 'gully') box.append(
       range((v) => `Hloubka: ${levelsText(v)}`, gully.depth, 1, 5, 1, (v) => { gully.depth = v; }),
       segments('Šířka', gully.width, pics('koryto', [[1, 'úzké'], [2, 'střední'], [3, 'široké']]), (v) => { gully.width = v; }, 3, (v) => (v === 2 ? this.lacks('wildGully') : null)),
@@ -740,6 +754,7 @@ export class Menu {
     const { plasters } = this.world.rules.houses;
     box.append(
       ...(paints ? [segments('', paint, pics('stavet', [[false, 'Stavět'], [true, 'Změnit vzhled']]), (v) => { s.housePaint = v; this.refreshOptions(); })] : []),
+      segments<'rect' | 'free'>('Tažení', s.houseDrag, pics('tazeni', [['rect', 'Obdélník'], ['free', 'Volně']]), (v) => { s.houseDrag = v; this.refreshOptions(); }),
       segments('Zástavba', s.houseStyle, pics('zastavba', names(Object.entries(styles))), (v) => { s.houseStyle = v; this.refreshOptions(); }, 4),
       ...(paint ? [] : [
         chips('Materiál podlaží', s.houseMaterial, Object.entries(materials).map(([id, r]) => [id, r.name.replace(' zdivo', ''), r.color] as const), (v) => { s.houseMaterial = v; this.refreshOptions(); }),
@@ -965,8 +980,8 @@ export class Menu {
     const d = $<HTMLDialogElement>('dialog');
     const part = (title: string, rows: [string, string][]): HTMLElement[] => [el('h3', {}, title), el('dl', { className: 'keys' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))];
     const keys = [
-      ...part('Myš', [['Levé tlačítko', 'použít vybraný nástroj'], ['Pravé tlačítko', this.lacks('unit') ? 'tažení posune mapu' : this.host.net ? 'klik pošle vybrané postavy, tažení posune mapu' : 'klik pošle vybrané postavy, na věži, bráně nebo mostu otevře nabídku; tažení posune mapu'], ['Prostřední tlačítko', 'otočit a naklonit kameru'], ['Kolečko', 'přiblížit']]),
-      ...part('Klávesy', [['W A S D, šipky', 'posun mapy'], ['Q a E', 'otáčení'], ['PageUp, PageDown', 'náklon'], ['Nástroje', 'klávesa je napsaná v rohu každého tlačítka'], ...(this.lacks('inspect') ? [] : [['Esc, Delete', 'nástroj Vybrat, smazat vybranou věc'] as [string, string]]), ['[ a ]', 'velikost štětce'], ['Shift + 1 až 9', 'vybrat pluk, podruhé se k němu podívat'], ['Shift + tažení', 'vybrat postavy v obdélníku'], ['Ctrl + Z', 'zpět, vrátí poslední změnu'], ['Ctrl + Y, Ctrl + Shift + Z', 'znovu, zopakuje vrácenou změnu'], ['Mezerník', 'pauza'], ...(this.lacks('arrows') ? [] : [['T', 'šipky toku'] as [string, string]]), ...(this.lacks('drawings') ? [] : [['Shift + T', 'kreslené povrchy'] as [string, string]]), ['Alt', 'každý stavební nástroj maže'], ['R', 'mapa od začátku']]),
+      ...part('Myš', [['Levé tlačítko', 'použít vybraný nástroj'], ['Pravé tlačítko', this.lacks('unit') ? 'tažení posune mapu' : this.host.net ? 'klik pošle vybrané postavy, tažení posune mapu' : 'klik pošle vybrané postavy, na věži, bráně nebo mostu otevře nabídku; tažení posune mapu'], ['Prostřední tlačítko', 'otočit a naklonit kameru'], ['Kolečko', 'přiblížit'], ['Pravé tlačítko s nástrojem Dům', 'klik maže, tažení strhne v obdélníku jedno podlaží, se Shiftem posune mapu']]),
+      ...part('Klávesy', [['W A S D, šipky', 'posun mapy'], ['Q a E', 'otáčení'], ['PageUp, PageDown', 'náklon'], ['Nástroje', 'klávesa je napsaná v rohu každého tlačítka'], ...(this.lacks('inspect') ? [] : [['Esc, Delete', 'nástroj Vybrat, smazat vybranou věc'] as [string, string]]), ['[ a ]', 'velikost štětce'], ['Shift + 1 až 9', 'vybrat pluk, podruhé se k němu podívat'], ['Shift + tažení', 'vybrat postavy v obdélníku'], ['Ctrl + Z', 'zpět, vrátí poslední změnu'], ['Ctrl + Y, Ctrl + Shift + Z', 'znovu, zopakuje vrácenou změnu'], ['Ctrl + S, Ctrl + O', 'uložit, načíst'], ['Mezerník', 'pauza'], ...(this.lacks('arrows') ? [] : [['T', 'šipky toku'] as [string, string]]), ...(this.lacks('drawings') ? [] : [['Shift + T', 'kreslené povrchy'] as [string, string]]), ['Alt', 'každý stavební nástroj maže'], ['R', 'mapa od začátku']]),
       ...(this.lacks('walk') ? [] : part('Procházka (V)', [['Myš, W A S D', 'rozhlížení a chůze'], ['Shift', 'běh'], ['Mezerník', 'skok, dvakrát létání'], ['F', 'létání: mezerník nahoru, C dolů'], ['E', 'otevřít bránu'], ['V nebo Esc', 'zpět k pohledu shora']])),
     ];
     d.replaceChildren(el('h2', {}, 'Ovládání'), ...keys, ...(this.net ? [el('h3', {}, 'Křivá síť'), el('p', {}, 'Tvar sítě se mění v editoru křivostí.')] : [el('h3', {}, 'Jak to funguje'), el('p', {}, 'Dělník přejde převýšení nejvýš 2 úrovně na čtverec a mělkou vodu. Hradbou projde jen otevřenou bránou, na ochoz vyjde věží. Přes příkop a vodu ho převede spuštěný padací most, přes údolí velký most; pod vysokým mostem projde i dole. Dům voda zboří, jakmile vystoupá nad podezdívku. Moře kolem mapy vodu pohlcuje.'), el('h3', {}, 'Kolmá stěna v terénu'), el('ol', {},

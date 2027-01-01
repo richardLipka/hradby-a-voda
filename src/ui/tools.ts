@@ -2,18 +2,19 @@ import type { Mosaic } from '../sim/mosaic';
 import type { Merlon } from '../sim/walls';
 import type { CutExtra, CutLook, DoorKind, VineKind } from '../sim/houses';
 import type { Fill, Gully, Moat, Mound, Terraces, Trim } from '../sim/shaping';
+import type { Massif } from '../sim/massif';
 import type { QuayWish } from '../sim/quays';
 import type { EndLook } from '../sim/viaducts';
 import type { Land, StructureType, TreeRule } from '../sim/rules';
 
-export type ToolId = 'unit' | 'inspect' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'hill' | 'gully' | 'moat' | 'trim' | 'fill' | 'terrace' | 'smooth' | 'lake' | 'fire' | 'drain' | 'soil' | 'crop' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
+export type ToolId = 'unit' | 'inspect' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'hill' | 'massif' | 'gully' | 'moat' | 'trim' | 'fill' | 'terrace' | 'smooth' | 'lake' | 'fire' | 'drain' | 'soil' | 'crop' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
 
 export interface ToolInfo { id: ToolId; name: string; key: string; hint: string; /** Podrobnosti, které se skládají pod Tipy. */ more?: string; brush?: boolean; /** Popis, když se nástroj na křivé síti chová jinak. */ netHint?: string }
 
 export const TOOLS: ToolInfo[] = [
   { id: 'inspect', name: 'Vybrat', key: 'I', hint: 'Klikni na cokoli na mapě: dům, věž, hradbu, most, pramen, strom, lavičku nebo nábřeží. Ukáže se, co to je, a co na tom jde změnit.', more: 'Klávesa Delete vybranou věc smaže, Esc výběr zruší. Pravé tlačítko dál posílá dělníka.' },
   { id: 'unit', name: 'Postavy', key: '1', hint: 'Dělníci, střelci, šermíři, kopiníci a jízda. Klikni na zem, plochou střechu nebo ochoz a postava tam dojde, klikni na strom nebo skálu a dělník začne těžit, klikni na dům a vejde dovnitř. V panelu přepneš na rozmisťování nových. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.', more: 'Klik na postavu vybere celý její pluk nebo oddíl, Shift a tažení všechny v obdélníku. Lišta dole z nich udělá pluk, nastaví formaci a dává povely. Tažením myši určíš, kam se oddíl postaví čelem, klik na soupeře znamená útok. Znepřátelené strany na sebe zblízka útočí samy. Jízda poráží střelce a šermíře, kopiníci jízdu, šermíři střelce a střelci kopiníky.' },
-  { id: 'house', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením vznikne řada; sousední čtverce se spojí samy.' },
+  { id: 'house', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením postavíš nebo zvedneš celý obdélník, pravé tlačítko domy bourá.', more: 'Tah začatý na volném místě jen staví, tah začatý na domě jen přidává podlaží. Pravý klik smaže to, co je pod myší, pravý tah strhne v obdélníku jedno podlaží. Mapa se posouvá klávesami W A S D nebo pravým tlačítkem se Shiftem. Esc tah zruší.' },
   { id: 'door', name: 'Dveře a okna', key: 'O', hint: 'Klikni na zeď domu a dostane tam dveře nebo okna, i v patře. Další klik na stejné místo vystřídá tvar, Alt + klik je zruší. Dům, který má dveře od tebe, si sám žádné další nepřidá. Zazdít se dají i okna.' },
   { id: 'loggia', name: 'Lodžie', key: 'N', hint: 'Klikni na blok domu, nad kterým je patro. Zeď zmizí a vznikne balkon dovnitř.', more: 'Patro nad lodžií ponesou podpěry. Dalším kliknutím se zase zazdí, nebo dostane jiný tvar, když jsi ho mezitím změnil.' },
   { id: 'tower', name: 'Věž', key: '3', hint: 'Věž postavená na hradbě ji pohltí. Pravým tlačítkem na hotové věži změníš materiál, tvar, střechu i vchod.', more: 'K ochozu dostane dveře, na zemi má vchod z volné strany.', netHint: 'Věž může stát v hradbě, na jejím konci i sama. Největší 2 × 2 potřebuje čtyři buňky kolem jednoho pravidelného rohu.' },
@@ -27,6 +28,7 @@ export const TOOLS: ToolInfo[] = [
   { id: 'lower', name: 'Snížit', key: '8', hint: 'Sníží body mřížky, nejníž na úroveň −10. Pod úrovní 0 je už hladina moře, u pobřeží tam nateče.', brush: true },
   { id: 'level', name: 'Srovnat', key: '9', hint: 'Táhni přes oblast a celá se srovná na zvolenou úroveň.' },
   { id: 'hill', name: 'Kopec', key: 'H', hint: 'Klikni a vyroste kopec nebo údolí. Tažením vznikne hřeben nebo dlouhé údolí.', more: 'Klávesami [ a ] měníš poloměr. Tah nikde nepřidá víc než nastavenou výšku; další tah po stejném místě se přičte.' },
+  { id: 'massif', name: 'Hory a údolí', key: '', hint: 'Vloží celý tvar krajiny najednou: horu, štíty, hřbet, sopku, údolí, kaňon a další. Náhled ukazuje, co vznikne.', more: 'Tvar se přidá k dnešnímu terénu, takže se dají skládat přes sebe. Stavby se usadí na novou zem. Šum rozeklá patu i svahy a Jiná varianta ho zamíchá.' },
   { id: 'gully', name: 'Koryto', key: 'K', hint: 'Klikni na svah a voda si odtud vymele koryto po největší spádnici. Náhled ukazuje, kudy povede.', more: 'Koryto končí v moři nebo v jiné vodě a stavbám se vyhne. Mělkou prohlubeň protrhne, v hluboké kotlině skončí jezerem. Dno nikde nestoupá a příkré břehy se sesunou.', netHint: 'Klikni na svah a voda si odtud vymele koryto po největší spádnici; náhled ukazuje, kudy povede. Tažením ho nakreslíš ručně.' },
   { id: 'moat', name: 'Příkop', key: 'U', hint: 'Klikni na hradbu a kolem celé se vykope příkop s nepropustným dnem.', more: 'Uzavřenou hradbu obejde zvenku. U otevřené se kope na té straně, kam klikneš. Domům a jiným stavbám se vyhne. Vodu dodá Pramen nebo déšť. Bez odstupu jde stěna příkopu kolmo dolů přímo pod zdí.' },
   { id: 'trim', name: 'Oříznout', key: 'Y', hint: 'Klikni na hradbu, o kterou se opírá svah. Terén u ní klesne na úroveň paty svahu a zeď půjde kolmo dolů.', more: 'Za hradbou se nic nezmění. Pevná stavba u zdi si terén pod sebou podrží. Když svah pokračuje za dosah, odkope se jen jeho část.' },
@@ -51,7 +53,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolId[] }[] = [
   { name: 'Domy', tools: ['house', 'door', 'loggia'] },
   { name: 'Opevnění', tools: ['wall', 'tower', 'gate', 'moat', 'trim', 'fill'] },
   { name: 'Cesty a vybavení', tools: ['road', 'bridge', 'clutter'] },
-  { name: 'Terén', tools: ['raise', 'lower', 'level', 'hill', 'gully', 'terrace', 'smooth'] },
+  { name: 'Terén', tools: ['raise', 'lower', 'level', 'hill', 'gully', 'terrace', 'smooth', 'massif'] },
   { name: 'Krajina a voda', tools: ['soil', 'tree', 'crop', 'rock', 'source', 'culvert', 'measure', 'lake', 'drain', 'fire'] },
 ];
 
@@ -64,6 +66,8 @@ export const WALKS: [Walk, string][] = [['none', 'žádný'], ['inner', 'za zdí
 export interface ToolSettings {
   /** Nástroj Kopec; výška je vždycky kladná, dolů ji obrátí valley. */
   hill: Mound & { valley: boolean };
+  /** Nástroj Hory a údolí. */
+  massif: Massif;
   gully: Gully;
   moat: Moat;
   trim: Trim;
@@ -116,6 +120,8 @@ export interface ToolSettings {
   clutterDensity: number;
   clutterGroups: string[];
   /** Omítka z houses.json, 'zadna', nebo null = dům si barvu vybere sám. */
+  /** Tažení nástrojem Dům: celý obdélník najednou, nebo volně po čtvercích pod myší. */
+  houseDrag: 'rect' | 'free';
   housePlaster: string | null;
   /** Nárožní kameny a okna přes dvě patra; null = podle domu. */
   /** Řemeslo domu: null = podle domu a okolí. */

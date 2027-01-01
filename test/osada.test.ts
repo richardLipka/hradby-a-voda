@@ -171,3 +171,25 @@ describe('pravidla na obecné síti', () => {
     }
   });
 });
+
+it('obdélník pro tažení domů jde po síti a na obou koncích je stejný', () => {
+  const g = ctverce();
+  const os = new Osada(g, rules);
+  const mid = (b: number): [number, number] => [0, 1].map((c) => g.quads[b]!.reduce((n, p) => n + g.P[p]![c]!, 0) / 4) as [number, number];
+  for (let n = 0; n < 30; n++) {
+    const [a, b] = [rnd(g.quads.length), rnd(g.quads.length)];
+    const [[ax, ay], [bx, by]] = [mid(a), mid(b)];
+    const want = g.quads.map((_, i) => i).filter((i) => { const [x, y] = mid(i); const e = 0.01; return x > Math.min(ax, bx) - e && x < Math.max(ax, bx) + e && y > Math.min(ay, by) - e && y < Math.max(ay, by) + e; });
+    expect(os.obdelnik(a, b).sort((p, q) => p - q)).toEqual(want);
+  }
+  const t = townscraper();
+  const krive = new Osada(t, rules);
+  for (let n = 0; n < 30; n++) {
+    const [a, b] = [rnd(t.quads.length), rnd(t.quads.length)];
+    const list = krive.obdelnik(a, b);
+    expect(list).toContain(a);
+    expect(list).toContain(b);
+    expect(new Set(list).size).toBe(list.length);
+  }
+  expect(krive.obdelnik(3, 3)).toEqual([3]);
+});

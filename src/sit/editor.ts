@@ -379,7 +379,7 @@ let ticho = 0;
 function hlas(text: string): void { clearTimeout(ticho); zprava = text; $('zprava').textContent = text; $('hlaska').textContent = text; $('hlaska').hidden = text === ''; if (text) ticho = window.setTimeout(() => { $('hlaska').hidden = true; }, 6000); }
 function pouzij(x: unknown): void { zapamatuj(); nacti(x); obnov(true); panel(); pohled(false); }
 /** Nástroje krajiny mají stejné ikony jako ve hře. */
-const IKONY = { zvednout: 'raise', snizit: 'lower', srovnat: 'level', vyhladit: 'smooth', kopec: 'hill', koryto: 'gully', povrch: 'soil', jezero: 'lake', pramen: 'source', vysusit: 'drain' } as const satisfies Record<NastrojKrajiny, ToolId>;
+const IKONY = { zvednout: 'raise', snizit: 'lower', srovnat: 'level', vyhladit: 'smooth', kopec: 'hill', hory: 'massif', koryto: 'gully', povrch: 'soil', jezero: 'lake', pramen: 'source', vysusit: 'drain' } as const satisfies Record<NastrojKrajiny, ToolId>;
 /** Karty Terén a Voda: mřížka nástrojů a volby toho vybraného. */
 function sadaNastroju(k: 'teren' | 'voda'): HTMLElement[] {
   const l = Object.entries(k === 'teren' ? NASTROJE_TERENU : NASTROJE_VODY);
@@ -419,7 +419,7 @@ function panel(): void {
       el('div', { className: 'tlacitka' }, tlacitko('Zahodit ruční úpravy', () => { zapamatuj(); upravy.clear(); obnov(false); panel(); }))),
       ]),
     sekce('Uložit a načíst', el('div', { className: 'tlacitka' }, jmeno, tlacitko('Uložit', () => { const n = jmeno.value.trim(); if (!n) { hlas('Nejdřív variantu pojmenuj.'); jmeno.focus(); return; } localStorage.setItem(POLICE, JSON.stringify({ ...police<Ulozene>(POLICE), [n]: stav() })); zprava = `Uloženo: ${n}`; panel(); })),
-      ...Object.entries(police<Ulozene>(POLICE)).map(([n, s]) => el('div', { className: 'tlacitka' }, tlacitko(n, () => { pouzij(s); hlas(`Načteno: ${n}`); }), tlacitko('Smazat', () => { const p = police<Ulozene>(POLICE); delete p[n]; localStorage.setItem(POLICE, JSON.stringify(p)); panel(); }))),
+      ...Object.entries(police<Ulozene>(POLICE)).map(([n, s]) => el('div', { className: 'tlacitka ulozene' }, el('span', {}, n), tlacitko('Načíst', () => { pouzij(s); hlas(`Načteno: ${n}`); }), tlacitko('Smazat', () => { const p = police<Ulozene>(POLICE); delete p[n]; localStorage.setItem(POLICE, JSON.stringify(p)); panel(); }))),
       el('div', { className: 'tlacitka' }, tlacitko('Stáhnout nastavení', () => stahni('mrizka.json', JSON.stringify(stav(), null, 1))), tlacitko('Načíst ze souboru', () => soubor.click()), soubor,
         tlacitko('Stáhnout síť', () => stahni('sit.json', JSON.stringify({ nastaveni: stav(), body: g.P.map((p) => p.map((c) => Math.round(c * 1e4) / 1e4)), bunky: g.quads, sousedi: g.sousedi, urovne: [...teren.urovne] })))),
       el('p', { className: 'napoveda', id: 'zprava', textContent: zprava })),

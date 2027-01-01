@@ -10,7 +10,7 @@ import type { World } from '../src/sim/world';
 import { custom, rules } from './helpers';
 
 const sow = (w: World, x0: number, y0: number, x1: number, y1: number): void => { const tiles: number[] = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) tiles.push(w.tile(x, y)); w.apply({ type: 'field', tiles, crop: 'vinice' } as never); };
-const plots = (w: World, xs: number[], ys: number[], along = false): ReturnType<typeof plotOf>[] => ys.flatMap((y) => xs.map((x) => plotOf(w, x, y, along)));
+const plots = (w: World, xs: number[], ys: number[]): ReturnType<typeof plotOf>[] => ys.flatMap((y) => xs.map((x) => plotOf(w, x, y)));
 const span = (a: number, b: number): number[] => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 
 describe('vinice', () => {
@@ -47,7 +47,7 @@ describe('vinice', () => {
     const crop = rules.clutter.crops.vinice!;
     for (const x of [2, 4, 9]) {
       const m = new MeshBuilder();
-      plantVineyard(m, w, x, 5, crop, 'summer', 3, () => false);
+      plantVineyard(m, w, x, 5, crop, 'summer', 3);
       const p = m.part().position;
       expect(p.length).toBeGreaterThan(300);
       for (let i = 0; i < p.length; i += 3) {
@@ -62,7 +62,7 @@ describe('vinice', () => {
     const build = (crop: string, season: 'summer' | 'winter' = 'summer'): MeshBuilder => {
       w.apply({ type: 'field', tiles: span(2, 9).flatMap((x) => span(2, 9).map((y) => w.tile(x, y))), crop });
       const m = new MeshBuilder();
-      plantVineyard(m, w, 4, 5, rules.clutter.crops[crop]!, season, 3, () => false);
+      plantVineyard(m, w, 4, 5, rules.clutter.crops[crop]!, season, 3);
       return m;
     };
     /** Kolik vrcholů je šedých jako kámen. */

@@ -301,6 +301,11 @@ u dřeva a hrázdění laťovou mříž nebo velké okenice, v poušti mašrabí
 - **Velké úpravy terénu** (`src/sim/shaping.ts`): funkce svět nemění, jen spočítají nové úrovně bodů. Hra z nich kreslí drátěný náhled a stejný výsledek
   pošle příkazem `sculpt`, který okolí přepočítá najednou. Každou změnu mapy vrací Zpět a opakuje Znovu (`src/ui/history.ts`, stav světa `World.mark` a `World.restore`).
   - *Kopec* (H): poloměr, výška, rovné temeno a tvar svahu, i obráceně jako údolí. Při tažení platí v každém bodě nejvyšší z překrytých kopců nad původním terénem.
+  - *Hory a údolí* (`src/sim/massif.ts`): hora, štíty, hřbet, sopka, stolová hora, pahorky, údolí, kaňon a sráz. Modul zná jen body v rovině a jejich úrovně, proto stejný
+    tvar vznikne na čtvercích, ve městě na křivé síti i v editoru křivostí; společné jsou i volby (`src/ui/massifOptions.ts`). Oblé tvary se kladou kliknutím a tah od středu
+    určí základnu, podlouhlé se táhnou od začátku ke konci a vzniknou po puštění. Šum posouvá patu, vlní osu a rýhuje svahy, semínko mění varianta a každé použití.
+    Tvar se přičítá k terénu. Co by přesáhlo úroveň 15, se od úrovně 10 výš stlačí, aby vršek nebyl uříznutý. Dno údolí a kaňonu klesá od vyššího konce k nižšímu.
+    Volba skály dá povrch `skala` čtvercům, kde některá hrana stoupá aspoň o 2 úrovně.
   - *Koryto* (K): cesta po největší spádnici ve zvlněném terénu, stejné semínko dá stejný tvar. Přes práh do 3 úrovní se voda prořízne, v hlubší kotlině skončí.
     Dno nikde nestoupá, u šikmého kroku se sníží i roh vedle, aby ho nepřehradilo sedlo, a břehy se sesunou na nejvýš 2 úrovně na čtverec.
   - *Příkop* (U): obejde celou souvislou hradbu, hloubka se měří od její paty. Dno i stěny dostanou nepropustný `ubity_jil`. Před branou zůstane hráz, u vodní brány ne.
@@ -366,7 +371,8 @@ Drobná zástavba je v `clutter.json`, pravidla v `src/sim/clutter.ts`, náhodn�
   kde stojí ve výšce prken. Schody a člun si jedno místo neberou, s molem nebo s hranou zmizí i to, co na nich stálo.
 - **Rozestupy**: náhodné vybavení rozmístí nejdřív schody a žebříky, pak věci na kraji a nakonec čluny. Mezi dvěma věcmi zůstane skoro 2 čtverce,
   mezi věcmi stejného druhu `gap` čtverců; při menší hustotě víc.
-- **Plodiny** mají vlastní nástroj (klávesa E): zasít vybranou, rozhodit pole po oblasti, nebo pole zrušit. Ve svahu (`src/render/vineyard.ts`) si každé pole udělá terasy,
+- **Domy tažením**: tah nástrojem Dům vyznačí obdélník a provede se po puštění jako jeden krok zpět. Začne-li na volném místě, jen staví; začne-li na domě, jen přidá podlaží. Pravé tlačítko maže: klik to, co je pod myší, tah jedno podlaží všem domům v obdélníku. Se Shiftem posouvá mapu. Volba Tažení → Volně vrátí kreslení po čtvercích. Na křivé síti se obdélník měří po síti (`Osada.obdelnik`) a ohýbá se s ní.
+- **Plodiny** mají vlastní nástroj (klávesa E): zasít vybranou, rozhodit pole po oblasti, nebo pole zrušit. Kudy vedou řady, cestičky a schodiště, počítá `src/sim/terraces.ts` najednou pro celou mapu i křivou síť, takže sousední pole na sebe navazují; kde se výšky nebo směry rozejdou, dokreslí se zídka, schůdky nebo dlažba a dovnitř teras není vidět (hlídá `test/terasy.test.ts`). Ve svahu (`src/render/vineyard.ts`) si každé pole udělá terasy,
   do převýšení 1,6 na čtverec. Stupeň je rovná půda ve výšce horního kraje čtverce.
 
   | Plodina | Stupňů na čtverec | Stěna | Navíc |
@@ -496,6 +502,9 @@ a volba se pamatuje v prohlížeči.
 `src/sim/day.ts` z toho počítá směr slunce nebo měsíce a sílu světla. Okna mají tři barvy skla: svítí celou noc, jen večer a brzy ráno, nebo vůbec.
 
 ## Ukládání
+
+Tlačítka **Uložit** (Ctrl + S) a **Načíst** (Ctrl + O) otevírají dva dialogy, stejné v klasické hře i ve městě na křivé síti (`src/ui/filesDialog.ts`). Ukládá se do prohlížeče nebo do souboru.
+Přepsání a smazání se dvakrát ptá, načtení vrátí Zpět a soubor z druhé stránky dialog pozná a poradí, kde ho otevřít (`test/soubory.test.ts`).
 
 Uložená hra obsahuje všechno, co ovlivní další vývoj, takže po načtení pokračuje bitově stejně. Uložená mapa obnoví terén, stavby, vybavení, porost,
 počasí i vodu (`waterDepth`), ale ne zásoby, práci dělníků, pobyt v domech a vyšlapaný sníh. `test/saving.test.ts` to ověřuje na každé mapě: něco postaví, uloží, načte a porovná.

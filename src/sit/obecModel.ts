@@ -3,7 +3,7 @@ import { axleOver, headOf, NO_CRAFT, type Race, WHEEL_R } from '../sim/crafts';
 import { buildWorks, flumes, sitesOf, type Spin, spinRate, spinShapes, waterBy } from '../render/works';
 import { GlassView } from '../render/glass';
 import { type Jet, JetView } from '../render/jets';
-import { REACH as RADA } from '../render/vineyard';
+import { type Fields, Terraces } from '../sim/terraces';
 import { isGone, SIDES } from '../sim/houses';
 import { bridgeModel } from '../render/bridgeModel';
 import { houseModel } from '../render/houseModel';
@@ -12,7 +12,6 @@ import { joinParts, joinTiles, MeshBuilder } from '../render/meshBuilder';
 import { MosaicAtlas, tileMaterial } from '../render/mosaicAtlas';
 import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry } from '../render/roadModel';
 import { snowOnTop } from '../render/snow';
-import { terraced } from '../sim/fieldItems';
 import { wallVines } from '../render/vines';
 import { wallModel } from '../render/wallModels';
 import { quayModel } from '../render/quayModel';
@@ -255,14 +254,18 @@ export class ObecModel {
     for (const [k, kind] of [...o.veci].sort((a, b) => a[0] - b[0])) { const b = Math.floor(k / SLOTS); naBunce.set(b, `${naBunce.get(b) ?? ''}${k % SLOTS}${kind};`); if (items[kind]?.joins && k % SLOTS >= CENTER) spojene.set(b, kind); }
     for (const [h, kind] of o.ploty) { const b = h >> 2; naBunce.set(b, `${naBunce.get(b) ?? ''}p${h & 3}${kind};`); }
     for (const [b, c] of o.pole) naBunce.set(b, `${naBunce.get(b) ?? ''}f${c}`);
+    // Kus mapy nevidí celé pole, terasy a pěšiny se proto rozvrhnou pro celou síť.
+    const terasy = o.pole.size === 0 ? null : new Terraces({
+      cells: [...o.pole.keys()].filter((b) => osada.rules.clutter.crops[o.pole.get(b)!]).sort((a, b) => a - b),
+      crop: (b) => osada.rules.clutter.crops[o.pole.get(b)!]!,
+      corners: (b) => osada.g.quads[b]!.map((u) => (osada.vysky?.[u] ?? 0) * LEVEL_H),
+      next: (b, k) => { const n = osada.prejdi({ b, r: 0 }, k); return n && o.pole.get(n.b) === o.pole.get(b) ? { t: n.b, f: (k + 2 + n.r) % 4 } : null; },
+    });
     const kresli = (key: string, z: number[], ktere: { veci?: (b: number, kind: string, slot: number) => boolean; ploty?: boolean; pole?: boolean }): void => {
       const m = osada.mapka(z, 3)!;
       let otisk = okoli(m);
       const mokre = z.some((b) => { for (let k = 0; k < SLOTS; k++) { const r = items[o.veci.get(b * SLOTS + k) ?? '']; if (r?.water || r?.edge !== undefined) return true; } return false; });
-      const vinice = (b: number): boolean => { const r = osada.rules.clutter.crops[o.pole.get(b) ?? '']; return r !== undefined && terraced(r); };
-      // Kus mapy nevidí konec dlouhé vinice, pěšiny se proto počítají po síti.
-      const rada = (b: number, e: number): { n: number; id: number } => { let [n, at] = [0, { b, r: 0 }]; while (n < RADA) { const q = osada.prejdi(at, e); if (!q || o.pole.get(q.b) !== o.pole.get(b)) break; at = q; n++; } return { n, id: at.b }; };
-      if (ktere.pole) for (const b of m.vlastni) if (vinice(b)) otisk += [0, 1, 2, 3].map((e) => { const r = rada(b, e); return `${r.n}.${r.id}`; }).join();
+      if (terasy) for (const b of m.vlastni) otisk += terasy.sign(b);
       for (const b of m.bunka) if (b >= 0) otisk += `${naBunce.get(b) ?? ''}${mokre ? Math.round(this.vodaU(osada, b) * 25) : ''}|`;
       kus(key, m, otisk, () => {
         const w = osada.svetPro(m, o, p, undefined, true);
@@ -272,7 +275,7 @@ export class ObecModel {
         const ploty: [number, string][] = [];
         // Plot patří jen jedné z obou buněk, jinak by se nakreslil dvakrát.
         if (ktere.ploty && w.fences.size > 0) for (const [t, b] of own) for (let d = 0; d < 4; d++) { const e = edgeKey(w, t % MAPKA, Math.floor(t / MAPKA), d); const kind = w.fences.get(e); if (kind && hranaMapky(osada, m, e) >> 2 === b) ploty.push([e, kind]); }
-        const { solid, soft, fires } = piecesOf(w, { items: list, fences: ploty, fields: ktere.pole ? m.pole.filter((t) => w.fields[t]! > 0) : [], run: (t, d) => rada(m.bunka[t]!, zeSides((d + m.rot[t]!) % 4)) }, hladiny);
+        const { solid, soft, fires } = piecesOf(w, { items: list, fences: ploty, fields: ktere.pole ? m.pole.filter((t) => w.fields[t]! > 0) : [], ...(terasy ? { terraces: { terraces: terasy, cell: (t) => ({ t: m.bunka[t]!, rot: m.rot[t]! }) } satisfies Fields } : {}) }, hladiny);
         for (const [t, h] of hladiny) this.hladiny.set(own.get(t)!, h);
         return { casti: { domy: rozdel(joinParts([solid.part(), soft.part()])) }, ohne: fires.map(([x, y, zz, k]): Plamen => { const [a, c] = naSit(m, x, zz); return [a, y, c, k]; }), sklo: naSklo(m, soft.glass), prameny: solid.jets.map(({ a, b, up }): Jet => { const na = ([x, y, zz]: Jet['a']): Jet['a'] => { const [u, v] = naSit(m, x, zz); return [u, y, v]; }; return { a: na(a), b: na(b), up }; }) };
       });

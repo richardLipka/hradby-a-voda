@@ -13,7 +13,7 @@ import { at, flat } from './houseHelpers';
 import { custom, rules } from './helpers';
 
 const hill = (crop: string): World => { const w = custom(16, (_x, y) => Math.max(1, 9 - Math.floor(y / 2))); w.apply({ type: 'field', tiles: Array.from({ length: 64 }, (_, i) => w.tile(2 + (i % 8), 2 + Math.floor(i / 8))), crop } as Command); return w; };
-const plant = (w: World, crop: string, season: Season, x = 4): MeshBuilder => { const m = new MeshBuilder(); plantVineyard(m, w, x, 5, rules.clutter.crops[crop]!, season, 3, () => true); return m; };
+const plant = (w: World, crop: string, season: Season, x = 4): MeshBuilder => { const m = new MeshBuilder(); plantVineyard(m, w, x, 5, rules.clutter.crops[crop]!, season, 3); return m; };
 const house = (w: World, x: number, y: number): MeshBuilder => { const m = new MeshBuilder(); houseModel(m, w, unitTiles(w, x, y)); return m; };
 
 describe('citrusové zahrady', () => {

@@ -62,6 +62,24 @@ export class Osada {
   /** Potkávají se v uzlu právě čtyři buňky a leží uvnitř sítě? */
   pravidelny(p: number): boolean { return !this.g.rim.has(p) && this.kolem.get(p)!.length === 4; }
 
+  /**
+   * Obdélník mezi dvěma buňkami měřený po síti: v každém směru tolik dílků, kolik je mezi nimi kroků.
+   * Kde je síť zakřivená, ohne se obdélník s ní.
+   */
+  obdelnik(a: number, b: number): number[] {
+    if (this.rozmery?.a !== a) {
+      const kde = new Map([[a, { b: a, r: 0, x: 0, y: 0 }]]);
+      for (const m of kde.values()) for (let e = 0; e < 4; e++) { const n = this.prejdi(m, e); if (n && !kde.has(n.b)) kde.set(n.b, { ...n, x: m.x + KROK[e]![0], y: m.y + KROK[e]![1] }); }
+      this.rozmery = { a, kde };
+    }
+    const { kde } = this.rozmery;
+    const c = kde.get(b);
+    if (!c) return [a];
+    const uvnitr = (x: number, y: number): boolean => x >= Math.min(0, c.x) && x <= Math.max(0, c.x) && y >= Math.min(0, c.y) && y <= Math.max(0, c.y);
+    return [...kde.values()].filter((m) => uvnitr(m.x, m.y)).map((m) => m.b);
+  }
+  private rozmery: { a: number; kde: Map<number, Misto & { x: number; y: number }> } | null = null;
+
   /** Co má obec na skladě. */
   sklad(o: Obec): Zasoby { return Object.fromEntries(Object.entries(this.rules.resources).map(([id, r]) => [id, r.start + (o.natezeno[id] ?? 0) - (o.utraceno[id] ?? 0)])); }
   /** Zapíše obci, co se na mapce zaplatilo. */

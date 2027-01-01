@@ -8,7 +8,8 @@ import { type Stair, stairOf } from '../sim/stairs';
 import { climbOf } from '../sim/climbs';
 import { climbModel } from './climbModel';
 import type { World } from '../sim/world';
-import { fieldFloor, plantVineyard, plotOf, type Run } from './vineyard';
+import type { Fields } from '../sim/terraces';
+import { fieldFloor, fieldsOf, plantVineyard, plotOf, withFields } from './vineyard';
 import { CLUTTER, cropModel, type Look } from './clutterModels';
 import { FIRES, flames } from './camp';
 import { terraced } from '../sim/fieldItems';
@@ -114,7 +115,7 @@ export class ClutterView {
     for (const [e, kind] of w.fences) { const { x, y } = edgeAt(w, e); at(x, y).fences.push([e, kind]); }
     w.fields.forEach((c, t) => { if (c > 0) at(t % w.w, Math.floor(t / w.w)).fields.push(t); });
     for (const [k, c] of this.chunks) if (!lists.has(k)) { this.group.remove(c.mesh); c.mesh.geometry.dispose(); this.chunks.delete(k); }
-    const along = furrows(w);
+    const { terraces } = fieldsOf(w);
     const levelOf = (t: number): number => this.levels.get(t) ?? waterTop(w, t % w.w, Math.floor(t / w.w));
     const pools = poolsOf(w, w.clutter, levelOf);
     for (const [k, l] of lists) {
@@ -125,7 +126,7 @@ export class ClutterView {
         const s = w.structureAt(x, y);
         near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof, s.gallery, s.inner].join()) : '');
       }
-      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (w.rules.clutter.items[kind]?.cut ? JSON.stringify(w.stairs.get(Math.floor(i / SLOTS))) : pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${along[t]}`).join()}`;
+      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (w.rules.clutter.items[kind]?.cut ? JSON.stringify(w.stairs.get(Math.floor(i / SLOTS))) : pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${terraces.sign(t)}`).join()}`;
       const old = this.chunks.get(k);
       if (old?.key === sign) continue;
       const solid = new MeshBuilder();
@@ -135,10 +136,10 @@ export class ClutterView {
       for (const t of l.fields) {
         const [x, y] = [t % w.w, Math.floor(t / w.w)];
         const crop = w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!;
-        if (terraced(crop) || plotOf(w, x, y, along[t] === 1).slope) { plantVineyard(soft, w, x, y, crop, w.climate.season, t, (i, j) => along[w.tile(i, j)] === 1); continue; }
+        if (terraced(crop) || plotOf(w, x, y).slope) { plantVineyard(soft, w, x, y, crop, w.climate.season, t); continue; }
         const one = new MeshBuilder();
         cropModel(one, w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!, w.climate.season, t);
-        soft.stamp(one, x + 0.5, 0, y + 0.5, along[t] ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
+        soft.stamp(one, x + 0.5, 0, y + 0.5, plotOf(w, x, y).axis ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
       }
       const part = solid.part();
       const geometry = joinParts([part, soft.part()]);
@@ -163,41 +164,22 @@ function firesOf(w: World, key: number, kind: string, level?: number): [number, 
  * Jen vybrané věci, ploty a pole; tak kreslí vybavení křivá síť (src/sit/obecModel.ts), která mapu skládá z kusů.
  * levels = poslední známá hladina na čtverci; doplní se do ní, co se nakreslilo.
  */
-export function piecesOf(w: World, o: { items: readonly [number, string][]; fences: readonly [number, string][]; fields: readonly number[]; /** Jak daleko pokračuje vinice; kus mapy ji celou nevidí. */ run?: Run }, levels: Map<number, number>): { solid: MeshBuilder; soft: MeshBuilder; fires: [number, number, number, number][] } {
+export const piecesOf: typeof pieces = (w, o, levels) => withFields(w, o.terraces, () => pieces(w, o, levels));
+function pieces(w: World, o: { items: readonly [number, string][]; fences: readonly [number, string][]; fields: readonly number[]; /** Rozvržení polí; kus mapy je celá nevidí. */ terraces?: Fields }, levels: Map<number, number>): { solid: MeshBuilder; soft: MeshBuilder; fires: [number, number, number, number][] } {
   const [solid, soft] = [new MeshBuilder(), new MeshBuilder()];
   for (const [k, kind] of o.items) if (w.rules.clutter.items[kind]?.water) { const t = Math.floor(k / SLOTS); const stands = isPier(w, kind) || isPile(kind); levels.set(t, waterTop(w, t % w.w, Math.floor(t / w.w), levels.get(t), stands)); }
   const levelOf = (t: number): number => levels.get(t) ?? waterTop(w, t % w.w, Math.floor(t / w.w));
   const pools = poolsOf(w, w.clutter, levelOf);
   for (const [k, kind] of o.items) if (!w.rules.clutter.items[kind]?.roof) placeItem(solid, w, k, kind, pools.get(k), levelOf(Math.floor(k / SLOTS)), true);
   for (const [e, kind] of o.fences) placeFence(solid, w, e, kind);
-  const along = o.fields.length > 0 ? furrows(w) : null;
   for (const t of o.fields) {
     const crop = w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!;
-    if (terraced(crop) || plotOf(w, t % w.w, Math.floor(t / w.w), along![t] === 1).slope) { plantVineyard(soft, w, t % w.w, Math.floor(t / w.w), crop, w.climate.season, t, (i, j) => along![w.tile(i, j)] === 1, o.run); continue; }
+    if (terraced(crop) || plotOf(w, t % w.w, Math.floor(t / w.w)).slope) { plantVineyard(soft, w, t % w.w, Math.floor(t / w.w), crop, w.climate.season, t); continue; }
     const one = new MeshBuilder();
     cropModel(one, w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!, w.climate.season, t);
-    soft.stamp(one, (t % w.w) + 0.5, 0, Math.floor(t / w.w) + 0.5, along![t] ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
+    soft.stamp(one, (t % w.w) + 0.5, 0, Math.floor(t / w.w) + 0.5, (plotOf(w, t % w.w, Math.floor(t / w.w)).axis + (o.terraces?.cell(t).rot ?? 0)) % 2 ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
   }
   return { solid, soft, fires: o.items.flatMap(([k, kind]) => firesOf(w, k, kind, levels.get(Math.floor(k / SLOTS)))) };
-}
-
-/** Brázdy vedou podél delší strany pole. */
-function furrows(w: World): Uint8Array {
-  const out = new Uint8Array(w.w * w.h);
-  const done = new Uint8Array(w.w * w.h);
-  w.fields.forEach((c, t) => {
-    if (c === 0 || done[t]) return;
-    const part = [t];
-    done[t] = 1;
-    let [x0, x1, y0, y1] = [Infinity, -1, Infinity, -1];
-    for (let i = 0; i < part.length; i++) {
-      const [x, y] = [part[i]! % w.w, Math.floor(part[i]! / w.w)];
-      [x0, x1, y0, y1] = [Math.min(x0, x), Math.max(x1, x), Math.min(y0, y), Math.max(y1, y)];
-      for (const [dx, dy] of SIDES) { const n = w.tile(x + dx, y + dy); if (w.isLand(x + dx, y + dy) && !done[n] && w.fields[n] === c) { done[n] = 1; part.push(n); } }
-    }
-    if (y1 - y0 > x1 - x0) for (const p of part) out[p] = 1;
-  });
-  return out;
 }
 
 const TURN = SIDES.map(([dx, dy]) => Math.atan2(dx, -dy));

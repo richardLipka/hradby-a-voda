@@ -106,6 +106,7 @@ Výšku mají uzly sítě, ve stejných úrovních jako body mapy v klasické h�
 | Srovnat | tahem vybereš plochu; po puštění dostane výšku místa, kde tah začal (Esc výběr zruší) |
 | Vyhladit | uhladí schody a hrany |
 | Kopec | kopec nebo údolí, tažením hřeben; poloměr, výška, tvar, rovný vršek |
+| Hory a údolí | celý tvar najednou: hora, štíty, hřbet, sopka, stolová hora, pahorky, údolí, kaňon, sráz; základna, výška, šum a holá skála na srázech; Esc tah zruší |
 | Koryto | tažením; dno klesá od vyššího konce k nižšímu, takže jím voda odteče |
 | Povrch | tráva, písek, jíl, ubitý jíl, skála; liší se vsakováním |
 
@@ -153,7 +154,7 @@ nebo ji z editoru pošle tlačítko **Stavět na téhle mapě**. Terén a voda s
 | Rostliny, Skála | jednotlivě i štětcem, stejné druhy a tvary jako v klasické hře |
 | Vybavení | po jednom, plot, pole nebo náhodně do okolí; také schody na hradby, pochodně a věci na nábřeží |
 | Dveře a okna, Lodžie | dveře, dvířka, vrata nebo okno na zvolené zdi, další klik vystřídá tvar; lodžie do bloku domu |
-| Dělník | klik ho pošle na zem, na ochoz, do domu nebo těžit; pravé tlačítko totéž s kterýmkoli nástrojem |
+| Dělník | klik ho pošle na zem, na ochoz, do domu nebo těžit; pravé tlačítko totéž s kterýmkoli nástrojem kromě domu, tam pravé tlačítko bourá |
 | Projít se (V) | pohled očima; WASD, mezerník skok, F létání, E otevře bránu |
 | Smazat | dům po patrech, hradbu, most nebo cestu; s klávesou Alt maže každý stavební nástroj |
 
@@ -215,6 +216,7 @@ Pamatuje se nejvýš 50 kroků, na velkých mapách klasické hry nejméně 20. 
 ## Uložení
 
 Nastavení je v adrese stránky, takže stačí poslat odkaz. Varianty se dají pojmenovat (zůstanou v prohlížeči i s terénem a nabídnou se na stránce města), stáhnout a načíst jako soubor.
+Na stránce města jsou tlačítka **Uložit** a **Načíst**; ukládají celé město i s terénem, vodou, lidmi a ohněm.
 **Stáhnout síť** uloží hotové body, buňky a sousedy pro další použití.
 
 ## Kde co je

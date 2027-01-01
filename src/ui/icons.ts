@@ -52,6 +52,8 @@ const SHAPES: Record<ToolId, string> = {
   level: p('M2 20H30V29H2Z', EARTH) + line('M2 20H30', GRASS, 3) + p('M4 8H28V15H4Z', GOLD) + p('M11 9.5H21V13.5H11Z', '#d8f0c0') + circle(16, 11.5, 1.7, GRASS) + line('M13 9.5V13.5M19 9.5V13.5', DARK, 1.1),
   hill: p('M1 28Q9 25 12.5 11 16 1 19.5 11 23 25 31 28Z', GRASS) + p('M16 5.5Q18.3 6 19.5 11 23 25 31 28H19Q21.5 17 16 5.5Z', '#65893a') + line('M9.5 21 11.5 16M6.5 25.5 8 24', CREAM, 1.5),
   // Potok ze svahu
+  // Zasněžené štíty nad údolím s řekou
+  massif: p('M1 28 10 8 15 17 21 4 31 28Z', STONE) + p('M21 4 31 28H22L19 17Z', SHADE) + p('M10 8 13 13.5 10.5 12.5 8 14.5 7.2 14.2ZM21 4 25 13.5 21.5 11.5 19 13.5 17.2 12.2Z', CREAM) + line('M14 29Q19 26 15.5 23T18 18', WATER, 3),
   gully: p('M2 28 12 6 18 13 22 9 30 28Z', EARTH) + line('M2 28 12 6 18 13 22 9 30 28', GRASS, 2.2) + line('M13 9Q17 13 13.5 16.5T17 22 14.5 29', DARK, 5.8) + line('M13 9Q17 13 13.5 16.5T17 22 14.5 29', WATER, 3.8),
   // Stupně podepřené zdí
   terrace: p('M2 29V23H11V15H20V7H30V29Z', EARTH) + p('M10 15H13.5V23H10ZM19 7H22.5V15H19Z', STONE) + p('M2 23H4.5V29H2Z', STONE) + line('M4 22.5H10M13 14.5H19M22 6.5H30', GRASS, 3),

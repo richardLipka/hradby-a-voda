@@ -1,7 +1,7 @@
 import { type CropRule, type Season, SEASONS } from '../sim/rules';
-import { SIDES } from '../sim/houses';
 import type { World } from '../sim/world';
 import { terraced } from '../sim/fieldItems';
+import { type Fields, LANE, LANE_W, OVER, PATH, type Plot, Terraces } from '../sim/terraces';
 import { orangery } from './citrus';
 import { c, IRON, WOOD } from './clutterParts';
 import { cropModel } from './clutterModels';
@@ -15,60 +15,31 @@ import { hash, MeshBuilder, paint, Surface, type V3 } from './meshBuilder';
  * Po každých dvou čtvercích vede pěšina, ve svahu kolmo nahoru, na rovině mezi řádky; tam ji navíc po každých čtyřech protíná pěšina napříč řádky.
  */
 
-/** Od jakého spádu čtverce se staví terasa. */
-export const TERRACED = 0.08;
-/** Šířka pěšiny a výška půdy nad terénem. */
-const [PATH, OVER] = [0.24, 0.012];
-/** Kolik stupňů má čtverec ve svahu. */
-const stepsOf = (crop: CropRule): number => (crop.look === 'vineyard' ? 2 : 1);
 const EARTH = paint(c('#a9805a'), Surface.Packed);
-/** Po kolika čtvercích vede na rovině pěšina napříč řádky. */
-const CROSS = 4;
-/** Jak daleko se počítají čtverce ke kraji vinice. */
-export const REACH = 24;
 
-export interface Plot {
-  /** Osa řádků: 0 = od západu na východ, 1 = od severu na jih. */
-  axis: 0 | 1;
-  slope: boolean;
-  /** Na které straně čtverce vede pěšina: ve svahu −1 a 1 podél řádků, na rovině napříč. */
-  path: -1 | 0 | 1;
-  /** Na rovině: na kterém konci řádků vede pěšina, která je protíná. */
-  cross?: -1 | 0 | 1;
+/** Rozvržení pro celou čtvercovou mapu; drží se, dokud se nic nezmění. */
+const known = new WeakMap<World, { key: string; fields: Fields }>();
+const given = new WeakMap<World, Fields>();
+export function fieldsOf(w: World): Fields {
+  const own = given.get(w);
+  if (own) return own;
+  const key = [w.rev.terrain, w.rev.clutter, w.rev.structures, w.rev.roads].join();
+  const old = known.get(w);
+  if (old?.key === key) return old.fields;
+  const cells = [...w.fields].flatMap((k, t) => (k > 0 ? [t] : []));
+  const terraces = new Terraces({
+    cells,
+    crop: (t) => w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!,
+    corners: (t) => w.corners(t % w.w, Math.floor(t / w.w)),
+    next: (t, k) => { const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][k]!; const [x, y] = [(t % w.w) + dx!, Math.floor(t / w.w) + dy!]; return w.isLand(x, y) && w.fields[w.tile(x, y)] === w.fields[t] ? { t: w.tile(x, y), f: (k + 2) % 4 } : null; },
+  });
+  const fields: Fields = { terraces, cell: (t) => ({ t, rot: 0 }) };
+  known.set(w, { key, fields });
+  return fields;
 }
-
-/** Kolik čtverců stejné vinice pokračuje z čtverce t na stranu d a jaké číslo má poslední z nich. */
-export type Run = (t: number, d: number) => { n: number; id: number };
-export const runOf = (w: World): Run => (t, d) => {
-  const [dx, dy] = SIDES[d]!;
-  let [n, x, y] = [0, t % w.w, Math.floor(t / w.w)];
-  while (n < REACH && w.isLand(x + dx, y + dy) && w.fields[w.tile(x + dx, y + dy)] === w.fields[t]) { x += dx; y += dy; n++; }
-  return { n, id: w.tile(x, y) };
-};
-
-/** Jak je vinice na čtverci rozměřená; along = delší strana pole na rovině vede na jih. */
-export function plotOf(w: World, x: number, y: number, along: boolean, run: Run = runOf(w)): Plot {
-  const t = w.tile(x, y);
-  const grade = (i: number, j: number): [number, number] => { const [a, b, d, e] = w.corners(i, j) as [number, number, number, number]; return [(b + d - a - e) / 2, (e + d - a - b) / 2]; };
-  // Rovný stupeň uprostřed svahu se řídí svahem kolem, jinak by na něm řádky vedly napříč.
-  let [gx, gz] = [0, 0];
-  for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
-    if (!w.isLand(x + i, y + j) || w.fields[w.tile(x + i, y + j)] !== w.fields[t]) continue;
-    const [a, b] = grade(x + i, y + j);
-    const near = i === 0 && j === 0 ? 4 : 1;
-    gx += Math.abs(a) * near; gz += Math.abs(b) * near;
-  }
-  const slope = Math.max(gx, gz) > TERRACED;
-  const axis = slope ? (gx > gz ? 1 : 0) : along ? 1 : 0;
-  // Pěšiny se počítají kolmo na to, kudy vedou, od konce vinice s menším číslem čtverce; na křivé síti je to číslo buňky, aby vyšly v každém kusu mapy stejně.
-  const every = (d: number, n: number): -1 | 0 | 1 => {
-    const [lo, hi] = [run(t, d + 2), run(t, d)];
-    const from = lo.id <= hi.id ? -1 : 1;
-    const i = from < 0 ? lo.n : hi.n;
-    return i > 0 && i % n === 0 ? from : 0;
-  };
-  return { axis, slope, path: every(slope ? axis : 1 - axis, 2), cross: slope ? 0 : every(axis, CROSS) };
-}
+/** Kus mapy z křivé sítě nevidí celé pole, rozvržení proto dostane zvenku. */
+export function withFields<T>(w: World, fields: Fields | undefined, f: () => T): T { if (!fields) return f(); given.set(w, fields); try { return f(); } finally { given.delete(w); } }
+export const plotOf = (w: World, x: number, y: number): Plot => { const { terraces, cell } = fieldsOf(w); return terraces.plots.get(cell(w.tile(x, y)).t)!; };
 
 /** Řádek révy mezi u0 a u1: kůly, drát a keře; y je půda. */
 function row(at: (u: number, v: number, y: number) => V3, m: MeshBuilder, crop: CropRule, season: Season, seed: number, u0: number, u1: number, v: number, soil: (u: number) => number): void {
@@ -96,45 +67,47 @@ function row(at: (u: number, v: number, y: number) => V3, m: MeshBuilder, crop: 
   }
 }
 
-/** Jeden čtverec vinice. ground = výška terénu v (u, v); u vede podél řádků, v ze svahu dolů, obojí od −0,5 do 0,5. */
-export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, seed: number, o: { at: (u: number, v: number, y: number) => V3; ground: (u: number, v: number) => number; plot: Plot; /** Vede hned za koncem −u a +u schodiště sousedního čtverce? */ stairs?: [boolean, boolean]; /** Zrcadlené osy obracejí trojúhelníky. */ flip: boolean; /** Kde pokračuje stejná vinice: u −, u +, v −, v +. */ next: readonly [boolean, boolean, boolean, boolean] }): void {
-  const { at, ground, plot, next } = o;
+/** Jeden čtverec pole. at = kam na mapě padne místo (u, v); u vede podél řádků, v ze svahu dolů, obojí od −0,5 do 0,5. */
+export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, seed: number, o: { at: (u: number, v: number, y: number) => V3; terraces: Terraces; cell: number; /** Zrcadlené osy obracejí trojúhelníky. */ flip: boolean }): void {
+  const { at, terraces: T, cell } = o;
+  const plot = T.plots.get(cell)!;
+  const ground = (u: number, v: number): number => T.ground(cell, u, v);
   const quad = (a: V3, b: V3, d: V3, e: V3, k: ReturnType<typeof c>): void => { if (o.flip) m.quad(e, d, b, a, k); else m.quad(a, b, d, e, k); };
   const soil = c(crop.soil);
   const walk = tint(c('#b79e73'), 1.02);
-  const steps = plot.slope ? stepsOf(crop) : 1;
+  const steps = T.steps(cell);
   /** Kde stupeň i začíná a končí ve směru ze svahu dolů. */
   const from = (i: number): number => -0.5 + i / steps;
-  /** Nejvyšší terén ve sloupci: terasa z něj nikde nesmí vykukovat. */
-  const level = (u: number, i: number): number => Math.max(ground(u, from(i)), ground(u, (from(i) + from(i + 1)) / 2), ground(u, from(i + 1))) + OVER;
+  const level = (u: number, i: number): number => T.level(cell, u, i);
   const surface = (u: number, v: number, i: number): number => (plot.slope ? level(u, i) : ground(u, v) + OVER);
   /** Pěšina na konci řádků. */
-  const end = plot.slope ? plot.path : plot.cross ?? 0;
+  const end = plot.slope ? plot.path : plot.cross;
   const aside = end !== 0;
   const [u0, u1] = [end < 0 ? -0.5 + PATH : -0.5, end > 0 ? 0.5 - PATH : 0.5];
   const across = !plot.slope && plot.path !== 0;
   const [v0, v1] = [across && plot.path < 0 ? -0.5 + PATH : -0.5, across && plot.path > 0 ? 0.5 - PATH : 0.5];
   const citrus = crop.look === 'citrus';
-  /** Obyčejné pole: půdu i rostliny dodá cropModel, tady vzniknou jen stěny terasy. */
+  /** Obyčejné pole: rostliny dodá cropModel, tady vznikne půda a stěny terasy. */
   const plain = !terraced(crop);
   const stony = crop.look === 'vineyard' || crop.look === 'hops';
   // Ve skleníku je půda holá, sníh zůstane na střeše.
   m.sheltered = citrus && season === 'winter';
   const N = 4;
-  if (!plain) for (let i = 0; i < N; i++) {
+  for (let i = 0; i < N; i++) {
     const [a, b] = [u0 + ((u1 - u0) * i) / N, u0 + ((u1 - u0) * (i + 1)) / N];
     for (let j = 0; j < 2; j++) {
       const [p, q] = [v0 + ((v1 - v0) * j) / 2, v0 + ((v1 - v0) * (j + 1)) / 2];
       const top = (u: number, v: number): number => surface(u, v, steps === 2 ? j : 0);
       quad(at(a, q, top(a, q)), at(b, q, top(b, q)), at(b, p, top(b, p)), at(a, p, top(a, p)), tint(soil, 0.96 + 0.1 * hash(seed, i, j)));
-      if (citrus) continue;
+      if (citrus || plain) continue;
       // Hrůbek pod řádkem.
       const mid = (p + q) / 2;
       for (const k of [-1, 1]) { const e = mid + k * 0.07; const s: [V3, V3, V3, V3] = [at(a, e, top(a, e)), at(b, e, top(b, e)), at(b, mid, top(b, mid) + 0.022), at(a, mid, top(a, mid) + 0.022)]; if (k > 0) quad(s[0], s[1], s[2], s[3], tint(soil, 0.9)); else quad(s[1], s[0], s[3], s[2], tint(soil, 1.06)); }
     }
   }
   m.sheltered = false;
-  const open: [boolean, boolean, boolean, boolean] = [next[0] && end >= 0, next[1] && end <= 0, next[2] && !plot.slope && !(across && plot.path < 0), next[3] && !plot.slope && !(across && plot.path > 0)];
+  const row2 = (s: -1 | 1): boolean => { const n = T.beyond(cell, 'v', s, 0); return !plot.slope && !(across && plot.path === s) && n !== null && !T.plots.get(n.t)!.slope && Math.abs(n.u) < 0.01; };
+  const open: [boolean, boolean, boolean, boolean] = [T.joined(cell, -1), T.joined(cell, 1), row2(-1), row2(1)];
   if (citrus) {
     m.sheltered = season === 'winter';
     slabs();
@@ -145,7 +118,7 @@ export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, se
   else if (!plain) for (const j of [0, 1]) { const v = v0 + (v1 - v0) * (0.25 + j / 2); row(at, m, crop, season, seed + Math.round(v * 100), u0 + 0.02, u1, v, (u) => surface(u, v, steps === 2 ? j : 0) + 0.015); }
 
   /** Úzké kamenné cestičky podél vrstevnice po obou stranách stromků. */
-  function lanes(): [number, number][] { const [mid, half] = [(v0 + v1) / 2, (v1 - v0) / 2]; return [-1, 1].map((k) => { const v = mid + k * half * 0.56; return [v - 0.065, v + 0.065]; }); }
+  function lanes(): [number, number][] { const [mid, half] = [(v0 + v1) / 2, (v1 - v0) / 2]; return [-1, 1].map((k) => { const v = mid + k * half * 2 * LANE; return [v - LANE_W, v + LANE_W]; }); }
   function slabs(): void {
     for (const [j, [p, q]] of lanes().entries()) {
       const n = Math.max(3, Math.round((u1 - u0) / 0.14));
@@ -158,27 +131,54 @@ export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, se
       }
     }
   }
-  /** Kamenné stupínky, po kterých se z cestičky sejde na schodiště vedle terasy. */
-  function links(): void {
-    for (const [side, here] of [[-1, end < 0 || o.stairs?.[0]], [1, end > 0 || o.stairs?.[1]]] as const) {
-      if (!here) continue;
-      const edge = side < 0 ? u0 : u1;
-      const floor = level(edge, 0);
-      for (const [j, [p, q]] of lanes().entries()) {
-        const low = (v: number): number => ground(Math.min(0.5, Math.max(-0.5, edge + side * 0.05)), v) + OVER;
-        const drop = floor - low((p + q) / 2);
-        const n = Math.min(3, Math.ceil(drop / 0.1) - 1);
-        for (let i = 0; i < n; i++) {
-          const y = floor - (drop * (i + 1)) / (n + 1);
-          const [a, b] = [edge + side * 0.055 * i, edge + side * 0.055 * (i + 1)];
-          const [l, r] = side < 0 ? [b, a] : [a, b];
-          const color = tint(STONE, 0.95 + 0.15 * hash(seed, i, j, 45));
-          const foot = Math.min(low(p), low(q)) - 0.03;
-          quad(at(l, q, y), at(r, q, y), at(r, p, y), at(l, p, y), color);
-          quad(at(l, q, foot), at(r, q, foot), at(r, q, y), at(l, q, y), tint(color, 0.85));
-          quad(at(r, p, foot), at(l, p, foot), at(l, p, y), at(r, p, y), tint(color, 0.8));
-          if (side > 0) quad(at(b, q, foot), at(b, p, foot), at(b, p, y), at(b, q, y), tint(color, 0.9)); else quad(at(b, p, foot), at(b, q, foot), at(b, q, y), at(b, p, y), tint(color, 0.9));
-        }
+  /** Kamenný stupínek od terénu do výšky y. */
+  function block(a: number, b: number, p: number, q: number, y: number, color: ReturnType<typeof c>): void {
+    const foot = Math.min(ground(a, p), ground(b, p), ground(a, q), ground(b, q)) - 0.03;
+    quad(at(a, q, y), at(b, q, y), at(b, p, y), at(a, p, y), color);
+    quad(at(a, q, foot), at(b, q, foot), at(b, q, y), at(a, q, y), tint(color, 0.85));
+    quad(at(b, p, foot), at(a, p, foot), at(a, p, y), at(b, p, y), tint(color, 0.8));
+    quad(at(b, q, foot), at(b, p, foot), at(b, p, y), at(b, q, y), tint(color, 0.9));
+    quad(at(a, p, foot), at(a, q, foot), at(a, q, y), at(a, p, y), tint(color, 0.9));
+  }
+  /** Schůdky od okraje e dovnitř buňky: dole cesta této buňky, nahoře floor. w je střed a half poloviční šířka. */
+  function climb(d: 'u' | 'v', e: number, into: 1 | -1, w: number, half: number, floor: number, room: number, key: number): void {
+    const low = (k: number): number => { const g = e + into * k; return d === 'u' ? T.top(cell, Math.min(0.499, Math.max(-0.499, g)), w) : T.top(cell, w, Math.min(0.499, Math.max(-0.499, g))); };
+    const drop = floor - low(0.02);
+    if (drop < 0.06 || drop > 2.2) return;
+    const n = Math.max(1, Math.min(Math.floor(room / 0.055), Math.ceil(drop / 0.1) - 1));
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [e + into * 0.055 * i, e + into * 0.055 * (i + 1)];
+      const y = floor - (drop * (i + 1)) / (n + 1);
+      if (y < low(0.055 * (i + 0.5)) + 0.01) break;
+      const color = tint(STONE, 0.95 + 0.15 * hash(seed, i, key, 45));
+      if (d === 'u') block(Math.min(a, b), Math.max(a, b), w - half, w + half, y, color); else block(w - half, w + half, Math.min(a, b), Math.max(a, b), y, color);
+    }
+  }
+  /** Kde se na okraji potkají cesty dvou buněk v různé výšce, vede nahoru pár schůdků; kde cestička narazí na řádek napříč, protáhne se k jeho cestičce. */
+  function crossings(): void {
+    const mine = PATH / 2;
+    const strip = (0.5 - mine) * plot.path;
+    // Z cestiček na vlastní terase na schodiště vedle ní.
+    if (aside && citrus) for (const [j, [p, q]] of lanes().entries()) { const edge = end < 0 ? u0 : u1; climb('u', edge + end * 0.001, end as 1 | -1, (p + q) / 2, LANE_W, level(edge, 0), PATH - 0.02, j); }
+    for (const d of ['u', 'v'] as const) for (const e of [-1, 1] as const) {
+      const spots = new Map<number, number>();
+      if (d === 'v' && aside) spots.set(strip, mine);
+      if (d === 'u' && citrus && end !== e) for (const k of [-LANE, LANE]) spots.set(k, LANE_W);
+      // Cesty, které přijdou od souseda.
+      for (const w of [-0.5 + mine, -LANE, LANE, 0.5 - mine]) { const n = T.beyond(cell, d, e, w); if (n && !spots.has(w) && T.walk(n.t, n.u, n.v)) spots.set(w, T.stairs(n.t, n.u) ? mine : LANE_W); }
+      for (const [w, half] of spots) {
+        const n = T.beyond(cell, d, e, w);
+        if (!n) continue;
+        const theirs = T.top(n.t, n.u, n.v);
+        const here = d === 'u' ? T.top(cell, e * 0.499, w) : T.top(cell, w, e * 0.499);
+        if (theirs > here) climb(d, e * 0.5, -e as 1 | -1, w, half, theirs, d === 'u' && end === e ? PATH - 0.02 : 0.45, 10 + Math.round(w * 50));
+        if (!citrus || d !== 'v' || T.stairs(cell, w)) continue;
+        // Od okraje k nejbližší cestičce.
+        const [a, b] = [Math.max(u0, w - half), Math.min(u1, w + half)];
+        if (b - a < 0.04) continue;
+        const [p, q] = e < 0 ? [-0.5, -LANE - LANE_W] : [LANE + LANE_W, 0.5];
+        const y = (u: number): number => level(u, 0) + 0.016;
+        quad(at(a, q, y(a)), at(b, q, y(b)), at(b, p, y(b)), at(a, p, y(a)), tint(STONE, 1.02 + 0.12 * hash(seed, e, Math.round(w * 50), 46)));
       }
     }
   }
@@ -191,17 +191,30 @@ export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, se
   }
 
   /** Suchá zídka podél úsečky: kameny po řádcích od terénu k půdě; out = kam kouká. */
-  const wall = (point: (t: number) => [number, number], length: number, out: [number, number], top: (t: number) => number, key: number, /** Na čem zídka stojí, když ne na terénu. */ base?: (t: number) => number, /** Kde stěna končí volným rohem; tam se dotáhne k sousední. */ ends: readonly [boolean, boolean] = [false, false]): void => {
+  const wall = (point: (t: number) => [number, number], length: number, out: [number, number], top: (t: number) => number, key: number, /** Na čem zídka stojí, když ne na terénu. */ base?: (t: number) => number, /** Jak vysoko je pole za zídkou; kde dosáhne k vršku, zídka není potřeba. */ beside?: (t: number) => number | null, /** Kde stěna končí volným rohem; tam se dotáhne k sousední. */ ends: readonly [boolean, boolean] = [false, false]): void => {
     const [[a0, b0], [a1, b1]] = [point(0), point(1)];
     const along = [(a1 - a0) / length, (b1 - b0) / length] as const;
     const low = (t: number): number => (base ? base(t) : ground(...point(t))) - 0.03;
     const n = Math.max(2, Math.round(length / 0.125));
+    /** Zadní hrana vršku, aby pod něj nebylo vidět od záhonu. */
+    const lip = (s: number, e: number, h: (t: number) => number, k: number, color: ReturnType<typeof c>): void => { const f = (t: number, y: number): V3 => { const [pu, pv] = point(t); return at(pu + out[0] * k, pv + out[1] * k, top(t) + y); }; quad(f(e, -0.02), f(s, -0.02), f(s, h(s)), f(e, h(e)), color); cap(s, h(s), k, color, false); cap(e, h(e), k, color, true); };
+    /** Boční stěna vršku, kde vedlejší kus zídky chybí nebo je jinak vysoký. */
+    const cap = (t: number, h: number, k: number, color: ReturnType<typeof c>, far: boolean): void => {
+      if (t > 0 && t < 1 && !beside) return;
+      const f = (q: number, y: number): V3 => { const [pu, pv] = point(t); return at(pu + out[0] * q, pv + out[1] * q, top(t) + y); };
+      const [a, b] = far ? [0.018, k] : [k, 0.018];
+      quad(f(a, -0.05), f(b, -0.05), f(b, h), f(a, h), color);
+    };
     for (let i = 0; i < n; i++) {
       const [s, e] = [i / n, (i + 1) / n];
-      if (Math.max(top(s) - low(s), top(e) - low(e)) < 0.07) continue;
+      if (beside && [s + 0.004, (s + e) / 2, e - 0.004].every((t) => (beside(t) ?? -Infinity) > top(t) - 0.015)) continue;
+      const tall = Math.max(top(s) - low(s), top(e) - low(e));
+      if (tall < 0.045) continue;
       // Tmavé jádro zídky, aby spárami neprosvítal svah.
       const back = ([pu, pv]: [number, number], h: number): V3 => at(pu, pv, h);
-      quad(back(point(s), low(s)), back(point(e), low(e)), back(point(e), top(e)), back(point(s), top(s)), tint(stony ? STONE : EARTH, stony ? 0.45 : 0.7));
+      quad(back(point(s), low(s)), back(point(e), low(e)), back(point(e), top(e)), back(point(s), top(s)), tint(stony ? STONE : EARTH, tall < 0.07 ? 0.95 : stony ? 0.45 : 0.7));
+      // Nízký schůdek zacelí jediná plocha, na kameny není místo.
+      if (tall < 0.07) continue;
       if (!stony) {
         // Udusaná hlína: hladká stěna mírně nakloněná do svahu, na ní je vidět, jak se dusala po vrstvách.
         const layers = Math.max(1, Math.round(Math.max(top(s) - low(s), top(e) - low(e)) / 0.07));
@@ -209,6 +222,7 @@ export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, se
         for (let r = 0; r < layers; r++) quad(f(s, r / layers), f(e, r / layers), f(e, (r + 1) / layers), f(s, (r + 1) / layers), tint(EARTH, 0.9 + 0.17 * hash(key, r, Math.round(top(0) * 20))));
         const rim = (t: number, k: number): V3 => { const [pu, pv] = point(t); return at(pu + out[0] * k, pv + out[1] * k, top(t) + 0.014); };
         quad(rim(s, 0.004), rim(e, 0.004), rim(e, -0.045), rim(s, -0.045), tint(EARTH, 1.1));
+        lip(s, e, () => 0.014, -0.045, tint(EARTH, 1.02));
         continue;
       }
       const rows = Math.max(1, Math.round((Math.max(top(s) - low(s), top(e) - low(e))) / 0.085));
@@ -223,20 +237,23 @@ export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, se
         quad(...face, color);
         // Poslední řádek má vršek z plochých kamenů.
         if (r === rows - 1) quad(f(a, y(s, k1), bump), f(b, y(e, k1), bump), f(b, y(e, k1), -0.05), f(a, y(s, k1), -0.05), tint(color, 1.15));
+        if (r === rows - 1) lip(s, e, (t) => y(t, k1) - top(t), -0.05, tint(color, 1.05));
       }
     }
   };
-  // Dolní hrana terasy a boky, kde vinice končí nebo kde vede pěšina.
+  // Zídka stojí všude, kde je stupeň výš než to, co je za jeho okrajem. Bez ní by bylo vidět pod terasu.
   const width = u1 - u0;
+  const free = [!T.joined(cell, -1), !T.joined(cell, 1)] as const;
+  const near = (d: 'u' | 'v', e: number) => (w: number): number | null => T.across(cell, d, e, Math.min(0.499, Math.max(-0.499, w)));
   for (let i = 0; i < steps; i++) {
     const [p, q] = [from(i), from(i + 1)];
-    const under = i + 1 < steps ? (t: number): number => level(u0 + width * t, i + 1) : undefined;
-    wall((t) => [u0 + width * t, q], width, [0, 1], (t) => level(u0 + width * t, i), 1 + i * 10, under, [end < 0 || !next[0], end > 0 || !next[1]]);
-    if (end > 0 || !next[1]) wall((t) => [u1, q - (q - p) * t], q - p, [1, 0], () => level(u1, i), 3 + i * 10, undefined, [true, false]);
-    if (end < 0 || !next[0]) wall((t) => [u0, p + (q - p) * t], q - p, [-1, 0], () => level(u0, i), 4 + i * 10, undefined, [false, true]);
+    const last = i + 1 === steps;
+    wall((t) => [u0 + width * t, q], width, [0, 1], (t) => level(u0 + width * t, i), 1 + i * 10, last ? undefined : (t) => level(u0 + width * t, i + 1), last ? (t) => near('v', 1)(u0 + width * t) : undefined, [free[0], free[1]]);
+    wall((t) => [u1, q - (q - p) * t], q - p, [1, 0], () => level(u1, i), 3 + i * 10, undefined, end > 0 ? undefined : (t) => near('u', 1)(q - (q - p) * t), [free[1] && last, free[1] && i === 0]);
+    wall((t) => [u0, p + (q - p) * t], q - p, [-1, 0], () => level(u0, i), 4 + i * 10, undefined, end < 0 ? undefined : (t) => near('u', -1)(p + (q - p) * t), [free[0] && i === 0, free[0] && last]);
   }
-  if (!next[2]) wall((t) => [u1 - width * t, -0.5], width, [0, -1], (t) => level(u1 - width * t, 0), 2);
-  if (citrus) links();
+  wall((t) => [u1 - width * t, -0.5], width, [0, -1], (t) => level(u1 - width * t, 0), 2, undefined, (t) => near('v', -1)(u1 - width * t), [free[1], free[0]]);
+  crossings();
   if (!aside) return;
   // Pěšina do svahu: nízké kamenné schůdky, každý začíná na terénu.
   const [p, q] = plot.path < 0 ? [-0.5, u0] : [u1, 0.5];
@@ -247,60 +264,44 @@ export function vineyardModel(m: MeshBuilder, crop: CropRule, season: Season, se
     const y = (u: number): number => Math.max(ground(u, a), ground(u, b)) + OVER;
     const color = tint(i % 2 ? walk : tint(STONE, 1.02), 0.95 + 0.1 * hash(seed, i, 8));
     quad(at(p, b, y(p)), at(q, b, y(q)), at(q, a, y(q)), at(p, a, y(p)), color);
+    // Stupínek je kvádr ze všech stran; v pokřiveném svahu jde schodiště místy i nahoru.
     quad(at(p, b, ground(p, b) - 0.02), at(q, b, ground(q, b) - 0.02), at(q, b, y(q)), at(p, b, y(p)), tint(STONE, 0.8));
+    quad(at(q, a, ground(q, a) - 0.02), at(p, a, ground(p, a) - 0.02), at(p, a, y(p)), at(q, a, y(q)), tint(STONE, 0.8));
+    quad(at(q, b, ground(q, b) - 0.02), at(q, a, ground(q, a) - 0.02), at(q, a, y(q)), at(q, b, y(q)), tint(STONE, 0.85));
+    quad(at(p, a, ground(p, a) - 0.02), at(p, b, ground(p, b) - 0.02), at(p, b, y(p)), at(p, a, y(p)), tint(STONE, 0.85));
   }
 }
 
-/** Výška půdy terasy s jedním stupněm pod bodem [px, pz]: jako terén u jejího horního kraje. */
-function terraceTop(w: World, x: number, y: number, axis: 0 | 1, px: number, pz: number): number {
-  const inside = (n: number, lo: number): number => Math.min(lo + 0.9995, Math.max(lo + 0.0005, n));
-  return Math.max(...[0, 0.5, 1].map((v) => (axis === 0 ? w.bareGround(inside(px, x), inside(y + v, y)) : w.bareGround(inside(x + v, x), inside(pz, y))))) + OVER * 2.5;
-}
 /** Na čem stojí věc uprostřed pole; null = pole je rovné, stojí na terénu. */
 export function fieldFloor(w: World, x: number, y: number): number | null {
   if (!w.fields[w.tile(x, y)]) return null;
-  const { slope, axis } = plotOf(w, x, y, false);
-  return slope ? terraceTop(w, x, y, axis, x + 0.5, y + 0.5) + 0.02 : null;
+  const { terraces, cell } = fieldsOf(w);
+  const { t } = cell(w.tile(x, y));
+  return terraces.plots.get(t)?.slope ? terraces.level(t, 0) + OVER * 1.5 + 0.02 : null;
 }
 
-/** Čtverec vinice na mapě. */
-export function plantVineyard(m: MeshBuilder, w: World, x: number, y: number, crop: CropRule, season: Season, seed: number, along: (x: number, y: number) => boolean, run?: Run): void {
-  const found = plotOf(w, x, y, along(x, y), run);
-  const plain = !terraced(crop);
-  // Obyčejné pole pěšiny nemá, ve svahu jsou to jen souvislé stupně.
-  const plot: Plot = plain ? { ...found, path: 0, cross: 0 } : found;
-  const k = w.fields[w.tile(x, y)]!;
-  // v míří ze svahu dolů.
-  const high = (i: number, j: number): number => w.bareGround(x + 0.5 + i * 0.49, y + 0.5 + j * 0.49);
-  const down = plot.axis === 0 ? (high(0, -1) >= high(0, 1) ? 1 : -1) : high(-1, 0) >= high(1, 0) ? 1 : -1;
-  // Na rovině se v neobrací, pěšina má stranu podle mapy.
-  const s = plot.slope ? down : 1;
-  const place = (u: number, v: number): [number, number] => (plot.axis === 0 ? [x + 0.5 + u, y + 0.5 + v * s] : [x + 0.5 + v * s, y + 0.5 + u]);
-  const inside = (n: number, lo: number): number => Math.min(lo + 0.9995, Math.max(lo + 0.0005, n));
-  /** Navazuje terasa bez mezery? Pěšina souseda na společné hraně ji přeruší. */
-  const same = (u: number, v: number): boolean => {
-    const [px, py] = place(u, v);
-    const [i, j] = [Math.floor(px), Math.floor(py)];
-    if (!w.isLand(i, j) || w.fields[w.tile(i, j)] !== k) return false;
-    const other = plotOf(w, i, j, along(i, j), run);
-    return other.slope === plot.slope && other.axis === plot.axis && (!plot.slope || u === 0 || plain || other.path !== -u);
-  };
-  /** Vede hned za hranou u schodiště sousedního čtverce? */
-  const stair = (u: number): boolean => { const [px, py] = place(u, 0); const [i, j] = [Math.floor(px), Math.floor(py)]; return plot.slope && !plain && w.isLand(i, j) && w.fields[w.tile(i, j)] === k && plotOf(w, i, j, along(i, j), run).path === -u; };
-  if (plain) {
+/** Čtverec pole na mapě. */
+export function plantVineyard(m: MeshBuilder, w: World, x: number, y: number, crop: CropRule, season: Season, seed: number): void {
+  const { terraces, cell } = fieldsOf(w);
+  const { t, rot } = cell(w.tile(x, y));
+  const { axis, down } = terraces.plots.get(t)!;
+  const at = (u: number, v: number, h: number): V3 => { let [p, q] = terraces.point(t, u, v); for (let i = 0; i < rot; i++) [p, q] = [q, 1 - p]; return [x + p, h, y + q]; };
+  if (!terraced(crop)) {
     const one = new MeshBuilder();
     cropModel(one, crop, season, seed);
-    m.stamp(one, x + 0.5, 0, y + 0.5, plot.axis === 0 ? 0 : Math.PI / 2, 1, (px, pz) => terraceTop(w, x, y, plot.axis, px, pz));
+    // Rostliny stojí na stupni; kudy vede řádek na mapě, rozhoduje i její otočení.
+    const turned = (axis + rot) % 2;
+    m.stamp(one, x + 0.5, 0, y + 0.5, turned ? Math.PI / 2 : 0, 1, (px, pz) => {
+      let [p, q] = [Math.min(1, Math.max(0, px - x)), Math.min(1, Math.max(0, pz - y))];
+      for (let i = 0; i < rot; i++) [p, q] = [1 - q, p];
+      return terraces.level(t, (axis === 0 ? p : q) - 0.5) + OVER * 1.5;
+    });
   }
-  vineyardModel(m, crop, season, seed, {
-    stairs: [stair(-1), stair(1)], plot, flip: (plot.axis === 0) !== (s > 0),
-    at: (u, v, h) => { const [px, pz] = place(u, v); return [px, h, pz]; },
-    ground: (u, v) => { const [px, pz] = place(u, v); return w.bareGround(inside(px, x), inside(pz, y)); },
-    next: [same(-1, 0), same(1, 0), same(0, -1), same(0, 1)],
-  });
+  vineyardModel(m, crop, season, seed, { at, terraces, cell: t, flip: (axis === 0) !== (down > 0) });
 }
 
 /** Kousek vinice na rovině pro katalog. */
 export function vineyardSample(m: MeshBuilder, crop: CropRule, season: Season, seed: number): void {
-  vineyardModel(m, crop, season, seed, { plot: { axis: 0, slope: false, path: 0 }, flip: false, at: (u, v, y) => [u, y, v], ground: () => 0, next: [true, true, true, true] });
+  const terraces = new Terraces({ cells: [0], crop: () => crop, corners: () => [0, 0, 0, 0], next: () => null });
+  vineyardModel(m, crop, season, seed, { terraces, cell: 0, flip: false, at: (u, v, y) => [u, y, v] });
 }

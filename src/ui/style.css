@@ -12,11 +12,12 @@ input[type='checkbox'] { accent-color: var(--hot); width: 16px; height: 16px; ve
 input[type='range'] { padding: 0; accent-color: var(--hot); width: 100%; }
 
 #top { top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 6px 10px; }
+@media (max-width: 1400px) { #top { column-gap: 8px; } #top button { padding-inline: 8px; } }
 .seg { display: inline-flex; align-items: center; gap: 4px; }
-#top select { width: 220px; }
+#top select { width: clamp(130px, 15vw, 220px); }
 #home { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: #453b30; color: inherit; text-decoration: none; }
 #home:hover { background: #594c3d; }
-#top .supply { gap: 14px; }
+#top .supply { gap: 10px; }
 #stock { display: flex; gap: 12px; font-variant-numeric: tabular-nums; }
 .switch { cursor: pointer; }
 body.free #stock { opacity: 0.5; }
@@ -102,6 +103,8 @@ dialog .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; mar
 dialog .row input { flex: 1; min-width: 140px; }
 dialog .row span { flex: 1; }
 dialog small { color: var(--dim); }
+dialog .saves { max-height: 38vh; overflow-y: auto; padding-right: 4px; }
+dialog .problem { color: #ff9a85; margin: 8px 0; }
 dialog li { margin: 3px 0; }
 .error { position: fixed; inset: 0; margin: auto; width: min(620px, 90vw); height: fit-content; white-space: pre-wrap; }
 /* Popis mapy se vejde mezi panely nástrojů a počasí. */

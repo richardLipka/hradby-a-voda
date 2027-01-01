@@ -1,4 +1,6 @@
 import { DIRS, LEVEL_H, MAX_LEVEL, MIN_LEVEL, OUTER_LEVEL } from './constants';
+import type { Point } from './landscape';
+import { bareRock, type Massif, massifLevels, ROCK, SQUASHED } from './massif';
 import { Rng } from './rng';
 import type { Rules } from './rules';
 import { BATTLEMENT, crestMiddle, HEIGHTS, isFort, isPassage, isWaterGate, links, riseOf } from './walls';
@@ -69,6 +71,27 @@ export function addMound(w: World, stroke: Map<number, number>, m: Mound, x: num
 /** Tvar celého tahu nad terénem, jaký byl na jeho začátku. */
 export function moundShape(w: World, base: ArrayLike<number>, stroke: Map<number, number>): Shape {
   return shapeOf(w, new Map([...stroke].map(([v, lift]) => [v, clamp(base[v]! + Math.round(lift))])));
+}
+
+// ---------------------------------------------------------------- hory, údolí, kaňony
+
+/** Velký tvar krajiny z massif.ts na čtvercové mapě; a = začátek tahu nebo střed, b = konec. */
+export function massifShape(w: World, m: Massif, a: Point, b: Point): Shaped {
+  const W = w.w + 1;
+  const verts: number[] = [];
+  for (let y = 0; y <= w.h; y++) for (let x = 0; x < W; x++) if (!w.isOuterVertex(x, y)) verts.push(y * W + x);
+  const made = massifLevels(m, verts.map((v): Point => [v % W, Math.floor(v / W)]), verts.map((v) => w.levels[v]!), a, b);
+  if (typeof made === 'string') return made;
+  const now = new Map([...made.levels].map(([i, l]) => [verts[i]!, l]));
+  const shape = shapeOf(w, now);
+  const tiles: number[] = [];
+  if (m.rock && w.rules.soils[ROCK]) {
+    const near = new Set([...now.keys()].flatMap((v) => around(v % W, Math.floor(v / W))).filter(([x, y]) => w.isLand(x, y)).map(([x, y]) => w.tile(x, y)));
+    const cells = [...near].sort((p, q) => p - q);
+    const corners = cells.map((t) => { const v = Math.floor(t / w.w) * W + (t % w.w); return [v, v + 1, v + W + 1, v + W]; });
+    tiles.push(...bareRock(corners, w.levels, now).map((i) => cells[i]!));
+  }
+  return { ...shape, ...(tiles.length > 0 ? { soil: { tiles, soil: ROCK } } : {}), ...(made.low ? { note: SQUASHED } : {}) };
 }
 
 // ---------------------------------------------------------------- koryto

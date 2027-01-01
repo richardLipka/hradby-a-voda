@@ -24,7 +24,7 @@
   :focus-visible { outline: 2px solid var(--akcent); outline-offset: 1px; }
   .radek { display: grid; grid-template-columns: 120px 1fr 42px; gap: 8px; align-items: center; margin-top: 7px; } .radek > select { grid-column: 2 / 4; }
   .radek output { text-align: right; font-variant-numeric: tabular-nums; color: var(--tlum); } input[type=range] { width: 100%; accent-color: var(--akcent); }
-  .tlacitka { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .napoveda { color: var(--tlum); font-size: 12.5px; margin: 6px 0 0; }
+  .tlacitka { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .ulozene { align-items: center; } .ulozene span { flex: 1; } .napoveda { color: var(--tlum); font-size: 12.5px; margin: 6px 0 0; }
   main { position: relative; min-width: 0; min-height: 0; } main > canvas { display: block; touch-action: none; }
   .lista { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; } .lista label, .lista button { background: #fffc; } .lista label { border: 1px solid var(--linka); border-radius: 6px; padding: 5px 9px; cursor: pointer; }
   .nastroje, .karty { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; } .nastroje button { padding: 7px 4px; } .karty { grid-template-columns: repeat(3, 1fr); margin: 12px 0; } .karty button { font-weight: 600; }
@@ -38,6 +38,7 @@
   .ikony .icon { width: 28px; height: 28px; } .velke { display: flex; justify-content: center; align-items: center; gap: 6px; width: 100%; margin-top: 8px; font-weight: 600; } .velke .icon, .upravy .icon { width: 22px; height: 22px; }
   .upravy { margin: 4px 0; padding-left: 22px; max-height: 190px; overflow-y: auto; } .upravy li { margin: 2px 0; } .upravy li::marker { color: var(--tlum); } .upravy span { display: inline-block; width: calc(100% - 66px); padding-left: 6px; } .upravy .icon { display: inline-block; vertical-align: middle; } .upravy button { padding: 0 6px; }
   #panel .field { display: grid; gap: 4px; margin-top: 7px; } #panel .segments { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 4px; } #panel [aria-pressed=true] { border-color: var(--akcent); box-shadow: inset 0 0 0 1px var(--akcent); }
+  #panel .value { display: flex; justify-content: space-between; margin-top: 7px; } #panel .segments ~ label > input[type=checkbox] { margin-right: 6px; }
   /* Dialog nové mapy je společný se hrou, tady má barvy editoru. */
   dialog { --line: var(--linka); --hot: var(--akcent); background: var(--papir); color: var(--inkoust); border: 1px solid var(--linka); border-radius: 10px; padding: 18px 20px; } dialog::backdrop { background: rgb(0 0 0 / 40%); } dialog h2 { font-size: 18px; } dialog p { margin: 0; color: var(--tlum); font-size: 12.5px; }
   dialog button[aria-pressed=true] { background: var(--akcent); border-color: var(--akcent); color: #fff; } dialog input[type=number] { font: inherit; border: 1px solid var(--linka); border-radius: 6px; padding: 5px 8px; }
