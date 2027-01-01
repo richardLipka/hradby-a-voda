@@ -1,5 +1,6 @@
 import { cutAt, type Door, doorsOf, exitsOf, houseStyle, housesMeet, inBody, noDoor, SIDES, unitTiles } from './houses';
 import { ARCADE_DEPTH, arcadeFrom, ARCADES, facadeOf, GUTTER, housePlan, insetsOf, isFlat, isMinaret, PORCH_DEEP, roofedTower } from './housePlan';
+import { roofClimbKind, roofClimbProblem } from './roofClimbs';
 import { frontKey, waterfront } from './waterfront';
 import type { World } from './world';
 
@@ -22,6 +23,8 @@ export interface Home {
   roof: Map<number, number>;
   /** Čtverce s poklopem, kterým se na střechu vylézá; každá souvislá střecha má jeden. */
   hatches: number[];
+  /** Výška přízemí, výška podlaží a odsazení zdí po podlažích. */
+  base: number; floor: number; insets: number[];
 }
 /** Kde člověk v domě je: spot je pořadí místa, −1 = uvnitř; until = tik, kdy půjde jinam. Koho na místo postavil hráč (kept), ten na něm zůstane. */
 export interface Stay { tile: number; spot: number; until: number; kept?: boolean }
@@ -93,7 +96,7 @@ function build(w: World, tiles: [number, number][]): Home {
           // Do šikmé střechy nižší části se nic neotvírá.
           if (next && next.n === k && (!isFlat(next.shape) || next.shape === 'dome' || next.shape === 'cupolas')) continue;
           if (cut) { pair('lodzie', x, y, d, 0.5 - rule.inset - 0.13, y0 + (k === 0 ? 0.05 : 0.002)); break; }
-          if (plan.shed || exits.some((e) => e.d === d)) continue;
+          if (plan.shed || p.annex || exits.some((e) => e.d === d)) continue;
           const wall = 0.5 - rule.inset;
           if (k === 0 && plan.porch?.d === d && plan.porch.tiles.has(w.tile(x, y))) { pair('podloubi', x, y, d, wall - PORCH_DEEP * 0.55, base + 0.014); continue; }
           const yard = rule.arcades && !p.tower && plan.court(x, y, d) && k >= from && k < from + ARCADES && (!holy || k === 0);
@@ -115,7 +118,7 @@ function build(w: World, tiles: [number, number][]): Home {
       }
     }
   }
-  return { id: w.tile(...tiles[0]!), tiles, capacity: Math.max(1, rooms) * houseStyle(w, w.structureAt(...tiles[0]!)!).people, spots, doors, roof, hatches: hatchesOf(w, roof) };
+  return { id: w.tile(...tiles[0]!), tiles, capacity: Math.max(1, rooms) * houseStyle(w, w.structureAt(...tiles[0]!)!).people, spots, doors, roof, hatches: hatchesOf(w, roof), base, floor: h, insets };
 }
 
 /** Smí se po střeše přejít ze čtverce na sousední? Jen tam, kde na sebe navazují a jsou stejně vysoko. */
@@ -130,9 +133,12 @@ const ROOF_STEP = 0.3;
 export function roofSteps(w: World, x: number, y: number, visit: (x: number, y: number, cost: number) => void): void {
   const roof = homeAt(w, x, y)?.roof;
   if (!roof?.has(w.tile(x, y))) return;
+  const climbs = w.clutter.size > 0;
   const straight = SIDES.map(([dx, dy]) => { const next = homeAt(w, x + dx, y + dy)?.roof; return next !== undefined && roofStep(w, roof, x, y, dx, dy, next); });
   SIDES.forEach(([dx, dy], d) => {
     if (straight[d]) visit(x + dx, y + dy, 1);
+    // Po schodišti o patro výš a zase dolů.
+    else if (climbs && ((roofClimbKind(w, x, y, d) && roofClimbProblem(w, x, y, d) === null) || (w.isLand(x + dx, y + dy) && roofClimbKind(w, x + dx, y + dy, (d + 2) % 4) && roofClimbProblem(w, x + dx, y + dy, (d + 2) % 4) === null))) visit(x + dx, y + dy, 2);
     const [ex, ey] = SIDES[(d + 1) % 4]!;
     const [i, j] = [dx + ex, dy + ey];
     const [a, b] = [homeAt(w, x + dx, y + dy)?.roof, homeAt(w, x + i, y + j)?.roof];

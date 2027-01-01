@@ -57,6 +57,13 @@ function woodFlight(m: MeshBuilder, o: Look, a: number, b: number, z0: number, z
   });
   for (const z of [lo + 0.03, hi - 0.03]) m.branch([a, h0 - 0.085, z], [b, h1 - 0.055, z], 0.03, 0.03, tint(TIMBER, 1.05), 4);
 }
+/** Dřevěné zábradlí na kamenných schodech: dva kůly zapuštěné do stupňů a mezi nimi ohlazená tyč. */
+function handrail(m: MeshBuilder, a: readonly [number, number, number], b: readonly [number, number, number]): void {
+  for (const [x, y, z] of [a, b]) { stake(m, x, z, y - 0.05, y + 0.28); lashing(m, x, y + 0.245, z, 0.034); }
+  const over = 0.06;
+  const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  m.branch([a[0] - dx * over, a[1] + 0.25 - dy * over, a[2] - dz * over], [b[0] + dx * over, b[1] + 0.25 + dy * over, b[2] + dz * over], 0.015, 0.013, tint(WOOD, 0.9), 5);
+}
 /** Rozměry výřezů, stejné jako v pravidlech světa. */
 const [ALONG, NOTCH, DEEP] = [CUT_SIZE.along.deep, CUT_SIZE.in.half, CUT_SIZE.in.deep];
 /** Obezděná nebo obedněná stěna výřezu od bodu k bodu, nahoře s lemem v rovině dlažby. */
@@ -170,6 +177,7 @@ export const QUAYSIDE: Record<string, Draw> = {
     const side = hash(o.seed, 7) < 0.5 ? 1 : -1;
     const half = Math.min((o.room ?? 0.92) / 2, Math.max(0.2, -foot * 0.6));
     stoneFlight(m, o, -half * side, half * side, 0.012, -0.28, 0, foot, foot - 0.4);
+    handrail(m, [-half * side * 0.9, -0.03, -0.255], [half * side * 0.9, foot, -0.255]);
   },
   schody_dvoje(m, o) {
     // Dvě ramena se sejdou na podestě a odtud vede společné rovně k vodě.
@@ -179,6 +187,7 @@ export const QUAYSIDE: Record<string, Draw> = {
     for (const s of [-1, 1]) stoneFlight(m, o, half * s, land * s, 0.012, -wide, 0, rest, base);
     m.box(0, 0.006 - wide / 2, land * 2, wide - 0.012, base, rest - 0.04, tint(stoneOf(o), 0.62));
     for (const s of [-1, 1]) m.box((s * land) / 2, 0.006 - wide / 2, land - 0.006, wide + 0.03, rest - 0.045, rest, tint(stoneOf(o), 1 + 0.08 * hash(o.seed, s + 3)));
+    for (const s of [-1, 1]) handrail(m, [s * half * 0.94, -0.03, -wide + 0.025], [s * (land + 0.03), rest, -wide + 0.025]);
     const down = new MeshBuilder();
     stoneFlight(down, o, 0, run, -land, land, rest, foot, base);
     m.stamp(down, 0, 0, -wide, -Math.PI / 2);
@@ -256,6 +265,7 @@ export const QUAYSIDE: Record<string, Draw> = {
     lining(m, o, false, [-0.5, ALONG], [0.5, ALONG], () => 0, foot);
     // Čelo výřezu na dolním konci; na horním se přichází z dlažby.
     lining(m, o, false, [0.5 * s, 0], [0.5 * s, ALONG], () => 0, foot);
+    handrail(m, [-0.44 * s, -0.03, 0.03], [0.44 * s, foot + 0.01, 0.03]);
   },
   schody_podel_drevo(m, o) {
     const [foot, s] = [o.foot ?? SHOWN, o.flip ? -1 : 1];
@@ -270,6 +280,8 @@ export const QUAYSIDE: Record<string, Draw> = {
   schody_zarez(m, o) {
     const foot = o.foot ?? SHOWN;
     inwardStone(m, o, NOTCH, DEEP, foot);
+    const r = (hash(o.seed, 7) < 0.5 ? 1 : -1) * (NOTCH - 0.03);
+    handrail(m, [r, -0.02, DEEP - 0.04], [r, foot + 0.02, 0.04]);
     for (const s of [-1, 1]) lining(m, o, false, [s * NOTCH, 0], [s * NOTCH, DEEP], () => 0, foot);
   },
   schody_zarez_drevo(m, o) {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { rovne } from '../render/krivka';
+import { FIELDS } from '../sim/furnish';
+import type { ToolSettings } from './tools';
 import { cropModel } from '../render/clutterModels';
 import { modelOf } from '../render/clutterView';
 import { MeshBuilder } from '../render/meshBuilder';
@@ -64,6 +66,11 @@ export function picture(rules: Rules, id: string, season: Season): string {
 
 export interface CatalogOptions { rules: Rules; season: Season; tags: string[]; selected: string; pick: (id: string) => void; filter: (tags: string[]) => void }
 
+/** Co právě dělá nástroj Vybavení nebo Plodiny: plodina má u druhu předponu CROP. */
+export function laying(s: ToolSettings): { mode: 'one' | 'area' | 'clear'; kind: string; groups: string[] } {
+  return s.tool === 'crop' ? { mode: s.cropMode, kind: CROP + s.cropKind, groups: [FIELDS] } : { mode: s.clutterMode, kind: s.clutterKind, groups: s.clutterGroups };
+}
+
 /** Štítky, mezi kterými stačí jeden; mezi skupinami musí sedět všechny. */
 export const TAG_SETS = [['vesnice', 'mesto', 'cirkev', 'nabrezi'], ['evropa', 'islam'], ['bezne', 'drahe']];
 export const tagged = (tags: string[], want: string[]): boolean => TAG_SETS.every((set) => { const w = set.filter((t) => want.includes(t)); return w.length === 0 || w.some((t) => tags.includes(t)); });
@@ -72,7 +79,7 @@ export const badges = (rules: Rules, tags: string[]): HTMLElement => el('span', 
 /** Přehled drobné zástavby po skupinách s obrázky; klepnutím se věc vybere k umístění. */
 export function clutterCatalog(dialog: HTMLDialogElement, o: CatalogOptions): void {
   let want = [...o.tags];
-  const { groups, items, crops } = o.rules.clutter;
+  const { groups, items } = o.rules.clutter;
   draw(o.rules, o.season);
   const body = el('div', { className: 'catalog' });
   const card = (id: string, name: string, note: string, tags: string[]): HTMLElement => {
@@ -81,8 +88,7 @@ export function clutterCatalog(dialog: HTMLDialogElement, o: CatalogOptions): vo
     return b;
   };
   const fill = (): void => {
-    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.rampart ? 'na ochoz hradby' : `${r.cut === 'gap' ? 'do mezery v nábřeží' : r.cut ? 'do rovné hrany nábřeží' : r.edge !== undefined ? 'na hranu nad vodou' : PLACES[r.place]}${r.stone && (r.pier || r.cut) ? ', jen na kámen' : ''}`, r.tags)) }));
-    parts.push({ name: 'Pole a záhony', cards: Object.entries(crops).filter(([, r]) => tagged(r.tags, want)).map(([id, r]) => card(CROP + id, r.name, 'táhni přes oblast', r.tags)) });
+    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.roof ? 'mezi střechy' : r.field ? 'i doprostřed pole' : r.rampart ? 'na ochoz hradby' : `${r.cut === 'gap' ? 'do mezery v nábřeží' : r.cut ? 'do rovné hrany nábřeží' : r.edge !== undefined ? 'na hranu nad vodou' : PLACES[r.place]}${r.stone && (r.pier || r.cut) ? ', jen na kámen' : ''}`, r.tags)) }));
     const shown = parts.filter((p) => p.cards.length > 0);
     body.replaceChildren(...(shown.length === 0 ? [el('p', {}, 'Tomuhle výběru štítků nic neodpovídá.')] : []), ...shown.flatMap((p) => [el('h3', {}, `${p.name} (${p.cards.length})`), el('div', { className: 'cards' }, ...p.cards)]));
     chips.forEach(([t, b]) => b.setAttribute('aria-pressed', String(want.includes(t))));

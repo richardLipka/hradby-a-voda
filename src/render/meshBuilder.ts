@@ -1,3 +1,4 @@
+import type { Jet } from './jets';
 import * as THREE from 'three';
 import { hash } from '../sim/hash';
 
@@ -16,6 +17,9 @@ export const enum Surface {
   /** Vymodelovaný kámen nebo cihla ve zdi; když je zeď nakreslená, schová se. */
   Patch,
 }
+
+/** Přičte se k povrchu plochy, na kterou nesněží. */
+export const SHELTERED = 64;
 
 /** Barva, která ví, jaký povrch se na ni má nakreslit (viz surfaces.ts). */
 type Painted = THREE.Color & { surface?: number };
@@ -78,13 +82,28 @@ export class MeshBuilder {
   private readonly uv: number[] = [];
   /** Co se do modelu nakreslilo a kolikrát; z toho se skládá popis budovy. */
   readonly marks = new Map<string, number>();
+  /** Drobnosti u zdí domu, které jde smazat: čtverec, strana a co to je. */
+  readonly trims: { x: number; y: number; d: number; h: number; name: string }[] = [];
+  /** Tekoucí prameny kašen; pohybuje jimi jets.ts. */
+  readonly jets: Jet[] = [];
+  /** Průhledné tabule skla, po trojúhelnících; kreslí je zvlášť GlassView. */
+  readonly glass: number[] = [];
+  pane(a: V3, b: V3, c: V3, d: V3): void { this.glass.push(...a, ...b, ...c, ...a, ...c, ...d); }
+  /** Kreslí se teď něco pod střechou? Takové plochy v zimě nezapadnou sněhem. */
+  sheltered = false;
+  /** Kolik čísel už model má; podle toho se pozná, co přibylo. */
+  get size(): number { return this.p.length; }
+  /** Body od pořadí from do to, po třech na vrchol. */
+  points(from: number, to = this.p.length): readonly number[] { return this.p.slice(from, to); }
+  /** Barvy vrcholů, po třech číslech na vrchol. */
+  shades(): readonly number[] { return this.c; }
   mark(what: string): void { this.marks.set(what, (this.marks.get(what) ?? 0) + 1); }
 
   tri(a: V3, b: V3, c: V3, color: THREE.Color): void {
     this.p.push(...a, ...b, ...c);
     for (let i = 0; i < 3; i++) this.c.push(color.r, color.g, color.b);
     const surface = surfaceOf(color);
-    this.s.push(surface === Surface.Wood ? grain(a, b, c) : surface === Surface.WoodWall ? Surface.Wood : surface);
+    this.s.push((surface === Surface.Wood ? grain(a, b, c) : surface === Surface.WoodWall ? Surface.Wood : surface) + (this.sheltered ? SHELTERED : 0));
   }
 
   /** Vypuklý mnohoúhelník obložený mozaikou; uv jsou souřadnice v opakujícím se obdélníku vzoru. */
@@ -210,6 +229,9 @@ export class MeshBuilder {
       this.q.push(px, y + o.q[i + 1]! * scale + (lift ? lift(px, pz) : 0), pz);
     }
     for (const v of o.uv) this.uv.push(v);
+    const at = ([px, py, pz]: V3): V3 => { const [u, v] = [x + px * co - pz * si, z + px * si + pz * co]; return [u, y + py * scale + (lift ? lift(u, v) : 0), v]; };
+    for (let i = 0; i < o.glass.length; i += 3) this.glass.push(...at([o.glass[i]!, o.glass[i + 1]!, o.glass[i + 2]!]));
+    for (const j of o.jets) this.jets.push({ a: at(j.a), b: at(j.b), up: j.up * scale });
   }
 
   /** Hotová část modelu, kterou jde později spojit s ostatními. */

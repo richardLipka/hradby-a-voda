@@ -1,12 +1,12 @@
 import type { Mosaic } from '../sim/mosaic';
 import type { Merlon } from '../sim/walls';
-import type { CutExtra, CutLook, DoorKind } from '../sim/houses';
+import type { CutExtra, CutLook, DoorKind, VineKind } from '../sim/houses';
 import type { Fill, Gully, Moat, Mound, Terraces, Trim } from '../sim/shaping';
 import type { QuayWish } from '../sim/quays';
 import type { EndLook } from '../sim/viaducts';
 import type { Land, StructureType, TreeRule } from '../sim/rules';
 
-export type ToolId = 'unit' | 'inspect' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'hill' | 'gully' | 'moat' | 'trim' | 'fill' | 'terrace' | 'smooth' | 'lake' | 'fire' | 'drain' | 'soil' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
+export type ToolId = 'unit' | 'inspect' | StructureType | 'door' | 'loggia' | 'tree' | 'rock' | 'raise' | 'lower' | 'level' | 'hill' | 'gully' | 'moat' | 'trim' | 'fill' | 'terrace' | 'smooth' | 'lake' | 'fire' | 'drain' | 'soil' | 'crop' | 'road' | 'clutter' | 'source' | 'measure' | 'culvert' | 'bridge' | 'erase';
 
 export interface ToolInfo { id: ToolId; name: string; key: string; hint: string; /** Podrobnosti, které se skládají pod Tipy. */ more?: string; brush?: boolean; /** Popis, když se nástroj na křivé síti chová jinak. */ netHint?: string }
 
@@ -35,7 +35,8 @@ export const TOOLS: ToolInfo[] = [
   { id: 'smooth', name: 'Vyhladit', key: '', hint: 'Táhni po zemi a schody i ostré hrany se uhladí.', brush: true },
   { id: 'soil', name: 'Povrch', key: 'P', hint: 'Natři zem jiným povrchem. Určuje, kolik vody se vsákne.', brush: true },
   { id: 'road', name: 'Cesty', key: 'L', hint: 'Cestu táhni myší, vede středem čtverců i šikmo a navazuje jako hradba; Shift drží rovný směr.', more: 'Dlažbou náměstí se maluje štětcem. Dlažba aspoň 3 × 3 je náměstí, užší je ulice. U mozaiky si vzor vygeneruješ a doladíš; na jedné mapě jich může ležet 24.', brush: true, netHint: 'Táhni od buňky k buňce. Kliknutím na stejnou cestu ji odstraníš.' },
-  { id: 'clutter', name: 'Vybavení', key: 'F', hint: 'Kašny, lavičky, prádlo, ploty, pole a další drobnosti. Vyber věc z katalogu a polož ji, nebo přetáhni přes oblast a nech ji vybavit náhodně.' },
+  { id: 'crop', name: 'Plodiny', key: 'E', hint: 'Vyber plodinu a táhni přes oblast. Ve svahu si každé pole samo udělá terasy, vinice a chmelnice s kamennými zídkami.', more: 'V polích se občas objeví strašák nebo nářadí a po sklizni stohy a panáky. Smažeš je jako ostatní vybavení.' },
+  { id: 'clutter', name: 'Vybavení', key: 'F', hint: 'Kašny, lavičky, prádlo, ploty a další drobnosti. Vyber věc z katalogu a polož ji, nebo přetáhni přes oblast a nech ji vybavit náhodně.' },
   { id: 'source', name: 'Pramen', key: '0', hint: 'Pramen stále přidává vodu, i když hladina stoupá.', netHint: 'Pramen stále přidává vodu, i když hladina stoupá. Druhý klik se stejnou vydatností ho odstraní.' },
   { id: 'lake', name: 'Jezero', key: '', hint: 'Klikni do prohlubně a napustí se. Světlý obrys ukazuje, kam voda sahá, červený, že tu stát nemůže.' },
   { id: 'drain', name: 'Vysušit', key: '', hint: 'Klik na vodu vypustí celé souvislé jezero, klik na pramen ho odstraní.' },
@@ -51,7 +52,7 @@ export const TOOL_GROUPS: { name: string; tools: ToolId[] }[] = [
   { name: 'Opevnění', tools: ['wall', 'tower', 'gate', 'moat', 'trim', 'fill'] },
   { name: 'Cesty a vybavení', tools: ['road', 'bridge', 'clutter'] },
   { name: 'Terén', tools: ['raise', 'lower', 'level', 'hill', 'gully', 'terrace', 'smooth'] },
-  { name: 'Krajina a voda', tools: ['soil', 'tree', 'rock', 'source', 'culvert', 'measure', 'lake', 'drain', 'fire'] },
+  { name: 'Krajina a voda', tools: ['soil', 'tree', 'crop', 'rock', 'source', 'culvert', 'measure', 'lake', 'drain', 'fire'] },
 ];
 
 export const toolInfo = (id: ToolId): ToolInfo => TOOLS.find((t) => t.id === id)!;
@@ -84,7 +85,7 @@ export interface ToolSettings {
   /** Druhy zaškrtnuté k sázení; na každé místo se z nich vylosuje jeden. */
   species: string[];
   /** Která skupina rostlin je v nabídce otevřená. */
-  treeKind: TreeRule['kind'];
+  treeKind: TreeRule['kind'] | 'vine';
   /** Sázet i do vody. */
   treeWater: boolean;
   treeSize: number | null;
@@ -99,8 +100,13 @@ export interface ToolSettings {
   houseMaterial: string;
   /** Vybavení: jedna věc, náhodně celá oblast, nebo oblast vyklidit. */
   clutterMode: 'one' | 'area' | 'clear';
-  /** Druh z clutter.json, plodina má předponu CROP. */
+  /** Druh z clutter.json. */
   clutterKind: string;
+  /** Plodiny: zaset jednu, náhodně rozmístit pole, nebo pole zrušit. */
+  cropMode: 'one' | 'area' | 'clear';
+  cropKind: string;
+  /** Popínavka, která se sází ke zdi domu; null = nástroj Rostliny sází do země. */
+  vine: VineKind | null;
   /** Kraj pro náhodné vybavení; null = podle okolních domů. */
   clutterLand: Land | null;
   /** Štítky vybrané v katalogu. */

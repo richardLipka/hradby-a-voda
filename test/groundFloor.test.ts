@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { GROUND_EXTRAS, GROUND_WINDOWS, type GroundExtra, groundLook, groundWall, type GroundWindow } from '../src/render/groundFloor';
+import { GROUND_DRESS, groundDress, GROUND_EXTRAS, GROUND_WINDOWS, type GroundExtra, groundLook, groundWall, type GroundWindow, STANDING } from '../src/render/groundFloor';
 import { segOf } from '../src/render/houseParts';
 import { MeshBuilder } from '../src/render/meshBuilder';
 import { materials, styles } from './houseHelpers';
@@ -29,9 +29,17 @@ describe('rozmanité přízemí', () => {
     }
   });
   it('na svahu není lavice ani dříví, pod arkádou nic nepřekáží a u nároží zůstane zeď', () => {
-    for (const e of ['lavice', 'polena'] as const) expect(build(null, e, 0, { low: 0.4 }).p.length).toBe(0);
-    for (const e of ['lavice', 'polena', 'operak', 'pult'] as const) expect(build(null, e, 0, { open: false }).p.length).toBe(0);
+    const standing = Object.keys(STANDING) as GroundExtra[];
+    expect(standing).toEqual(expect.arrayContaining(['lavice', 'uvaziste', 'sudy', 'kolo']));
+    for (const e of standing) expect(build(null, e, 0, { low: 0.4 }).p.length, e).toBe(0);
+    for (const e of [...standing, 'operak', 'pult'] as const) expect(build(null, e, 0, { open: false }).p.length).toBe(0);
     expect(build('mriz', 'nika', 0, { center: null }).p.length).toBe(0);
+  });
+  it('pata zdi se dům od domu liší, ale celý dům má jednu', () => {
+    const seen = new Set<string | null>();
+    for (const rule of Object.values(styles)) for (const mat of Object.values(materials)) for (let seed = 1; seed < 60; seed++) seen.add(groundDress(rule, mat, 2, seed));
+    expect([...seen].filter(Boolean).sort()).toEqual([...GROUND_DRESS].sort());
+    expect(seen.has(null)).toBe(true);
   });
   it('dům má jeden druh oken, přízemní dům a kostel zůstávají, jak byly, a využije se celý katalog', () => {
     const [seenW, seenE] = [new Set<string>(), new Set<string>()];

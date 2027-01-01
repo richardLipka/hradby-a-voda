@@ -1,16 +1,20 @@
+import * as THREE from 'three';
+import { nearestTrim, siteTrims, type Trim, trimsAround } from '../render/trims';
 import { CENTER, clutterProblem, edgeKey, fenceProblem, fieldProblem, slotKey, SLOTS } from '../sim/clutter';
 import { LEVEL_H as VYSKA, SUB } from '../sim/constants';
-import { cutAt, cutProblem, type CutExtra, type CutLook, doorAt, type DoorKind, doorProblem, nextOpening, openingAt, type Opening, isMasonry, lookFits, wayThrough } from '../sim/houses';
-import type { Land } from '../sim/rules';
+import { cutAt, cutProblem, type CutExtra, type CutLook, doorAt, type DoorKind, doorProblem, nextOpening, openingAt, type Opening, isGone, isMasonry, ARBOR, BARE_ARBOR, lookFits, trimBit, type VineKind, vineProblem, wayThrough } from '../sim/houses';
+import { bareField, dressFields } from '../sim/fieldItems';
+import type { Land, Season } from '../sim/rules';
 import { itemSpot, turnSpot } from '../sim/place';
 import { fillGap } from '../sim/stairs';
 import type { TreeState, World } from '../sim/world';
 import { smazHradbu, uklid } from './hradby';
-import { doSides, type Mapka, MAPKA } from './mapka';
+import { doSides, type Mapka, MAPKA, zeSides } from './mapka';
+import { naSit } from './obecModel';
 import { smazZMostu } from './mosty';
-import type { Obec, Osada } from './osada';
+import type { Obec, Osada, Prostranstvi } from './osada';
 import type { Dlazba } from './scena';
-import { hrana, mostNad, otocMisto, policka, prikaz } from './vrstvy';
+import { hrana, mostNad, otocMisto, otocPosun, policka, prikaz } from './vrstvy';
 
 /** Nástroje, které na síť pokládají drobnosti, rostliny a dveře. Každý jen přeloží místo v síti na čtverec mapky a pustí příkaz hry. */
 const S = MAPKA;
@@ -26,6 +30,15 @@ export interface Vec { m: Mapka; items: [number, string][]; ploty: [number, stri
 interface Misto { w: World; m: Mapka; x: number; y: number; slot: number }
 /** Kam by věc padla. Mapka s jedinou buňkou má její natočení, takže zlomky jsou rovnou souřadnice čtverce. */
 function misto(os: Osada, o: Obec, { b, u, v }: Bodik, kind: string, turn: number): Misto {
+  // Střechy domu mají správnou výšku jen na mapce, kde je dům celý.
+  const dum = os.rules.clutter.items[kind]!.roof && o.domy.has(b) ? os.mapka(os.dum(o, b)) : null;
+  if (dum) {
+    const w = os.nahraj(dum, o, true);
+    const t = policka(dum, b);
+    const [x, y] = xy(t);
+    const [p, q] = otocPosun(dovnitr(u) - 0.5, dovnitr(v) - 0.5, -dum.rot[t]!);
+    return { w, m: dum, ...itemSpot(w, kind, turn, x + 0.5 + p * 0.99, y + 0.5 + q * 0.99) };
+  }
   const m = os.mapka([b])!;
   const w = os.nahraj(m, o, true);
   const [x, y] = xy(m.pole[0]!);
@@ -51,6 +64,7 @@ export function polozVec(os: Osada, o: Obec, kde: Bodik, kind: string, turn: num
   const { w, m, x, y, slot } = p;
   const t = y * S + x;
   if (m.bunka[t]! < 0) return { proc: 'Tady síť končí.', klic: -1 };
+  const bunky = os.rules.clutter.items[kind]!.roof && o.domy.has(kde.b) ? os.dum(o, kde.b) : [kde.b];
   const dal = Math.max(1, Math.abs(x - m.x0) + Math.abs(y - m.y0) + 1);
   const { joins } = os.rules.clutter.items[kind]!;
   const minuly = minule >= 0 && Math.floor(minule / SLOTS) === m.bunka[t]! ? otocMisto(minule % SLOTS, -m.rot[t]!) : -1;
@@ -58,11 +72,11 @@ export function polozVec(os: Osada, o: Obec, kde: Bodik, kind: string, turn: num
   if (otoc) {
     if (otoc.to === null) return { proc: 'Jinam se to tady otočit nedá.', klic: -1 };
     const [from, to] = [otoc.from, otoc.to];
-    const proc = prikaz(os, o, [kde.b], () => [{ type: 'clutter', tile: t, slot: from, kind: null }, { type: 'clutter', tile: t, slot: to, kind }], dal);
+    const proc = prikaz(os, o, bunky, () => [{ type: 'clutter', tile: t, slot: from, kind: null }, { type: 'clutter', tile: t, slot: to, kind }], dal);
     return { proc, klic: klic({ ...p, slot: to }), ...(to >= CENTER ? { turn: to - CENTER } : {}) };
   }
   if (w.clutter.get(slotKey(w, x, y, slot)) === kind) return { proc: '', klic: -1 };
-  return { proc: prikaz(os, o, [kde.b], () => ({ type: 'clutter', tile: t, slot, kind }), Math.max(3, dal)), klic: klic(p) };
+  return { proc: prikaz(os, o, bunky, () => ({ type: 'clutter', tile: t, slot, kind }), Math.max(3, dal)), klic: klic(p) };
 }
 
 /** Klíč plotu na mapce jediné buňky b; k = hrana buňky. */
@@ -86,8 +100,50 @@ function poKusech(os: Osada, o: Obec, bunky: readonly number[], f: Parameters<ty
   return p.some((x) => x === null) ? null : p.find((x) => x) ?? 'Tady to nejde.';
 }
 export const osej = (os: Osada, o: Obec, bunky: readonly number[], crop: string): string | null => poKusech(os, o, bunky, (_, m) => ({ type: 'field', tiles: m.pole, crop }));
-export const uklidVybaveni = (os: Osada, o: Obec, bunky: readonly number[]): string | null => {
+/** Zaseje a občas přidá strašáka, nářadí nebo stoh; podle čísla buňky, ne políčka mapky. crop = null pole zruší. */
+export function zasej(os: Osada, o: Obec, bunky: readonly number[], crop: string | null, season: Season): string | null {
+  if (crop === null) { const pole = bunky.filter((b) => o.pole.has(b)); for (const b of pole) { o.pole.delete(b); bareField(os.rules, b, o.veci); } return pole.length > 0 ? null : 'Žádné pole tu není.'; }
+  const proc = osej(os, o, bunky, crop);
+  if (proc === null) dressFields(os.rules, season, bunky.filter((b) => o.pole.get(b) === crop).map((b) => [b, crop] as const), o.veci);
+  return proc;
+}
+/** Loubí na buňce: klíč věci, nebo −1. */
+export const loubiNa = (os: Osada, o: Obec, b: number): number => { for (let k = CENTER; k < SLOTS; k++) if (os.rules.clutter.items[o.veci.get(b * SLOTS + k) ?? '']?.arbor) return b * SLOTS + k; return -1; };
+/** Pustí po loubí popínavku; stejná ji odstraní. */
+export function osadLoubi(o: Obec, klic: number, kind: VineKind | null): null { o.veci.set(klic, kind === null || o.veci.get(klic) === ARBOR + kind ? BARE_ARBOR : ARBOR + kind); return null; }
+/** Popínavka na hradbě, věži nebo bráně; d je číslo hrany buňky. */
+function naHradbe(o: Obec, b: number, e: number, kind: VineKind | null): void {
+  const { vines = [], ...f } = o.hradby.get(b)!;
+  const l = vines.filter((v) => v.d !== e);
+  if (kind !== null) l.push({ d: e, kind });
+  o.hradby.set(b, { ...f, ...(l.length > 0 ? { vines: l.sort((p, q) => p.d - q.d) } : {}) });
+}
+/** Zasadí ke zdi popínavku; stejná ji odstraní. */
+export function popinavka(os: Osada, o: Obec, z: Zed, kind: VineKind | null): string | null {
+  const { b, e } = z;
+  if (!o.hradby.has(b)) return naDum(os, o, z, kind);
+  const ma = o.hradby.get(b)!.vines?.find((v) => v.d === e)?.kind;
+  const proc = kind === null || ma === kind ? null : popinavkaProc(os, o, z);
+  if (proc === null) naHradbe(o, b, e, ma === kind ? null : kind);
+  return proc;
+}
+const naDum = (os: Osada, o: Obec, { b, e }: Zed, kind: VineKind | null): string | null => prikaz(os, o, os.dum(o, b), (w, m) => {
+  const t = policka(m, b);
+  const side = strana(m, t, e);
+  const ma = w.structures[t]!.house!.vines?.find((v) => v.d === side)?.kind;
+  return { type: 'vine', tile: t, side, kind: ma === kind ? null : kind };
+}, 0, 5);
+export function popinavkaProc(os: Osada, o: Obec, { b, e }: Zed): string | null { if (!o.domy.has(b)) { const m = os.mapka([b])!; const t = m.pole[0]!; return vineProblem(os.nahraj(m, o, true), ...xy(t), strana(m, t, e)); } const { w, m, t } = naDome(os, o, b); return vineProblem(w, ...xy(t), strana(m, t, e)); }
+export const uklidVybaveni = (os: Osada, o: Obec, bunky: readonly number[], domy = true): string | null => {
   let n = 0;
+  // Lavice u zdí a lodě drží domy; mola zůstanou, ta patří ke vchodu z vody.
+  const dum = (b: number, strany: number[]): void => {
+    const h = o.domy.get(b);
+    if (!h) return;
+    const gone = strany.reduce((x, d) => x | trimBit('doplnek', d) | trimBit('lod', d) | trimBit('pradlo', d) | trimBit('pramice', d), h.gone ?? 0);
+    if (gone !== h.gone) { o.domy.set(b, { ...h, gone }); n++; }
+  };
+  if (domy) for (const b of bunky) { dum(b, [0, 1, 2, 3]); if (!o.domy.has(b)) for (let e = 0; e < 4; e++) { const s = os.prejdi({ b, r: 0 }, e); if (s) dum(s.b, [doSides((e + 2 + s.r) % 4)]); } }
   for (const b of bunky) {
     for (let k = 0; k < SLOTS; k++) if (o.veci.delete(b * SLOTS + k)) n++;
     for (let k = 0; k < 4; k++) if (o.ploty.delete(hrana(os, b, k))) n++;
@@ -160,6 +216,56 @@ export function vyrizni(os: Osada, o: Obec, b: number, k: number, look: CutLook 
 
 // ---------------------------------------------------------------- mazání
 
+/** Drobnosti kolem buňky pod myší; dokud se obec nezmění a myš zůstává na buňce, nehledají se znovu. */
+let kolemMysi: { o: Obec; b: number; m: Mapka; drobnosti: Trim[] } | null = null;
+/** Drobnost domu pod myší. oko je kamera, bod a y místo, kam míří; paprsek se převede do rovné mapky kolem něj. */
+export function drobnostU(os: Osada, o: Obec, p: () => Prostranstvi, { b, u, v }: Bodik, oko: readonly [number, number, number], y: number): { trim: Trim; m: Mapka; b: number; d: number } | null {
+  const vez = [...o.rybniky].find(([, r]) => r.b === b || os.prejdi({ b: r.b, r: 0 }, zeSides(r.d))?.b === b);
+  const neco = (j: number): boolean => o.domy.has(j) || o.hradby.get(j)?.vines !== undefined;
+  if (!vez && !os.g.sousedi[b]!.some(neco) && !neco(b)) return null;
+  if (kolemMysi?.o !== o || kolemMysi.b !== b) {
+    const nova = os.mapka([b], 4);
+    if (!nova) return null;
+    const w = os.svetPro(nova, o, p(), undefined, true);
+    const t = policka(nova, b);
+    const drobnosti = trimsAround(w, t % MAPKA, Math.floor(t / MAPKA), 2).filter((d) => nova.bunka[d.tile]! >= 0 && d.what !== 'rybnik' && d.what !== 'pramice');
+    const s = vez ? nova.bunka.indexOf(vez[1].b) : -1;
+    if (vez && s >= 0) drobnosti.push(...siteTrims(w, { kind: 'rybnik', style: 'prosty', x: s % MAPKA, y: Math.floor(s / MAPKA), d: (vez[1].d - nova.rot[s]! + 4) % 4, base: 0, inset: 0, desert: false, seed: vez[0], top: 0, room: [false, false], lead: 0, bare: isGone(o.domy.get(vez[0]), 'pramice') }, s));
+    kolemMysi = { o, b, m: nova, drobnosti };
+  }
+  const { m, drobnosti } = kolemMysi;
+  const t = policka(m, b);
+  const [du, dv] = otocPosun(u - 0.5, v - 0.5, -m.rot[t]!);
+  const [x, z] = [(t % MAPKA) + 0.5 + du, Math.floor(t / MAPKA) + 0.5 + dv];
+  const e = 0.02;
+  const [c, cx, cz] = [naSit(m, x, z), naSit(m, x + e, z), naSit(m, x, z + e)];
+  const [a11, a21, a12, a22] = [(cx[0] - c[0]) / e, (cx[1] - c[1]) / e, (cz[0] - c[0]) / e, (cz[1] - c[1]) / e];
+  const det = a11 * a22 - a12 * a21 || 1;
+  const [gx, gz] = [oko[0] - c[0], oko[2] - c[1]];
+  const hit = new THREE.Vector3(x, y, z);
+  const from = new THREE.Vector3(x + (a22 * gx - a12 * gz) / det, oko[1], z + (a11 * gz - a21 * gx) / det);
+  const ray = new THREE.Ray(from, hit.clone().sub(from).normalize());
+  const trim = nearestTrim(drobnosti, ray, hit);
+  if (!trim) return null;
+  const naRybniku = trim.what === 'rybnik' || trim.what === 'pramice';
+  return { trim, m, b: naRybniku ? vez![0] : m.bunka[trim.tile]!, d: naRybniku ? 0 : (trim.side + m.rot[trim.tile]!) % 4 };
+}
+/** Uklidí drobnost; molo zmizí hned, ne až při další obchůzce břehu. */
+export function smazDrobnost(os: Osada, o: Obec, { trim: { what, side }, m, b, d: strana }: NonNullable<ReturnType<typeof drobnostU>>): string | null {
+  if (what === 'popinavka' && o.hradby.has(b)) { naHradbe(o, b, zeSides(strana), null); return null; }
+  if (what === 'popinavka') { const { vines, ...h } = o.domy.get(b)!; const zbyle = vines?.filter((v) => v.d !== strana); o.domy.set(b, { ...h, ...(zbyle?.length ? { vines: zbyle } : {}) }); return null; }
+  for (const c of what === 'molo' || what === 'rybnik' || what === 'pramice' ? os.dum(o, b) : [b]) {
+    // Molo zmizí z celé strany domu a každá buňka ji má natočenou po svém.
+    const t = what === 'molo' ? m.bunka.indexOf(c) : -1;
+    const d = t >= 0 ? (side + m.rot[t]!) % 4 : strana;
+    const { shore, ...h } = o.domy.get(c)!;
+    const zbyle = shore?.filter((e) => what !== 'molo' || e.d !== d || e.kind === 'kolo');
+    o.domy.set(c, { ...h, gone: (h.gone ?? 0) | trimBit(what, d), ...(zbyle?.length ? { shore: zbyle } : {}) });
+  }
+  if (what === 'rybnik') o.rybniky.delete(b);
+  return null;
+}
+
 /** Věc nebo plot co nejblíž místu, na které se ukazuje. */
 export function vecU(os: Osada, o: Obec, { b, u, v }: Bodik): { co: 'veci' | 'ploty'; klic: number; k: number } | null {
   const [x, y] = [u - 0.5, v - 0.5];
@@ -173,12 +279,14 @@ export function vecU(os: Osada, o: Obec, { b, u, v }: Bodik): { co: 'veci' | 'pl
 }
 export function smazVec(os: Osada, o: Obec, b: number, t: NonNullable<ReturnType<typeof vecU>>): string | null {
   if (t.co === 'ploty') { o.ploty.delete(t.klic); return null; }
+  // Schodiště mezi střechami patří domu, mapka proto musí být celého domu a strana je v ní natočená.
+  if (o.domy.has(b)) return o.veci.delete(t.klic) ? null : 'Tady nic není.';
   return prikaz(os, o, [b], (_, m) => ({ type: 'clutter', tile: m.pole[0]!, slot: t.k, kind: null }), 3);
 }
 /** Smaže, co na buňce je: vybavení, stavbu, most, rostliny, nakonec cestu. naMost = myš míří na mostovku. */
 export function smazBunku(os: Osada, o: Obec, b: number, cely: boolean, naMost: boolean): string | null {
   const most = mostNad(o, b);
-  const veci = uklidVybaveni(os, o, [b]) === null;
+  const veci = uklidVybaveni(os, o, [b], false) === null;
   if (o.hradby.has(b)) { smazHradbu(os, o, b); return null; }
   if (o.domy.has(b)) { os.smaz(o, b, cely); uklid(os, o); return null; }
   if (most && naMost) return smazZMostu(os, o, b);

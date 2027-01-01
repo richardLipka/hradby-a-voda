@@ -7,11 +7,17 @@ import { groundDoor, isPassage, links } from '../src/sim/walls';
 import { type BuildSpec, type MapFile, World } from '../src/sim/world';
 import { rozvrhni, VYCHOZI_DOMY } from '../src/sit/domy';
 import { type Mrizka, PREDVOLBY, vytvor } from '../src/sit/generator';
-import { otoc, postavHradbu, prepni, prohod, smazHradbu, stavba, stavby } from '../src/sit/hradby';
+import { loubiNa, osadLoubi, polozVec, popinavka, popinavkaProc } from '../src/sit/pokladani';
+import { nactiHradby, otoc, postavHradbu, prepni, prohod, smazHradbu, stavba, stavby } from '../src/sit/hradby';
 import { ObecModel } from '../src/sit/obecModel';
 import { opevni, prstenec } from '../src/sit/opevneni';
 import { DOOR_NONE } from '../src/sim/walls';
 import { kopieObce, MAPKA, type Obec, Osada, prazdna, SMES, zapis } from '../src/sit/osada';
+import { houseModel } from '../src/render/houseModel';
+import { MeshBuilder } from '../src/render/meshBuilder';
+import { homeAt, roofSteps } from '../src/sim/homes';
+import { unitTiles } from '../src/sim/houses';
+import { policka } from '../src/sit/vrstvy';
 import { rules } from './helpers';
 
 afterEach(zrusKrivku);
@@ -194,5 +200,69 @@ describe('hradby na obecné síti', () => {
     expect(postavHradbu(os, o, 20, 'gate', { size: 0 })).toBeNull();
     expect(os.poloz(o, 20, 'kocici')).toBeNull();
     expect(os.nacti({ hradby: [[1e9, 0, { type: 'wall' }], [3, 7, {}], [3, 0, { type: 'house' }], null, [4, 0, { type: 'bridge', size: 1 }]] })).toEqual(prazdna());
+  });
+});
+
+describe('popínavky na síti', () => {
+  it('na hradbě i na loubí se zasadí, uloží, načtou, nakreslí a smažou; přestavba zdi je nechá', () => {
+    const g = vytvor({ ...PREDVOLBY[Object.keys(PREDVOLBY)[1]!]!, velikost: 5 } as Parameters<typeof vytvor>[0]);
+    const os = new Osada(g, rules);
+    const o = prazdna();
+    const i = g.quads.findIndex((_, b) => postavHradbu(os, o, b, 'wall', { thick: 1, high: 1 }) === null);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const e = [0, 1, 2, 3].filter((k) => popinavkaProc(os, o, { b: i, e: k, k: 0 }) === null);
+    expect(e.length).toBeGreaterThan(0);
+    for (const k of e) expect(popinavka(os, o, { b: i, e: k, k: 0 }, 'vistarie')).toBeNull();
+    expect(o.hradby.get(i)!.vines!.map((v) => v.d)).toEqual(e);
+    // Ať je mapka natočená jakkoli, rostlina zůstane na své hraně.
+    for (let rot = 0; rot < 4; rot++) expect(otoc(o.hradby.get(i)!, rot).vines).toHaveLength(e.length);
+    const again = prazdna();
+    nactiHradby(os, again, JSON.parse(JSON.stringify(zapis(o).hradby)));
+    expect(again.hradby.get(i)!.vines).toEqual(o.hradby.get(i)!.vines);
+    expect(postavHradbu(os, o, i, 'wall', { thick: 1, high: 3 })).toBeNull();
+    expect(o.hradby.get(i)!.vines).toHaveLength(e.length);
+    for (const k of e) popinavka(os, o, { b: i, e: k, k: 0 }, 'vistarie');
+    expect(o.hradby.get(i)!.vines).toBeUndefined();
+    const c = g.quads.findIndex((_, b) => b !== i && polozVec(os, o, { b, u: 0.5, v: 0.5 }, 'loubi_prouti', 0, false).proc === null);
+    const klic = loubiNa(os, o, c);
+    expect(klic).toBeGreaterThanOrEqual(0);
+    osadLoubi(o, klic, 'ruze'); expect(o.veci.get(klic)).toBe('loubi_ruze');
+    osadLoubi(o, klic, 'ruze'); expect(o.veci.get(klic)).toBe('loubi_prouti');
+  });
+
+  it('schodiště mezi plochými střechami se na síti položí, nakreslí, projde se po něm a smaže se', () => {
+    const g = vytvor({ ...PREDVOLBY['Trochu křivá']!, velikost: 6 });
+    const os = new Osada(g, rules);
+    let hotovo = 0;
+    for (let i = 0; i < g.quads.length && hotovo < 4; i++) for (let e = 0; e < 4 && hotovo < 4; e++) {
+      const j = os.prejdi({ b: i, r: 0 }, e)?.b;
+      if (j === undefined || !os.mapka([i, j])) continue;
+      const o = prazdna();
+      const dum = (b: number, n: number): void => { o.domy.set(b, { style: 'poustni_hrad', floors: Array<string>(n).fill('kamen'), unit: 1 }); };
+      dum(i, 2); dum(j, 3);
+      if (os.dum(o, i).length !== 2) continue;
+      // Vyšší díl může mít i špičatou střechu, na tu se nechodí.
+      const celek = os.mapka(os.dum(o, i))!;
+      const pi = policka(celek, i);
+      if (homeAt(os.nahraj(celek, o, true), pi % MAPKA, Math.floor(pi / MAPKA))!.roof.size !== 2) continue;
+      const [u, v] = [[0.5, 0.1], [0.9, 0.5], [0.5, 0.9], [0.1, 0.5]][e]!;
+      const { proc, klic } = polozVec(os, o, { b: i, u: u!, v: v! }, 'schody_strecha_kamen', 0, false);
+      expect(proc, `buňka ${i}, strana ${e}`).toBeNull();
+      expect(Math.floor(klic / 8)).toBe(i);
+      expect([...o.veci]).toEqual([[klic, 'schody_strecha_kamen']]);
+      // Patří ke společné zdi, i když je mapka domu natočená jinak.
+      expect(klic % 8).toBe((e + 3) % 4);
+      const m = os.mapka(os.dum(o, i))!;
+      const w = os.nahraj(m, o, true);
+      const t = policka(m, i);
+      const visited: number[] = [];
+      roofSteps(w, t % MAPKA, Math.floor(t / MAPKA), (x, y) => { visited.push(m.bunka[y * MAPKA + x]!); });
+      expect(visited).toContain(j);
+      const b = new MeshBuilder();
+      houseModel(b, w, unitTiles(w, t % MAPKA, Math.floor(t / MAPKA)));
+      expect(b.marks.get('schody_strecha')).toBe(1);
+      hotovo++;
+    }
+    expect(hotovo).toBe(4);
   });
 });

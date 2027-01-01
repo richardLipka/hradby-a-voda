@@ -1,4 +1,5 @@
 import { climbSpot } from '../sim/climbs';
+import { roofClimbSpot } from '../sim/roofClimbs';
 import { MosaicAtlas, tileMaterial } from './mosaicAtlas';
 import { isPassage, isWaterGate, waterGateTop } from '../sim/walls';
 import * as THREE from 'three';
@@ -499,7 +500,7 @@ export class View {
       // Simulace běží po krocích, obraz ji plynule dohání.
       const k = 1 - Math.exp(-dt * 18);
       // Na schodišti u hradby obraz obejde schody, i když jednotka přechází přímo.
-      const stairs = climbSpot(this.world, u.x, u.y);
+      const stairs = u.roof ? roofClimbSpot(this.world, u.x, u.y) : climbSpot(this.world, u.x, u.y);
       const [ax, az] = [(stairs?.x ?? u.x) - v.root.position.x, (stairs?.y ?? u.y) - v.root.position.z];
       v.root.position.x += ax * k;
       v.root.position.z += az * k;

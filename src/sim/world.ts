@@ -7,9 +7,11 @@ import {
 } from './constants';
 import { findPath } from './path';
 import { climbsAt, climbSpot } from './climbs';
+import { bareField, dressFields } from './fieldItems';
+import { roofClimbSpot } from './roofClimbs';
 import { flipInner, INNER_AUTO, innerShift, orientInner } from './innerWalk';
 import { rampartProblem } from './ramparts';
-import { centerItem, CENTER, type ClutterKinds, clutterProblem, edgeAt, edgeKey, fenceCost, fenceProblem, fieldProblem, hasClutter, itemCost, itemRule, SLOTS } from './clutter';
+import { centerItem, CENTER, type ClutterKinds, clutterProblem, edgeAt, edgeKey, fenceCost, fenceProblem, fieldProblem, hasClutter, itemCost, itemRule, onTerraces, SLOTS } from './clutter';
 import { type Area, furnish, type FurnishWish } from './furnish';
 import { type Basin, drain, dryOut, type Pool, poolAt, pour, resetBalance } from './lakes';
 import { Rng } from './rng';
@@ -24,7 +26,7 @@ import {
 import { hash } from './hash';
 import { choosePost, fits, type Floor, postsAt, takes } from './posts';
 import { type Home, homeAt, peopleIn, roofAt, roofSteps, spotOf, type Stay, threshold } from './homes';
-import { type Eaves, HOUSE_FLAGS, type CutExtra, type CutLook, cutAt, cutProblem, inBody, churchBody, type Door, type DoorKind, doorProblem, shapesOf, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
+import { type Eaves, HOUSE_FLAGS, type CutExtra, type CutLook, cutAt, cutProblem, inBody, churchBody, type Door, type DoorKind, doorProblem, type VineKind, vineProblem, ARBOR, arborSlot, BARE_ARBOR, type Vine, shapesOf, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse, isGone, trimBit, type TrimKind } from './houses';
 import { fillGap, gapOf, type Stair, stairHeight, stairOf } from './stairs';
 import { baseOf, edgeOf, pierAt } from './edges';
 import { bevelAt, bevelHeight, isQuay, NO_QUAY, onBevel, quayLevels, type QuayWish, stepBetween } from './quays';
@@ -52,6 +54,8 @@ export interface Structure extends WallSpec {
   door: number;
   /** Posun od hlavního čtverce u staveb přes víc čtverců. */
   at: [number, number];
+  /** Hradba, věž a brána: popínavky na stranách čtverce; dům je má u sebe. */
+  vines?: Vine[];
   /** Jen dům: zástavba a podlaží. */
   house?: HouseTile;
 }
@@ -141,6 +145,11 @@ export type Command =
   /** Přebarví celé domy; null = barvu si dům vybere sám. */
   /** Dveře do zdi domu na straně side v podlaží floor; null ruční volbu zruší. */
   | { type: 'houseDoor'; tile: number; side: number; floor: number; kind: DoorKind | null; /** Tvar otvoru; bez něj ho vybere dům. */ shape?: string }
+  /** Uklidí drobnost, kterou si dům přidal sám: lavici u zdi, loď, molo nebo prádlo. */
+  | { type: 'trim'; tile: number; side: number; what: TrimKind }
+  /** Popínavka u paty zdi; null ji odstraní. */
+  /** Popínavka ke zdi na straně side; side −1 = na loubí uprostřed čtverce. */
+  | { type: 'vine'; tile: number; side: number; kind: VineKind | null }
   /** Vyřízne z domu blok, nad kterým je patro, nebo ho zase zazdí; look a extras null = podle zástavby. */
   | { type: 'cut'; tile: number; floor: number; on: boolean; look?: CutLook | null; extras?: CutExtra[] | null; free?: boolean }
   /** Změní ozdoby celých domů; null = vybere si je dům sám. */
@@ -149,7 +158,8 @@ export type Command =
   | { type: 'clutter'; tile: number; slot: number; kind: string | null }
   /** Plot nebo branka na hrany; null je zboří. */
   | { type: 'fence'; edges: number[]; kind: string | null }
-  | { type: 'field'; tiles: number[]; crop: string | null }
+  /** dress = občas přidá strašáka, nářadí nebo stoh. */
+  | { type: 'field'; tiles: number[]; crop: string | null; dress?: boolean }
   /** Náhodně vybaví oblast. */
   | ({ type: 'furnish' } & Area & FurnishWish)
   /** Odnese z oblasti drobnosti, ploty i pole. */
@@ -1406,6 +1416,13 @@ export class World {
     };
   }
 
+  /** S obdobím se mění věci v polích a popínavky na domech. */
+  private turnSeason(season: Season): void {
+    const cells = [...this.fields].flatMap((k, t): [number, string][] => (k > 0 ? [[t, this.cropIds[k - 1]!]] : []));
+    if (dressFields(this.rules, season, cells, this.clutter, true)) this.rev.clutter++;
+    if (this.structures.some((s) => s?.house?.vines ?? s?.vines)) this.rev.structures++;
+  }
+
   /** Co zakryla stavba nebo most, zmizí. */
   private tidyClutter(): void {
     if (this.clutter.size === 0 && this.fences.size === 0 && !this.fields.some((k) => k > 0)) return;
@@ -1710,7 +1727,7 @@ export class World {
 
   /** Výška nohou jednotky; kdo ve věži zůstane stát, vyjde až nahoru. */
   unitHeight(u: Unit, x = u.x, y = u.y): number {
-    if (u.roof && !u.home) { const h = roofAt(this, Math.floor(x), Math.floor(y)); if (h !== null) return h; }
+    if (u.roof && !u.home) { const h = roofClimbSpot(this, x, y)?.h ?? roofAt(this, Math.floor(x), Math.floor(y)); if (h !== null) return h; }
     if (u.home) return spotOf(this, u.home)?.h ?? unitBase(this, u.home.tile % this.w, Math.floor(u.home.tile / this.w));
     const stairs = climbSpot(this, x, y);
     if (stairs) return stairs.h;
@@ -1881,19 +1898,23 @@ export class World {
       case 'field': {
         const k = c.crop === null ? 0 : this.cropIds.indexOf(c.crop) + 1;
         if (c.crop !== null && k === 0) break;
+        const sown: [number, string][] = [];
         for (const t of c.tiles) {
           if (this.fields[t] === k) continue;
           const why = k === 0 || this.fields[t]! > 0 ? null : fieldProblem(this, t % this.w, Math.floor(t / this.w));
           if (why) { this.events.push({ tile: t, text: why }); continue; }
           this.fields[t] = k;
+          if (k === 0 || onTerraces(this, c.crop)) bareField(this.rules, t, this.clutter);
+          if (k > 0) sown.push([t, c.crop!]);
           this.rev.clutter++;
         }
+        if (c.dress) dressFields(this.rules, this.climate.season, sown, this.clutter);
         break;
       }
       case 'furnish': case 'tidy': {
         const area = { x0: Math.max(1, Math.min(c.x0, c.x1)), y0: Math.max(1, Math.min(c.y0, c.y1)), x1: Math.min(this.w - 2, Math.max(c.x0, c.x1)), y1: Math.min(this.h - 2, Math.max(c.y0, c.y1)) };
         if (c.type === 'furnish') furnish(this, area, c);
-        else for (let y = area.y0; y <= area.y1; y++) for (let x = area.x0; x <= area.x1; x++) this.clearClutter(x, y);
+        else for (let y = area.y0; y <= area.y1; y++) for (let x = area.x0; x <= area.x1; x++) { this.clearClutter(x, y); this.clearTrims(x, y); }
         this.rev.clutter++;
         break;
       }
@@ -1923,7 +1944,7 @@ export class World {
             if (old && old.type !== 'wall') this.removeStructure(p);
             if (this.trees[p]!.length > 0) { this.trees[p] = []; this.rev.trees++; }
             const culvert = c.structure === 'wall' && this.over[p] === 0 && (c.culvert ?? old?.culvert ?? false);
-            this.structures[p] = { ...spec, type: c.structure, ruined, wet: 0, open: c.structure === 'bridge', culvert, auto, round, door: c.spec?.door ?? DOOR_AUTO, ...(c.spec?.roof !== undefined && canRoof(c.structure, spec.size) ? { roof: c.spec.roof } : {}), at: [(p % this.w) - x, Math.floor(p / this.w) - y] };
+            this.structures[p] = { ...spec, type: c.structure, ruined, wet: 0, open: c.structure === 'bridge', culvert, auto, round, ...(c.structure === 'wall' && old?.type === 'wall' && old.vines ? { vines: old.vines } : {}), door: c.spec?.door ?? DOOR_AUTO, ...(c.spec?.roof !== undefined && canRoof(c.structure, spec.size) ? { roof: c.spec.roof } : {}), at: [(p % this.w) - x, Math.floor(p / this.w) - y] };
           }
           for (const p of tiles) this.changedStructure(p % this.w, Math.floor(p / this.w));
           for (const p of tiles) this.followWalls(p % this.w, Math.floor(p / this.w));
@@ -2059,6 +2080,35 @@ export class World {
         if (c.kind !== null) doors.push({ d: c.side, k: c.floor, kind: c.kind, ...(c.shape !== undefined && Object.hasOwn(shapesOf(c.kind), c.shape) ? { shape: c.shape } : {}) });
         if (doors.length > 0) h.doors = doors.sort((a, b) => a.k - b.k || a.d - b.d); else delete h.doors;
         this.rev.structures++;
+        break;
+      }
+      case 'vine': {
+        const [x, y] = [c.tile % this.w, Math.floor(c.tile / this.w)];
+        if (c.side < 0) {
+          const key = arborSlot(this, x, y);
+          if (key < 0) { this.events.push({ tile: c.tile, text: 'Tady žádné loubí není.' }); break; }
+          this.clutter.set(key, c.kind === null ? BARE_ARBOR : ARBOR + c.kind);
+          this.rev.clutter++;
+          break;
+        }
+        const s = this.structures[c.tile];
+        const h = s?.house ?? s;
+        const why = h && c.kind === null ? null : vineProblem(this, x, y, c.side);
+        if (!h || why) { this.events.push({ tile: c.tile, text: why! }); break; }
+        const vines = (h.vines ?? []).filter((v) => v.d !== c.side);
+        if (c.kind !== null) vines.push({ d: c.side, kind: c.kind });
+        if (vines.length > 0) h.vines = vines.sort((a, b) => a.d - b.d); else delete h.vines;
+        this.rev.structures++;
+        break;
+      }
+      case 'trim': {
+        if (c.what === 'popinavka') { this.perform({ type: 'vine', tile: c.tile, side: c.side, kind: null }); break; }
+        if (!this.structures[c.tile]?.house || isGone(this.structures[c.tile]!.house, c.what, c.side)) break;
+        // Mola a věci na rybníku platí pro celý dům, jinak by si je hned postavil o čtverec vedle.
+        const whole = c.what === 'molo' || c.what === 'pramice' || c.what === 'rybnik';
+        for (const [x, y] of whole ? unitTiles(this, c.tile % this.w, Math.floor(c.tile / this.w)) : [[c.tile % this.w, Math.floor(c.tile / this.w)] as const]) { const h = this.structureAt(x, y)!.house!; h.gone = (h.gone ?? 0) | trimBit(c.what, c.side); }
+        this.rev.structures++;
+        if (c.what === 'molo' || c.what === 'rybnik') this.updateShores(true);
         break;
       }
       case 'cut': {
@@ -2285,6 +2335,7 @@ export class World {
         this.rev.units++;
         break;
       case 'climate':
+        if (c.change.season && c.change.season !== this.climate.season) this.turnSeason(c.change.season);
         this.climate = climateOf({ ...this.climate, ...c.change });
         if (this.climate.season !== 'winter' && this.trodden) { this.tracks.fill(0); this.trodden = false; }
         break;
@@ -2346,7 +2397,12 @@ export class World {
         break;
       case 'erase':
         if (c.clutterOnly) {
-          for (const t of c.tiles) if (this.isLand(t % this.w, Math.floor(t / this.w)) && this.clearClutter(t % this.w, Math.floor(t / this.w))) this.rev.clutter++;
+          for (const t of c.tiles) {
+            const [x, y] = [t % this.w, Math.floor(t / this.w)];
+            if (!this.isLand(x, y)) continue;
+            if (this.clearClutter(x, y)) this.rev.clutter++;
+            this.clearTrims(x, y);
+          }
           break;
         }
         for (const t of c.tiles) this.erase(t, c.whole);
@@ -2482,6 +2538,20 @@ export class World {
     for (let d = 0; d < 4; d++) this.fences.delete(edgeKey(this, x, y, d));
     this.fields[t] = 0;
     return any;
+  }
+
+  /** Uklidí i to, co si na čtverec přidaly domy samy: lavice u zdí, lodě a prádlo. Mola zůstanou, ta patří ke vchodu z vody. */
+  private clearTrims(x: number, y: number): void {
+    const clear = (i: number, j: number, sides: number[]): void => {
+      const h = this.isLand(i, j) ? this.structureAt(i, j)?.house : undefined;
+      if (!h) return;
+      const gone = sides.reduce((g, d) => g | trimBit('doplnek', d) | trimBit('lod', d) | trimBit('pradlo', d) | trimBit('pramice', d), h.gone ?? 0);
+      if (gone === h.gone) return;
+      h.gone = gone;
+      this.rev.structures++;
+    };
+    clear(x, y, [0, 1, 2, 3]);
+    if (!this.structureAt(x, y)) SIDES.forEach(([dx, dy], d) => clear(x + dx, y + dy, [(d + 2) % 4]));
   }
 
   private erase(t: number, whole = false): void {
@@ -2779,7 +2849,7 @@ export class World {
   }
 
   /** Domům u vody přidá nebo vezme mlýnské kolo a molo, kolům náhon a rybníkům molo s pramicí. */
-  private updateShores(): void {
+  private updateShores(ponds = false): void {
     for (const { tile, shore } of shoreChanges(this)) {
       const h = this.structures[tile]!.house!;
       if (shore.length > 0) h.shore = shore; else delete h.shore;
@@ -2787,7 +2857,7 @@ export class World {
     }
     if (settleRaces(this)) this.rev.structures++;
     // Rybník se pozná, až se voda uklidní.
-    if (this.tick % 150 === 130 && pondPiers(this)) this.rev.structures++;
+    if ((ponds || this.tick % 150 === 130) && pondPiers(this)) this.rev.structures++;
   }
 
   /** V zimě při mrazu padá místo deště sníh. */
@@ -3051,7 +3121,7 @@ export class World {
       const dx = gx - u.x;
       const dy = gy - u.y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      const go = speed * dt * (!u.up && this.depthAt(u.x, u.y) > 0.05 && this.deckAt(u.x, u.y) === null ? 0.5 : 1) * (climbSpot(this, u.x, u.y) ? 0.25 : 1);
+      const go = speed * dt * (!u.up && this.depthAt(u.x, u.y) > 0.05 && this.deckAt(u.x, u.y) === null ? 0.5 : 1) * ((u.roof ? roofClimbSpot(this, u.x, u.y) : climbSpot(this, u.x, u.y)) ? 0.25 : 1);
       if (d <= go) { u.x = gx; u.y = gy; u.up = nextUp; u.path.shift(); } else {
         u.heading = [dx / d, dy / d];
         const from = this.tile(Math.floor(u.x), Math.floor(u.y));

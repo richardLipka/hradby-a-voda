@@ -1,10 +1,12 @@
 import { spanOf } from '../sim/bridges';
 import { DIRS } from '../sim/constants';
 import { flipped, INNER_AUTO, orient } from '../sim/innerWalk';
+import { cleanVines, type Vine } from '../sim/houses';
 import { DOOR_AUTO, footprint, structure, WIDE_WATER_GATE } from '../sim/walls';
 import type { BuildSpec, Structure, World } from '../sim/world';
 import { MAPKA, type Misto } from './mapka';
 import type { Obec, Osada } from './osada';
+import { doSides } from './mapka';
 import { pred as stav, vratZmeny } from './vrstvy';
 
 /**
@@ -18,6 +20,8 @@ export interface Dil {
   rot: number;
   /** Posun od hlavní buňky, stejný jako ve hře. */
   at: [number, number];
+  /** Popínavky na hranách buňky; d je číslo hrany, na natočení mapky tedy nezáleží. */
+  vines?: Vine[];
   /** Společné všem buňkám stavby; nemění se, úprava ho vždycky nahradí novým. */
   s: Structure;
 }
@@ -25,7 +29,12 @@ type Druh = 'wall' | 'tower' | 'gate' | 'bridge';
 const S = MAPKA;
 
 /** Stavba, jak vypadá na mapce, kde má buňka natočení rot. */
-export function otoc({ s, at, rot: puvodni }: Dil, rot: number): Structure {
+export function otoc(dil: Dil, rot: number): Structure {
+  const out = otocStavbu(dil, rot);
+  if (dil.vines) out.vines = dil.vines.map((v) => ({ ...v, d: doSides((v.d - rot + 4) % 4) })).sort((a, b) => a.d - b.d);
+  return out;
+}
+function otocStavbu({ s, at, rot: puvodni }: Dil, rot: number): Structure {
   const q = (rot - puvodni + 4) % 4;
   if (q === 0) return { ...s, at };
   const kolem = ([x, y]: readonly [number, number]): [number, number] => { let v: [number, number] = [x, y]; for (let i = 0; i < q; i++) v = [v[1], -v[0] || 0]; return v; };
@@ -116,7 +125,7 @@ export function postavHradbu(os: Osada, o: Obec, i: number, type: Druh, { napric
     const old = o.hradby.get(i);
     if (s.inner !== undefined) s.inner = old?.s.inner ?? INNER_AUTO;
     const nove: Structure = { ...s, at: [0, 0] };
-    for (const c of cast) o.hradby.set(c.b, { hlavni: cast.find((k) => k.at[0] === 0 && k.at[1] === 0)!.b, rot: c.rot, at: c.at, s: nove });
+    for (const c of cast) o.hradby.set(c.b, { hlavni: cast.find((k) => k.at[0] === 0 && k.at[1] === 0)!.b, rot: c.rot, at: c.at, s: nove, ...(type === 'wall' && o.hradby.get(c.b)?.vines ? { vines: o.hradby.get(c.b)!.vines! } : {}) });
     vratZmeny(os, m, o, w, n, bylo);
     os.zaplat(o, w);
     prevezmi(os, o, w, m.bunka, druhy, cast.map((c) => c.b));
@@ -174,10 +183,12 @@ export function uklid(os: Osada, o: Obec): number {
   return n;
 }
 
+/** Popínavky na všech buňkách stavby: buňka, hrana a druh. */
+const popinavkyStavby = (o: Obec, i: number): [] | [[number, number, string][]] => { const l = stavba(o, i).flatMap((b) => (o.hradby.get(b)!.vines ?? []).map((v): [number, number, string] => [b, v.d, v.kind])); return l.length > 0 ? [l] : []; };
 /** Co structure() doplní samo, se neukládá, aby se město vešlo do adresy stránky. */
 const SAMO: Partial<Structure> = { ruined: false, wet: 0, open: false, culvert: false, auto: false, size: 0, dir: 0, door: DOOR_AUTO };
-export const zapisHradeb = (o: Obec): [number, number, Partial<Structure>][] => [...o.hradby].filter(([b, d]) => d.hlavni === b)
-  .map(([b, d]) => [b, d.rot, Object.fromEntries(Object.entries(d.s).filter(([k, x]) => k !== 'at' && x !== SAMO[k as keyof Structure])) as Partial<Structure>]);
+export const zapisHradeb = (o: Obec): [number, number, Partial<Structure>, ([number, number, string][])?][] => [...o.hradby].filter(([b, d]) => d.hlavni === b)
+  .map(([b, d]) => [b, d.rot, Object.fromEntries(Object.entries(d.s).filter(([k, x]) => k !== 'at' && x !== SAMO[k as keyof Structure])) as Partial<Structure>, ...popinavkyStavby(o, b)]);
 /** Přečte uložené hradby; co se na síť nevejde nebo nedává smysl, vynechá. */
 export function nactiHradby(os: Osada, o: Obec, x: unknown): void {
   const cele = (n: unknown, max: number): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < max;
@@ -185,11 +196,14 @@ export function nactiHradby(os: Osada, o: Obec, x: unknown): void {
     if (!Array.isArray(e) || !cele(e[0], os.g.quads.length) || !cele(e[1], 4) || typeof e[2] !== 'object' || e[2] === null) continue;
     const raw = e[2] as Partial<Structure>;
     if (raw.type !== 'wall' && raw.type !== 'tower' && raw.type !== 'gate' && raw.type !== 'bridge') continue;
-    const { house: _, ...cista } = raw;
+    const { house: _, vines: __, ...cista } = raw;
     const s = structure({ ...cista, type: raw.type, at: [0, 0] }, os.rules);
     const cast = clenove(os, { b: e[0], r: e[1] }, s);
     if (!cast || cast.some((c) => o.domy.has(c.b) || o.hradby.has(c.b))) continue;
-    for (const c of cast) o.hradby.set(c.b, { hlavni: e[0], rot: c.rot, at: c.at, s });
+    for (const c of cast) {
+      const vines = cleanVines((Array.isArray(e[3]) ? e[3] : []).flatMap((v: unknown) => (Array.isArray(v) && v[0] === c.b ? [{ d: v[1], kind: v[2] }] : [])));
+      o.hradby.set(c.b, { hlavni: e[0], rot: c.rot, at: c.at, s, ...(vines.length > 0 && s.type !== 'bridge' ? { vines } : {}) });
+    }
   }
   srovnejOchozy(os, o);
   uklid(os, o);

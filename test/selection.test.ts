@@ -31,8 +31,8 @@ function aim(w: World, want: Thing, ground = 1.5): Thing | null {
 describe('výběr a mazání věcí', () => {
   it('každé vybavení jde myší najít a smazat samostatně', () => {
     for (const [kind, r] of Object.entries(items)) {
-      // Schodiště do mezery potřebuje nábřeží po stranách, zkouší se zvlášť.
-      if (r.cut === 'gap') continue;
+      // Schodiště do mezery potřebuje nábřeží po stranách, zkouší se zvlášť. Schodiště mezi střechami potřebuje dům (zahrady.test.ts).
+      if (r.cut === 'gap' || r.roof) continue;
       const w = custom(16, () => 3);
       const t = w.tile(8, 8);
       // Schodiště na hradbu bez ochozu nemá tvar.

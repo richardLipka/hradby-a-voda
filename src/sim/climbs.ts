@@ -29,7 +29,7 @@ const HIGHEST = 1.9;
 export function climbKind(w: World, x: number, y: number, d: number): string | null {
   if (w.clutter.size === 0) return null;
   const kind = w.clutter.get(w.tile(x, y) * 8 + d);
-  return kind !== undefined && itemRule(w, kind)?.climb ? kind : null;
+  return kind !== undefined && itemRule(w, kind)?.climb && !itemRule(w, kind)?.roof ? kind : null;
 }
 
 /** Tvar schodiště, které na straně d stojí nebo by tam stálo. */

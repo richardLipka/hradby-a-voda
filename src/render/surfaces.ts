@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { hash, Surface } from './meshBuilder';
+import { hash, SHELTERED, Surface } from './meshBuilder';
 
 /**
  * Kreslené povrchy: střechy, zdi, dřevo, skály a půdy. Vzory vznikají v kódu, žádné obrázky se nestahují.
@@ -372,21 +372,22 @@ export function drawSurfaces(s: { uniforms: Record<string, THREE.IUniform>; vert
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aSurface;\nuniform float uDrawn;\nvarying vec3 vDraw;')
     .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
       vDraw = vec3(0.0);
-      if (uDrawn > 0.5 && aSurface > 0.5) {
+      float drawnAs = mod(aSurface + 0.5, ${SHELTERED}.0) - 0.5;
+      if (uDrawn > 0.5 && drawnAs > 0.5) {
         vec3 n = normalize(normal);
-        if (aSurface > ${Surface.Patch}.0 - 0.5) transformed = vec3(0.0);
+        if (drawnAs > ${Surface.Patch}.0 - 0.5) transformed = vec3(0.0);
         else {
           // Směr do strany po svislé ploše je zaokrouhlený, aby sousední trojúhelníky navazovaly i daleko od počátku. Výš se měří z výšky.
           float turn = floor(atan(n.z, n.x) * 128.0 / 6.2831853 + 0.5) * 6.2831853 / 128.0;
           vec2 wall = vec2(position.z * cos(turn) - position.x * sin(turn), position.y / sqrt(max(0.02, 1.0 - n.y * n.y)));
           vec2 above = vec2(position.x, -position.z);
-          int kind = int(aSurface + 0.5);
-          if (kind == ${Surface.Grass}) vDraw = vec3(above, aSurface);
-          else if (kind == ${Surface.Wood}) vDraw = vec3(abs(n.y) > 0.7 ? above : wall, aSurface);
+          int kind = int(drawnAs + 0.5);
+          if (kind == ${Surface.Grass}) vDraw = vec3(above, drawnAs);
+          else if (kind == ${Surface.Wood}) vDraw = vec3(abs(n.y) > 0.7 ? above : wall, drawnAs);
           else if (kind == ${Surface.WoodUp}) vDraw = vec3((abs(n.y) > 0.7 ? above : wall).yx, ${Surface.Wood}.0);
           // Skála a půdy se promítají podle převažujícího směru, takže přes hrany šikmých ploch většinou navazují.
-          else if (kind >= ${Surface.Rock} && kind <= ${Surface.Packed}) vDraw = vec3(abs(n.y) > 0.57 ? above : abs(n.x) > abs(n.z) ? vec2(position.z, position.y) : vec2(position.x, position.y), aSurface);
-          else if (kind == ${Surface.Roof} ? n.y > 0.15 && n.y < 0.97 : abs(n.y) < 0.5) vDraw = vec3(wall, aSurface);
+          else if (kind >= ${Surface.Rock} && kind <= ${Surface.Packed}) vDraw = vec3(abs(n.y) > 0.57 ? above : abs(n.x) > abs(n.z) ? vec2(position.z, position.y) : vec2(position.x, position.y), drawnAs);
+          else if (kind == ${Surface.Roof} ? n.y > 0.15 && n.y < 0.97 : abs(n.y) < 0.5) vDraw = vec3(wall, drawnAs);
         }
       }`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray uDrawings;\nuniform vec2 uKinds[${KINDS.length}];\nvarying vec3 vDraw;`)

@@ -1,3 +1,4 @@
+import { isGone } from '../sim/houses';
 import { MILL_TILES, NO_CRAFT, settleRaces, type Shore, shoreChanges } from '../sim/crafts';
 import { CENTER, SLOTS } from '../sim/clutter';
 import { stredBunky } from './krajina';
@@ -86,7 +87,7 @@ export class Brehy {
     const vlastnici = os.domy(o).flatMap((d) => { const h = o.domy.get(d[0]!)!; return os.rules.houses.styles[h.style]!.rank === 'village' && h.craft !== NO_CRAFT && d.length > 1 && !mostNad(o, d[0]!) ? d : []; });
     const nove = new Map(o.rybniky);
     const vedle = (b: number, d: number) => os.prejdi({ b, r: 0 }, zeSides(d));
-    for (const [b, r] of nove) { const n = vedle(r.b, r.d); if (!vlastnici.includes(b) || !n || stoji(r.b) || stoji(n.b)) nove.delete(b); }
+    for (const [b, r] of nove) { const n = vedle(r.b, r.d); if (!vlastnici.includes(b) || isGone(o.domy.get(b), 'rybnik') || !n || stoji(r.b) || stoji(n.b)) nove.delete(b); }
     const videno = new Set<number>();
     for (let i = 0; i < g.quads.length && vlastnici.length > 0; i++) {
       if (videno.has(i) || !hluboko(i)) continue;
@@ -108,7 +109,7 @@ export class Brehy {
         const [x, z] = stredBunky(g, breh.b);
         for (const v of vlastnici) { if (nove.has(v)) continue; const [p, q] = stredBunky(g, v); const l = Math.hypot(p - x, q - z); if (l <= RYBNIK.dum && l < (best?.dal ?? Infinity) - 1e-9) best = { dum: v, b: breh.b, d: doSides((e + breh.r) % 4), dal: l }; }
       }
-      if (best) nove.set(best.dum, { b: best.b, d: best.d });
+      if (best && !isGone(o.domy.get(best.dum), 'rybnik')) nove.set(best.dum, { b: best.b, d: best.d });
     }
     return JSON.stringify([...nove]) === JSON.stringify([...o.rybniky]) ? null : { ...o, rybniky: nove };
   }

@@ -1,6 +1,6 @@
 import { centerItem } from './clutter';
 import { LEVEL_H, SUB } from './constants';
-import { cutAt, doorAt, noDoor, houseStyle, housesMeet, isMasonry, isShed, SIDES, unitBase, unitTiles } from './houses';
+import { cutAt, doorAt, isGone, noDoor, houseStyle, housesMeet, isMasonry, isShed, SIDES, unitBase, unitTiles } from './houses';
 import { roadAt } from './roads';
 import type { CraftRule, CraftWhen, Rules } from './rules';
 import type { World } from './world';
@@ -198,14 +198,14 @@ export function shoreChanges(w: World): { tile: number; shore: Shore[] }[] {
     // Koželuh má u vody lávku, kde máchá kůže.
     const tanner = w.rules.houses.crafts.kozeluh;
     if (!bridge && rank === 'village' && (h.craft === 'kozeluh' || (h.craft === undefined && tanner?.when && matches(w, tiles, tanner.when)))) {
-      const spots = tiles.flatMap(([x, y]) => [0, 1, 2, 3].map((d) => ({ x, y, d }))).filter((e) => openShore(w, e.x, e.y, e.d, base) && doorAt(w, e.x, e.y, e.d, 0) === null);
+      const spots = tiles.flatMap(([x, y]) => [0, 1, 2, 3].map((d) => ({ x, y, d }))).filter((e) => openShore(w, e.x, e.y, e.d, base) && !isGone(w.structureAt(e.x, e.y)!.house, 'molo', e.d) && doorAt(w, e.x, e.y, e.d, 0) === null);
       const e = spots.find((o) => has(o.x, o.y, o.d, 'lavka')) ?? spots.find((o) => wet(o.x, o.y, o.d));
       if (e) add(e.x, e.y, { d: e.d, kind: 'lavka' });
     }
     if (!bridge && rank === 'town' && !isShed(w, ...tiles[0]!)) for (let d = 0; d < 4; d++) {
       const [dx] = SIDES[d]!;
       const [along, across] = dx !== 0 ? [1, 0] : [0, 1];
-      const front = tiles.filter(([x, y]) => openShore(w, x, y, d, base) && !noDoor(doorAt(w, x, y, d, 0))).sort((a, b) => a[across]! - b[across]! || a[along]! - b[along]!);
+      const front = tiles.filter(([x, y]) => openShore(w, x, y, d, base) && !isGone(w.structureAt(x, y)!.house, 'molo', d) && !noDoor(doorAt(w, x, y, d, 0))).sort((a, b) => a[across]! - b[across]! || a[along]! - b[along]!);
       for (let i = 0; i < front.length;) {
         let j = i + 1;
         while (j < front.length && front[j]![across] === front[i]![across] && front[j]![along] === front[j - 1]![along]! + 1) j++;
@@ -251,7 +251,7 @@ export function pondPiers(w: World): boolean {
     if (mine) {
       const [i, j] = mine.at!;
       const [a, b] = [i + SIDES[mine.d]![0], j + SIDES[mine.d]![1]];
-      if (!s.ruined && h.craft !== NO_CRAFT && [[i, j], [a, b]].every(([p, q]) => w.isLand(p!, q!) && !w.structureAt(p!, q!) && !w.viaductAt(p!, q!) && centerItem(w, w.tile(p!, q!)) === null) && w.ground(a + 0.5, b + 0.5) < w.ground(i + 0.5, j + 0.5)) { has.push(mine); return; }
+      if (!s.ruined && h.craft !== NO_CRAFT && !isGone(h, 'rybnik') && [[i, j], [a, b]].every(([p, q]) => w.isLand(p!, q!) && !w.structureAt(p!, q!) && !w.viaductAt(p!, q!) && centerItem(w, w.tile(p!, q!)) === null) && w.ground(a + 0.5, b + 0.5) < w.ground(i + 0.5, j + 0.5)) { has.push(mine); return; }
       h.shore = h.shore!.filter((e) => e !== mine);
       if (h.shore.length === 0) delete h.shore;
       changed = true;
@@ -289,6 +289,8 @@ export function pondPiers(w: World): boolean {
     }
     if (!best) continue;
     const h = w.structures[best.t]!.house!;
+    // Molo, které hráč uklidil, nepostaví ani soused.
+    if (isGone(h, 'rybnik')) continue;
     if (h.shore?.some((e) => e.kind === 'rybnik')) continue;
     const e: Shore = { d: best.d, kind: 'rybnik', at: best.at };
     h.shore = [...(h.shore ?? []), e];

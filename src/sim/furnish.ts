@@ -1,7 +1,8 @@
-import { clutterProblem, CENTER, edgeKey, fenceProblem, fieldProblem, hasClutter, isWicket, landAt, openGround, slotKey, SLOTS } from './clutter';
+import { clutterProblem, CENTER, edgeKey, fenceProblem, fieldProblem, onTerraces, hasClutter, isWicket, landAt, openGround, slotKey, SLOTS } from './clutter';
 import { courtyards, doorOf, houseStyle, SIDES, unitTiles } from './houses';
 import { type Edge, edgeOf, overWater, pierAt } from './edges';
 import { isQuay } from './quays';
+import { dressFields } from './fieldItems';
 import { lightRamparts, RAMPARTS } from './ramparts';
 import { porchOf, roadAt, SQUARE, STREET, townGround } from './roads';
 import type { ClutterRule, Land } from './rules';
@@ -200,7 +201,11 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
       const [cx, cy] = [part.reduce((n, p) => n + p[0], 0) / part.length, part.reduce((n, p) => n + p[1], 0) / part.length];
       const free = part.filter(([i, j]) => !steps.has(w.tile(i, j)) && !narrow(i, j) && w.trees[w.tile(i, j)]!.length === 0);
       free.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
-      const kind = choose(spot, 'center', land(x, y), (k) => items[k]!.group === 'voda');
+      // Na návsi vyvěrá pramen, kašny a fontány patří do města.
+      let [rural, urban] = [0, 0];
+      for (const [i, j] of part) for (const [dx, dy] of SIDES) { const s = w.isLand(i + dx, j + dy) ? w.structureAt(i + dx, j + dy) : null; if (s?.type === 'house') { if (houseStyle(w, s).rank === 'village') rural++; else urban++; } }
+      const fits = (k: string): boolean => items[k]!.group === 'voda' && (spot !== 'square' || items[k]!.tags.includes('vesnice') === (rural > urban));
+      const kind = choose(spot, 'center', land(x, y), fits);
       if (kind && free[0]) put(kind, ...free[0], CENTER + rng.int(4));
     }
   }
@@ -230,30 +235,36 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
   dockside();
 
   if (!want.has(FIELDS)) return;
-  const sow = (x: number, y: number, crop: string): void => { if (fieldProblem(w, x, y) === null) w.fields[w.tile(x, y)] = w.cropIds.indexOf(crop) + 1; };
+  const sown: [number, string][] = [];
+  const sow = (x: number, y: number, crop: string): void => { if (fieldProblem(w, x, y) === null) { w.fields[w.tile(x, y)] = w.cropIds.indexOf(crop) + 1; sown.push([w.tile(x, y), crop]); } };
   const cropsOf = (l: Land): string[] => w.cropIds.filter((id) => crops[id]!.lands.includes(l));
   // Zelinářský záhon v zahradě.
   for (const garden of gardens.values()) for (const [x, y] of garden) {
     if (steps.has(w.tile(x, y)) || hasClutter(w, w.tile(x, y)) || !chance(density * 0.16)) continue;
-    const list = cropsOf(land(x, y)).filter((id) => !['grain', 'stalk'].includes(crops[id]!.look));
+    const list = cropsOf(land(x, y)).filter((id) => !['grain', 'stalk'].includes(crops[id]!.look) && !onTerraces(w, id));
     if (list.length > 0) sow(x, y, list[rng.int(list.length)]!);
   }
   // Pole: obdélníky ve volném terénu, mezi nimi zůstává mez.
   const flat = (x: number, y: number): boolean => { const k = w.corners(x, y); return Math.max(...k) - Math.min(...k) < 0.4; };
-  const free = (x: number, y: number): boolean => inside(x, y) && fieldProblem(w, x, y) === null && !owner.has(w.tile(x, y)) && !yards[w.tile(x, y)] && flat(x, y);
+  /** Ve svahu si pole udělá terasy, polovina z nich patří vinicím, chmelnicím a citrusům. */
+  const free = (x: number, y: number, hill: boolean): boolean => inside(x, y) && fieldProblem(w, x, y) === null && !owner.has(w.tile(x, y)) && !yards[w.tile(x, y)] && (hill || flat(x, y));
   for (const [x, y] of shuffled(tiles)) {
-    if (!free(x, y) || !chance(density * 0.75)) continue;
+    const hill = !flat(x, y);
+    if (!free(x, y, hill) || !chance(density * 0.75)) continue;
     const [a, b] = [FURROW[0] + rng.int(FURROW[1] - FURROW[0] + 1), FURROW[0] - 1 + rng.int(3)];
     const [sx, sy] = chance(0.5) ? [a, b] : [b, a];
     let ok = true;
     for (let j = -1; j <= sy && ok; j++) for (let i = -1; i <= sx && ok; i++) {
       const edge = i < 0 || j < 0 || i === sx || j === sy;
-      ok = edge ? !w.isLand(x + i, y + j) || w.fields[w.tile(x + i, y + j)] === 0 : free(x + i, y + j);
+      ok = edge ? !w.isLand(x + i, y + j) || w.fields[w.tile(x + i, y + j)] === 0 : free(x + i, y + j, hill);
     }
     if (!ok) continue;
-    const list = cropsOf(land(x, y));
+    const all = cropsOf(land(x, y));
+    const terraces = hill && chance(0.5) ? all.filter((id) => onTerraces(w, id)) : [];
+    const list = terraces.length > 0 ? terraces : all;
     if (list.length === 0) continue;
     const crop = list[rng.int(list.length)]!;
     for (let j = 0; j < sy; j++) for (let i = 0; i < sx; i++) sow(x + i, y + j, crop);
   }
+  dressFields(w.rules, w.climate.season, sown, w.clutter);
 }

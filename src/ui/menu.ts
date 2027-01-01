@@ -8,11 +8,10 @@ import { type BuildSpec, type Command, World } from '../sim/world';
 import { download } from '../storage';
 import { clock, skyAt } from '../sim/day';
 import { isWicket } from '../sim/clutter';
-import { FIELDS } from '../sim/furnish';
 import type { Land } from '../sim/rules';
 import { badges, clutterCatalog, CROP, picture } from './clutterCatalog';
 import { craftText, NO_CRAFT } from '../sim/crafts';
-import { floorCost, floorsText, NO_PLASTER, CUT_EXTRAS, CUT_LOOKS, shapesOf, type CutExtra, type CutLook } from '../sim/houses';
+import { floorCost, floorsText, NO_PLASTER, CUT_EXTRAS, CUT_LOOKS, shapesOf, type CutExtra, type CutLook, type VineKind, VINES, ARBOR } from '../sim/houses';
 import { INNER_AUTO } from '../sim/innerWalk';
 import { type Merlon, MERLONS, hasMerlons, merlonOf, BATTLEMENT, DOOR_AUTO, DOOR_NONE, isFort, costOf, GATES, HEIGHTS, strengthOf, THICKNESS, TOWERS, WATER_GATE, canRoof, canCrenel, canGallery, canLoops, GATE_HEIGHTS, levelsOf, TALL, WALL_HEIGHTS, wallExtras } from '../sim/walls';
 import { bridgeTowerCost, TOWER_HEIGHTS } from '../sim/viaducts';
@@ -131,7 +130,7 @@ export class Menu {
     terrace: { level: null, steps: 3, axis: 'auto', rise: null, walls: 'need', ramp: true },
     eraseClutter: false, unitMode: 'lead', unitKind: '', unitMarks: false, unitSide: 0, unitRank: 1, unitSquad: false, unitRun: false, unitCharge: false, wholePart: true, quay: 'auto', quayLevel: null,
     walk: 'none', crenel: false, merlon: null, loops: false,
-    tool: 'inspect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
+    tool: 'inspect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', cropMode: 'one', cropKind: 'psenice', vine: null, clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   speed = 1;
   private ready = false;
   private clock: { text: HTMLElement; hour: HTMLInputElement } | null = null;
@@ -143,7 +142,8 @@ export class Menu {
 
   constructor(private readonly host: MenuHost, tool: ToolId) {
     const { rules } = host;
-    this.s.clutterGroups = [...Object.keys(rules.clutter.groups), FIELDS];
+    this.s.clutterGroups = Object.keys(rules.clutter.groups);
+    this.s.cropKind = Object.keys(rules.clutter.crops)[0]!;
     this.s.soil = Object.keys(rules.soils)[1] ?? Object.keys(rules.soils)[0]!;
     this.s.species = Object.keys(rules.trees).slice(0, 1);
     if (this.lacks('span')) this.s.spanKind = null;
@@ -394,7 +394,7 @@ export class Menu {
     const t = toolInfo(s.tool);
     const again = (): void => this.refreshOptions();
     const kind = s.road === null ? null : rules.roads[s.road]!;
-    const base = this.net && t.netHint ? t.netHint : t.hint;
+    const base = s.tool === 'tree' && s.vine ? 'Klikni ke zdi, hradbě nebo na loubí a popínavka tam zakoření.' : this.net && t.netHint ? t.netHint : t.hint;
     const hint = s.tool === 'road' ? (kind === null ? 'Táhni přes cestu nebo dlažbu a zmizí.' : kind.half === null ? 'Maluj štětcem. Dlažba vyplní celý čtverec a dojde až ke zdem domů.' : base)
       : s.tool === 'bridge' ? (s.bridgeTower ? 'Klikni na kterýkoli dílek hotového mostu. Dalším kliknutím bránu ve věži zavřeš nebo otevřeš.' : s.spanKind === null ? (this.net ? base : 'Klikni na příkop nebo mezi ochoz a věž. Dalším kliknutím most zvedneš nebo spustíš.') : 'Táhni z jednoho břehu na druhý.')
         : s.tool === 'house' && this.repainting() ? 'Klikni na stojící domy nebo přes ně táhni. Změní se jen vzhled, podlaží nepřibude.' : base;
@@ -413,12 +413,13 @@ export class Menu {
     }
     if (s.tool === 'erase') box.append(segments('Mazat', s.eraseClutter, pics('mazat', [[false, 'všechno'], [true, 'jen vybavení']]), (v) => { s.eraseClutter = v; again(); }, 2, (v) => (v ? this.lacks('clutter') : null)));
     if (s.tool === 'erase' && !s.eraseClutter) box.append(segments('Domy bourat', s.eraseWhole, pics('bourat', [[false, 'po částech'], [true, 'celé']]), (v) => { s.eraseWhole = v; again(); }));
-    if (t.brush && !this.layingRoad()) box.append(range((v) => `Štětec: ${v === 1 ? '1 čtverec' : `šířka ${v}`}`, s.brush, 1, 7, 1, (v) => { s.brush = v; }, '[ ]'));
+    if (t.brush && !this.layingRoad() && !(s.tool === 'tree' && s.vine)) box.append(range((v) => `Štětec: ${v === 1 ? '1 čtverec' : `šířka ${v}`}`, s.brush, 1, 7, 1, (v) => { s.brush = v; }, '[ ]'));
     if (kind?.look === 'mosaic' && s.tool === 'road') box.append(...this.mosaicOptions());
     if (s.tool === 'raise' || s.tool === 'lower') box.append(range((v) => `O kolik: ${levelsText(v)}`, s.step, 1, 5, 1, (v) => { s.step = v; }));
     if (s.tool === 'inspect') this.host.inspectOptions?.(box);
     if (SHAPERS.includes(s.tool)) this.shapeOptions(box);
     if (s.tool === 'clutter') this.clutterOptions(box);
+    if (s.tool === 'crop') this.cropOptions(box);
     if (s.tool === 'measure') {
       const n = this.host.gauges ?? 0;
       box.append(tip('Výšky i hloubky jsou v úrovních terénu, 0 je těsně nad mořem.'),
@@ -427,11 +428,11 @@ export class Menu {
     if (s.tool === 'level') box.append(auto('Úroveň', 'podle místa, kde začneš táhnout', s.level, 1, signed, MIN_LEVEL, MAX_LEVEL, (v) => { s.level = v; }));
     if (s.tool === 'tree') box.append(
       ...this.speciesPicker(check('Lesní tvar: holý kmen, malá koruna', s.treeForest, (v) => { s.treeForest = v; })),
-      range((v) => `Velikost: ${['náhodná', 'nejmenší', 'menší', 'větší', 'největší'][v]!}`, s.treeSize === null ? 0 : s.treeSize + 1, 0, 4, 1, (v) => { s.treeSize = v === 0 ? null : v - 1; }),
+      ...(s.vine !== null ? [] : [range((v) => `Velikost: ${['náhodná', 'nejmenší', 'menší', 'větší', 'největší'][v]!}`, s.treeSize === null ? 0 : s.treeSize + 1, 0, 4, 1, (v) => { s.treeSize = v === 0 ? null : v - 1; }),
       segments<ToolSettings['treeState']>('Stav', s.treeState, pics('stav', [['alive', 'živá'], ['dead', 'suchá'], ['stump', 'pařez']]), (v) => { s.treeState = v; }),
       this.fold('more', 'Další možnosti',
         range((v) => `Některé menší: ${v === 0 ? 'ne' : `až o ${v} %`}`, Math.round(s.treeShrink * 100), 0, 60, 5, (v) => { s.treeShrink = v / 100; }),
-        check('Sázet i do vody', s.treeWater, (v) => { s.treeWater = v; })),
+        check('Sázet i do vody', s.treeWater, (v) => { s.treeWater = v; }))]),
     );
     if (s.tool === 'soil') {
       const soils = Object.entries(rules.soils);
@@ -444,7 +445,7 @@ export class Menu {
         this.kinds('Upravit druhy povrchu…', () => this.soilDialog()));
     }
     if (s.tool === 'source') box.append(range((v) => `Vydatnost: ${num(v)} za sekundu`, s.rate, 0.1, 3, 0.1, (v) => { s.rate = v; }));
-    if (s.tool === 'erase') box.append(el('p', {}, s.eraseClutter ? 'Klik smaže jednu lavičku, plot, člun nebo pole, tažením i víc. Stavby, stromy a dlažba zůstanou.' : s.eraseWhole ? 'Jeden klik zbourá celý dům.' : s.brush > 1 ? 'Širší štětec strhává z domů jen horní patra.' : 'Klik na horní patro nebo střechu strhne podlaží, klik na zeď níž vyřízne lodžii.'));
+    if (s.tool === 'erase') box.append(el('p', {}, s.eraseClutter ? 'Klik smaže jednu lavičku, plot, člun nebo pole, i to, co si dům přidal sám: úvaziště, sudy, prádlo, loď nebo molo. Tažením zmizí víc věcí najednou, stavby, stromy a dlažba zůstanou.' : s.eraseWhole ? 'Jeden klik zbourá celý dům.' : s.brush > 1 ? 'Širší štětec strhává z domů jen horní patra.' : 'Klik na horní patro nebo střechu strhne podlaží, klik na zeď níž vyřízne lodžii. Lavice u zdi, lodě a prádlo se mažou zvlášť.'));
     if (s.tool === 'door') box.append(
       segments<ToolSettings['doorKind']>('Co na zeď přijde', s.doorKind, pics<ToolSettings['doorKind']>('dvere', [['dvere', 'Dveře'], ['dvirka', 'Dvířka'], ['vrata', 'Vrata'], ['okno', 'Okna'], ['slepa', 'Zazdít'], ['zadne', 'Bez dveří'], [null, 'Podle domu']]), (v) => { if (v !== s.doorKind) s.doorShape = null; s.doorKind = v; again(); }, 4),
       ...this.shapes(),
@@ -655,28 +656,54 @@ export class Menu {
 
   private clutterOptions(box: HTMLElement): void {
     const { s } = this;
-    const { items, crops, groups } = this.world.rules.clutter;
+    const { items, groups } = this.world.rules.clutter;
     box.append(segments<ToolSettings['clutterMode']>('', s.clutterMode, pics<ToolSettings['clutterMode']>('klast', [['one', 'Po kusu'], ['area', 'Náhodně'], ['clear', 'Vyklidit']]), (v) => { s.clutterMode = v; this.refreshOptions(); }));
-    if (s.clutterMode === 'clear') { box.append(el('p', {}, 'Táhni přes oblast. Zmizí z ní drobnosti, ploty i pole, stavby a stromy zůstanou.')); return; }
+    if (s.clutterMode === 'clear') { box.append(el('p', {}, 'Táhni přes oblast. Zmizí z ní drobnosti, ploty i pole, stavby a stromy zůstanou. Jen pole ruší nástroj Plodiny.')); return; }
     if (s.clutterMode === 'one') {
-      const crop = s.clutterKind.startsWith(CROP) ? crops[s.clutterKind.slice(CROP.length)] : undefined;
       const rule = items[s.clutterKind];
-      const how = crop ? 'Táhni přes oblast a zaseje se. Vzhled se mění s ročním obdobím.' : rule!.place === 'edge' ? (isWicket(rule!) ? 'Klikni na hranu čtverce, třeba do hotového plotu. Brankou se projde.' : 'Klikni na hranu čtverce, nebo táhni a plot povede po mřížce. Shift drží rovný směr. Dělník ho přeleze, ale radši jde brankou.')
+      const how = rule!.place === 'edge' ? (isWicket(rule!) ? 'Klikni na hranu čtverce, třeba do hotového plotu. Brankou se projde.' : 'Klikni na hranu čtverce, nebo táhni a plot povede po mřížce. Shift drží rovný směr. Dělník ho přeleze, ale radši jde brankou.')
+        : rule!.roof ? 'Klikni na nižší plochou střechu u zdi, za kterou dům pokračuje o patro výš. Postavy pak přejdou ze střechy na střechu.'
+        : rule!.arbor ? 'Klikej nebo táhni po čtvercích: loubí se spojí do tunelu, samo zatočí a v křížení se otevře. Popínavku po něm pustíš i později nástrojem Rostliny.'
+        : rule!.field ? 'Klikni na čtverec, i doprostřed pole. Na terasy vinice a citrusové zahrady se nevejde.'
         : rule!.climb ? 'Ukaž na hradbu s ochozem z té strany, kde má schodiště stát, a klikni. Vede podél zdi a jednotky po něm vyjdou nahoru. Potřebuje rovný kus hradby a před sebou volný čtverec. Tenké kamenné hradbě nejdřív přidej dřevěný ochoz.'
         : rule!.rampart ? 'Klikni na ochoz hradby, na bránu nebo na věž bez střechy, u tenké zdi není kde stát. Tažením po hradbě přibudou další. Po celých hradbách je rozestaví režim Náhodně.' : rule!.edge !== undefined ? `${rule!.cut === 'gap' ? 'Klikni do mezery mezi dvěma nábřežími, široké nejvýš tři čtverce.' : rule!.cut ? 'Klikni na dlažbu u rovné hrany nábřeží, schodiště se do ní zařízne.' : 'Klikni na dlažbu u hrany nábřeží nebo na kraj mola.'}${rule!.fills ? ' V mezeře v nábřeží se místo něj postaví schodiště přes celou její šířku.' : ''} Dolů dosáhne samo až pod hladinu. Pod hranou nesmí být uvázaná loď.` : rule!.place === 'side' ? 'Postaví se zády k té straně čtverce, ke které je myš nejblíž. Dalším klikem ji přestavíš k další straně.' : rule!.water && rule!.joins ? 'Patří na vodu. Táhni přes víc čtverců a mola na sebe naváží; na břeh povede lávka.' : rule!.water ? 'Patří na vodu hlubokou aspoň 12 cm. Dalším klikem ji otočíš o čtvrt kruhu.' : rule!.joins && rule!.group === 'tabor' ? (s.clutterKind === 'stan_arab' ? 'Klikej nebo táhni: stany vedle sebe se spojí do jednoho velkého a čtyři do čtverce udělají kulatou jurtu.' : 'Klikej nebo táhni přes víc čtverců: stany vedle sebe se spojí do jednoho velkého.') : rule!.joins ? 'Klikej nebo táhni přes víc čtverců: stejné nádrže vedle sebe se spojí do jedné. Ve větší je uprostřed i větší kašna.' : 'Stojí uprostřed čtverce. Dalším klikem ji otočíš o čtvrt kruhu.';
       box.append(
-        el('div', { className: 'chosen' }, el('img', { src: picture(this.world.rules, s.clutterKind, this.host.climate.season), alt: '' }), el('strong', {}, crop?.name ?? rule!.name)), badges(this.world.rules, (crop ?? rule!).tags),
+        el('div', { className: 'chosen' }, el('img', { src: picture(this.world.rules, s.clutterKind, this.host.climate.season), alt: '' }), el('strong', {}, rule!.name)), badges(this.world.rules, rule!.tags),
         el('button', { type: 'button', onclick: () => this.openCatalog() }, 'Vybrat jinou věc z katalogu…'), el('p', {}, how),
         ...(rule?.place === 'center' && !rule.joins ? [segments('Natočení', s.clutterTurn, pics('otoceni', [[0, '0°'], [1, '90°'], [2, '180°'], [3, '270°']]), (v) => { s.clutterTurn = v; })] : []));
       return;
     }
     box.append(
-      el('p', {}, 'Táhni přes oblast. Kolem vesnických a městských domů vzniknou zahrady s ploty, ke zdem přijdou lavičky a sudy, na náměstí kašna a stánky, do volného terénu pole.'),
+      el('p', {}, 'Táhni přes oblast. Kolem vesnických a městských domů vzniknou zahrady s ploty, ke zdem přijdou lavičky a sudy, na náměstí kašna a stánky. Pole rozmístí nástroj Plodiny.'),
       segments<Land | null>('Kraj', s.clutterLand, pics<Land | null>('kraj', [[null, 'podle okolí'], ['evropa', 'Evropa'], ['poust', 'Poušť a oáza']]), (v) => { s.clutterLand = v; }),
       range((v) => `Hustota: ${Math.round(v * 100)} %`, s.clutterDensity, 0.1, 1, 0.1, (v) => { s.clutterDensity = v; }),
-      el('fieldset', {}, el('legend', {}, 'Co přidat'), ...[...Object.entries(groups).filter(([id]) => Object.values(items).some((r) => r.group === id && (r.find || r.rampart))), [FIELDS, 'Pole a záhony'] as const].map(([id, name]) => check(name, s.clutterGroups.includes(id), (on) => { s.clutterGroups = on ? [...s.clutterGroups, id] : s.clutterGroups.filter((g) => g !== id); }))),
+      el('fieldset', {}, el('legend', {}, 'Co přidat'), ...Object.entries(groups).filter(([id]) => Object.values(items).some((r) => r.group === id && (r.find || (r.rampart && !r.roof)))).map(([id, name]) => check(name, s.clutterGroups.includes(id), (on) => { s.clutterGroups = on ? [...s.clutterGroups, id] : s.clutterGroups.filter((g) => g !== id); }))),
       el('button', { type: 'button', onclick: () => this.openCatalog() }, 'Prohlédnout katalog…'),
     );
+  }
+
+  private cropOptions(box: HTMLElement): void {
+    const { s } = this;
+    const { crops } = this.world.rules.clutter;
+    const { season } = this.host.climate;
+    if (!crops[s.cropKind]) s.cropKind = Object.keys(crops)[0]!;
+    box.append(segments<ToolSettings['cropMode']>('', s.cropMode, pics<ToolSettings['cropMode']>('sit', [['one', 'Zasít'], ['area', 'Náhodná pole'], ['clear', 'Zrušit pole']]), (v) => { s.cropMode = v; this.refreshOptions(); }));
+    if (s.cropMode === 'clear') { box.append(el('p', {}, 'Táhni přes oblast. Zmizí z ní jen pole a co na nich stojí, ostatní vybavení zůstane.')); return; }
+    if (s.cropMode === 'area') {
+      box.append(el('p', {}, 'Táhni přes oblast. Ve volném terénu vzniknou pole, u zahrad záhony a ve svahu terasy.'),
+        segments<Land | null>('Kraj', s.clutterLand, pics<Land | null>('kraj', [[null, 'podle okolí'], ['evropa', 'Evropa'], ['poust', 'Poušť a oáza']]), (v) => { s.clutterLand = v; }),
+        range((v) => `Hustota: ${Math.round(v * 100)} %`, s.clutterDensity, 0.1, 1, 0.1, (v) => { s.clutterDensity = v; }));
+      return;
+    }
+    const crop = crops[s.cropKind]!;
+    const about = crop.look === 'vineyard' ? 'Ve svahu má každý čtverec dva stupně se zídkou a mezi nimi schodiště, na rovině vedou pěšiny podél řádků i napříč.'
+      : crop.look === 'hops' ? 'Chmel se pne po šňůrách na vysoké kůly. Ve svahu má každý čtverec jeden stupeň s kamennou zídkou.'
+      : crop.look === 'citrus' ? 'Stromky stojí pod dřevěnou konstrukcí, ve svahu na jednom stupni, a po obou stranách kolem nich vede kamenná cestička. V zimě se konstrukce zastřeší prkny a mezi pilíře přijde sklo.' : 'Na rovině je to souvislé pole, ve svahu terasy zpevněné udusanou hlínou. Vzhled se mění s ročním obdobím.';
+    box.append(el('div', { className: 'crops' }, ...Object.entries(crops).map(([id, r]) => {
+      const b = el('button', { type: 'button', title: r.name, onclick: () => { s.cropKind = id; this.refreshOptions(); } }, el('img', { src: picture(this.world.rules, CROP + id, season), alt: '' }), el('span', {}, r.name));
+      b.setAttribute('aria-pressed', String(id === s.cropKind));
+      return b;
+    })), badges(this.world.rules, crop.tags), el('p', {}, about));
   }
 
   private openCatalog(): void {
@@ -738,6 +765,7 @@ export class Menu {
       ...(paint ? [] : [check('Postavit rovnou jako trosky', s.ruined, (v) => { s.ruined = v; }, this.lacks('ruined'))]),
     ];
     if (extra.length > 0) box.append(this.fold('more', 'Další možnosti', ...extra));
+    if (!paint && (style.look === 'desert' || style.rank === 'castle')) box.append(el('div', { className: 'pair' }, ...([['schody_strecha_drevo', 'Dřevěné schodiště…'], ['schody_strecha_kamen', 'Zděné schodiště…']] as const).filter(([id]) => this.world.rules.clutter.items[id]).map(([id, name]) => el('button', { type: 'button', disabled: this.lacks('clutter') !== null, title: this.lacks('clutter') ?? 'Mezi plochými střechami jednoho domu, které se liší o patro', onclick: () => { s.clutterMode = 'one'; s.clutterKind = id; this.setTool('clutter'); } }, name))));
     if (!paint) box.append(costLine(`Cena podlaží na čtverec: ${this.price(floorCost(this.world.rules, s.houseMaterial))}`));
   }
 
@@ -757,9 +785,14 @@ export class Menu {
   private speciesPicker(forest: HTMLElement): HTMLElement[] {
     const { s } = this;
     const rules = this.rules.trees;
-    const kinds = [['broadleaf', 'Listnaté'], ['conifer', 'Jehličnaté'], ['shrub', 'Křoviny'], ['reed', 'Rákosiny'], ['palm', 'Palmy'], ['cactus', 'Kaktusy']] as const;
+    const kinds = [['broadleaf', 'Listnaté'], ['conifer', 'Jehličnaté'], ['shrub', 'Křoviny'], ['reed', 'Rákosiny'], ['palm', 'Palmy'], ['cactus', 'Kaktusy'], ['vine', 'Popínavky']] as const;
     const of = (kind: string): string[] => Object.keys(rules).filter((id) => rules[id]!.kind === kind);
-    const tabs = kinds.map(([kind, label]) => el('button', { type: 'button', onclick: () => { s.treeKind = kind; list(); sync(); } }, image(pic(`rostliny.${kind}`)!), el('span', {}, label)));
+    const tabs = kinds.map(([kind, label]) => el('button', { type: 'button', onclick: () => {
+      const was = s.vine;
+      s.treeKind = kind;
+      s.vine = kind === 'vine' ? was ?? 'brectan' : null;
+      if ((was === null) !== (s.vine === null)) this.refreshOptions(); else { list(); sync(); }
+    } }, image(pic(`rostliny.${kind}`)!), el('span', {}, label)));
     const box = el('div', { className: 'species' });
     const sum = el('p', {});
     const pick = (ids: string[], on: boolean): void => {
@@ -777,6 +810,14 @@ export class Menu {
       sum.textContent = names.length === 0 ? 'Nic není zaškrtnuté.' : `Sází se: ${names.join(', ')}.`;
       forest.querySelector('input')!.disabled = !s.species.some((id) => hasForestShape(rules[id]));
     };
+    if (s.vine !== null) {
+      sync();
+      return [el('div', { className: 'kinds three' }, ...tabs), segments<VineKind>('Druh', s.vine, pics('popinavka', Object.entries(VINES) as [VineKind, string][]), (v) => { s.vine = v; this.refreshOptions(); }),
+        el('p', {}, { brectan: 'Břečťan zůstane zelený i v zimě.', ruze: 'Růže kvete v létě, na zimu opadá.', vistarie: 'Vistárie rozkvete na jaře fialovými hrozny, na zimu opadá.' }[s.vine]),
+        tip('Klikni ke zdi domu, hradby, věže nebo brány a popínavka zakoření u její paty. Oknům, dveřím i střílnám se vyhne. Druhý klik ji odstraní, Alt + klik taky.'),
+        el('button', { type: 'button', disabled: this.lacks('clutter') !== null, onclick: () => { s.clutterMode = 'one'; s.clutterKind = ARBOR + s.vine; this.setTool('clutter'); } }, 'Postavit proutěné loubí…'),
+        tip('Loubí je tunel z prutů. Táhni s ním po čtvercích, zatáčky a křížení se spojí samy. Na hotové loubí se dá popínavka pustit i dodatečně, tažením po celé délce.')];
+    }
     const list = (): void => {
       const ids = of(s.treeKind);
       box.replaceChildren(

@@ -9,7 +9,7 @@ import { SOIL_SURFACE } from '../render/groundLook';
 import { zapni } from '../render/krivka';
 import { Surface } from '../render/meshBuilder';
 import { Rain } from '../render/rain';
-import { ALREADY_CUT, FROM_TOP, openingWide } from '../sim/houses';
+import { ALREADY_CUT, arborVine, FROM_TOP, openingWide } from '../sim/houses';
 import { INNER_AUTO } from '../sim/innerWalk';
 import type { Rules, SoilRule, WallRule } from '../sim/rules';
 import { gateSize, hasWalk, type Merlon, riseOf, towerHeight } from '../sim/walls';
@@ -42,12 +42,13 @@ import { MAPY } from './mapy';
 import { pozar, shor } from './pozar';
 import { mestoPozaru, terenPozaru } from './ukazkaPozaru';
 import { type Hostitel, type NastrojKrajiny, NastrojeKrajiny } from './nastrojeKrajiny';
+import { trimEdges } from '../render/trims';
 import { naSit, ObecModel } from './obecModel';
 import { opevni } from './opevneni';
 import { kopieObce, type Obec, Osada, prazdna, SMES, zapis } from './osada';
 import { mostovka, mostNad } from './vrstvy';
 import { naplanujMost, padaciDil, postavMost, prepniMost, radaMostu, vezNaMost, zamkyMostu } from './mosty';
-import { type Bodik, blokProc, dlazby, dvere, dvereProc, nahledVeci, osej, polozPlot, polozVec, propustek, skala, smazBunku, smazVec, smiPole, uklidVybaveni, vecU, volneHrany, vybav, vyrizni, zasad, zasypana, type Zed } from './pokladani';
+import { drobnostU, smazDrobnost, type Bodik, blokProc, dlazby, dvere, dvereProc, nahledVeci, loubiNa, osadLoubi, popinavka, popinavkaProc, zasej, polozPlot, polozVec, propustek, skala, smazBunku, smazVec, smiPole, uklidVybaveni, vecU, volneHrany, vybav, vyrizni, zasad, zasypana, type Zed } from './pokladani';
 import { postavTerce, type Terc, type Terce } from './terce';
 import { type Clovek, type Kam, Postavy, type ZapisLidi } from './postavy';
 import { unitPanel } from '../ui/units';
@@ -61,7 +62,8 @@ import { EYE } from '../render/walker';
 import { walkbar } from '../ui/walkbar';
 import { $, diff, police, stahni } from './prvky';
 import { ghostGeometry } from '../render/clutterView';
-import { CROP } from '../ui/clutterCatalog';
+import { dressFields } from '../sim/fieldItems';
+import { CROP, laying } from '../ui/clutterCatalog';
 import { isWicket } from '../sim/clutter';
 import { barvaZeme, type Dlazba, rovny, scena, set, type Trefa } from './scena';
 import type { Bod } from './sit';
@@ -819,11 +821,23 @@ function zedPod(t: Trefa): Zed | null {
   const n = osada.prejdi({ b: t.bunka, r: 0 }, kraj(bodik(t)));
   return n && obec.domy.has(n.b) ? { b: n.b, e: (kraj(bodik(t)) + 2 + n.r) % 4, k: 0 } : null;
 }
+/** Hrana hradby, věže nebo brány pod myší; na zemi těsně před ní ta za hranou. */
+function hradbaPod(t: Trefa): Zed | null {
+  if (t.bunka < 0 || obec.domy.has(t.bunka)) return null;
+  const pevna = (b: number): boolean => { const f = obec.hradby.get(b); return f !== undefined && f.s.type !== 'bridge'; };
+  const e = kraj(bodik(t));
+  if (!pevna(t.bunka)) { const n = osada.prejdi({ b: t.bunka, r: 0 }, e); return n && pevna(n.b) ? { b: n.b, e: (e + 2 + n.r) % 4, k: 0 } : null; }
+  // Hradba stojí uprostřed buňky: vezme se volná hrana nejblíž místu, kam se kliklo.
+  const { u, v } = bodik(t);
+  const l = [v, 1 - u, 1 - v, u].map((x, i) => ({ i, x: x + (popinavkaProc(osada, obec, { b: t.bunka, e: i, k: 0 }) ? 2 : 0) })).sort((p, q) => p.x - q.x);
+  return { b: t.bunka, e: l[0]!.i, k: 0 };
+}
 /** Obtáhne na zdi obdélník od a do b (díly šířky) a od podlahy do výšky h. */
 function obtahniZed({ b, e, k }: Zed, [a, c]: [number, number], h: number, jde: boolean): void {
   const q = g.quads[b]!;
   const [p, r] = [g.P[q[e]!]!, g.P[q[(e + 1) % 4]!]!];
-  const y = zakladDomu.get(b)! + k * rules.houses.styles[obec.domy.get(b)!.style]!.floorHeight + 0.02;
+  const dum = obec.domy.get(b);
+  const y = (dum ? zakladDomu.get(b)! + k * rules.houses.styles[dum.style]!.floorHeight : Math.max(teren.urovne[q[e]!]!, teren.urovne[q[(e + 1) % 4]!]!) * LEVEL_H) + 0.02;
   // Čáry leží kousek před zdí, aby v ní nezapadly.
   const l = Math.hypot(r[0] - p[0], r[1] - p[1]) || 1;
   const [ox, oz] = [((r[1] - p[1]) / l) * 0.02, (-(r[0] - p[0]) / l) * 0.02];
@@ -869,7 +883,7 @@ function hranyPlotu(od: Trefa, t: Trefa): [number, number][] {
 const obtahniHrany = (l: readonly [number, number][], jde: boolean): void => S.cary(l.flatMap(([b, k]) => [0, 1].flatMap((j) => { const p = g.quads[b]![(k + j) % 4]!; return [g.P[p]![0], teren.urovne[p]! * LEVEL_H + 0.12, g.P[p]![1]]; })), jde);
 
 /** Věc z katalogu, která se klade po jedné. */
-const poJedne = (): boolean => { const { s } = menu; return s.clutterMode === 'one' && !s.clutterKind.startsWith(CROP) && rules.clutter.items[s.clutterKind]!.place !== 'edge'; };
+const poJedne = (): boolean => { const { s } = menu; return s.tool === 'clutter' && s.clutterMode === 'one' && rules.clutter.items[s.clutterKind]!.place !== 'edge'; };
 /** Tah vybavením přes oblast nebo plot. */
 let odkud: Trefa | null = null;
 /** Kam přibyla poslední věc a kde byla myš; druhý klik na stejném místě ji otočí. */
@@ -893,6 +907,23 @@ function presne(e: PointerEvent, klik: boolean, tahem: boolean): boolean {
     obtahniZed(z, [0.5 - sire, 0.5 + sire], vysoko, dvereProc(osada, obec, z) === null);
     return true;
   }
+  if (s.tool === 'tree') {
+    const loubi = t.bunka < 0 ? -1 : loubiNa(osada, obec, t.bunka);
+    if (loubi >= 0) {
+      S.ukaz(g, [t.bunka], true);
+      const ma = arborVine(obec.veci.get(loubi)!);
+      // Tažením se osází celý tunel stejně, jen první klik na stejnou popínavku ji odstraní.
+      const chce = e.altKey || (klik && ma === s.vine) ? null : s.vine;
+      if (klik || (tahem && ma !== chce)) zmen((o) => osadLoubi(o, loubi, chce));
+      return true;
+    }
+    const z = zedPod(t) ?? hradbaPod(t);
+    if (!z) { S.ukaz(g, [t.bunka], false); if (klik) hlas('Klikni ke zdi domu nebo hradby, nebo na proutěné loubí.'); return true; }
+    const proc = popinavkaProc(osada, obec, z);
+    if (klik) zmen((o) => popinavka(osada, o, z, e.altKey ? null : s.vine));
+    obtahniZed({ ...z, k: 0 }, [0.05, 0.95], obec.domy.has(z.b) ? rules.houses.styles[obec.domy.get(z.b)!.style]!.floorHeight * 0.8 : 0.7, proc === null);
+    return true;
+  }
   if (s.tool === 'loggia') {
     if (!obec.domy.has(t.bunka)) { S.ukaz(g, [t.bunka], false); if (klik) hlas('Klikni na blok domu, nad kterým je patro.'); return true; }
     const k = Math.max(0, terc(t.stena)?.k ?? 0);
@@ -911,11 +942,12 @@ function presne(e: PointerEvent, klik: boolean, tahem: boolean): boolean {
     nahledPolozeni(t);
     return true;
   }
-  if (s.tool === 'clutter') {
+  if (s.tool === 'clutter' || s.tool === 'crop') {
     const od = odkud ?? t;
-    if (s.clutterMode === 'one' && !s.clutterKind.startsWith(CROP)) { const l = hranyPlotu(od, t); const { smi } = volneHrany(osada, obec, l, s.clutterKind); obtahniHrany(smi.length > 0 ? smi : l, smi.length > 0); return true; }
+    const { mode, kind } = laying(s);
+    if (mode === 'one' && !kind.startsWith(CROP)) { const l = hranyPlotu(od, t); const { smi } = volneHrany(osada, obec, l, s.clutterKind); obtahniHrany(smi.length > 0 ? smi : l, smi.length > 0); return true; }
     const l = oblast(od.bod, t.bod);
-    const smi = s.clutterMode === 'one' ? l.filter((b) => smiPole(osada, obec, b)) : l;
+    const smi = mode === 'one' ? l.filter((b) => smiPole(osada, obec, b)) : l;
     S.ukaz(g, smi.length > 0 ? smi : l, smi.length > 0);
     return true;
   }
@@ -926,12 +958,13 @@ function pustVybaveni(od: Trefa, t: Trefa): void {
   const { s } = menu;
   let hlaska = '';
   const jde = zmen((o) => {
-    if (s.clutterMode === 'one' && !s.clutterKind.startsWith(CROP)) return polozPlot(osada, o, hranyPlotu(od, t), s.clutterKind);
+    const { mode, kind, groups } = laying(s);
+    if (mode === 'one' && !kind.startsWith(CROP)) return polozPlot(osada, o, hranyPlotu(od, t), s.clutterKind);
     const l = oblast(od.bod, t.bod);
-    if (s.clutterMode === 'clear') return uklidVybaveni(osada, o, l);
-    if (s.clutterMode === 'one') { const smi = l.filter((b) => smiPole(osada, o, b)); return osej(osada, o, smi.length > 0 ? smi : l, s.clutterKind.slice(CROP.length)); }
-    if (s.clutterGroups.length === 0) return 'Zaškrtni aspoň jednu skupinu.';
-    hlaska = vybav(osada, o, l, { groups: [...s.clutterGroups], density: s.clutterDensity, land: s.clutterLand });
+    if (mode === 'clear') return s.tool === 'crop' ? zasej(osada, o, l, null, teren.obdobi) : uklidVybaveni(osada, o, l);
+    if (mode === 'one') { const plodina = kind.slice(CROP.length); const smi = l.filter((b) => smiPole(osada, o, b)); return zasej(osada, o, smi.length > 0 ? smi : l, plodina, teren.obdobi); }
+    if (groups.length === 0) return 'Zaškrtni aspoň jednu skupinu.';
+    hlaska = vybav(osada, o, l, { groups: [...groups], density: s.clutterDensity, land: s.clutterLand });
     return hlaska.startsWith('Přibylo') ? null : hlaska;
   });
   if (jde && hlaska) hlas(hlaska);
@@ -955,20 +988,30 @@ function blokKMazani(): Blok | null {
   const proc = horni ? null : blokProc(osada, obec, c.b, c.k);
   return { b: c.b, k: c.k, horni, proc: proc && `${proc} ${FROM_TOP}` };
 }
+/** Lavice, loď nebo molo domu pod myší. */
+function drobnostPod(): ReturnType<typeof drobnostU> {
+  if (!mys || mys.bunka < 0 || menu.s.brush > 1) return null;
+  const { x, y, z } = S.camera.position;
+  return drobnostU(osada, obec, () => osada.prostranstvi(obec), bodik(mys), [x, y, z], mys.y);
+}
 /** Mazání: napřed drobnost, na kterou se ukazuje, pak blok domu pod patrem. Vrací true, když se o klik postaralo. */
 function smazPresne(): boolean {
   const { s } = menu;
   const t = mys;
   if (!t || t.bunka < 0 || s.brush > 1) return false;
-  const v = t.stena >= 0 && obec.domy.has(t.bunka) ? null : vecU(osada, obec, bodik(t));
+  const v = t.stena >= 0 && obec.domy.has(t.bunka) && cile.strana[t.stena] !== 4 ? null : vecU(osada, obec, bodik(t));
   if (v) return zmen((o) => smazVec(osada, o, t.bunka, v));
+  const d = drobnostPod();
+  if (d) { zmen((o) => smazDrobnost(osada, o, d)); return true; }
   const c = blokKMazani();
   if (!c || (c.horni && c.b === t.bunka)) return false;
   if (c.proc) { hlas(c.proc); return true; }
   zmen((o) => (c.horni ? smazBunku(osada, o, c.b, false, false) : vyrizni(osada, o, c.b, c.k, null, null, true).proc));
   return true;
 }
-const PRESNE: ReadonlySet<ToolId> = new Set(['door', 'loggia', 'clutter']);
+const PRESNE: ReadonlySet<ToolId> = new Set(['door', 'loggia', 'clutter', 'crop']);
+/** Míří nástroj přesně na zeď nebo na místo v buňce, ne štětcem? */
+const presny = (): boolean => PRESNE.has(menu.s.tool) || (menu.s.tool === 'tree' && menu.s.vine !== null);
 // ---- Menu ----
 const nadpisMapy = 'Město na křivé síti. Umí totéž co klasická hra, jen tvar sítě se mění v editoru křivostí.';
 const pocasi = (): Climate => ({ temperature: teren.teplota, rain: teren.dest, soaking: teren.vsak, evaporation: teren.vypar, season: teren.obdobi, time: teren.cas, flows: teren.plyne, wind: teren.vitr, windDir: teren.vitrSmer });
@@ -989,7 +1032,11 @@ const host: MenuHost = {
     teren = { ...teren, teplota: c.temperature ?? teren.teplota, dest: c.rain ?? teren.dest, vsak: c.soaking ?? teren.vsak, vypar: c.evaporation ?? teren.vypar, obdobi: c.season ?? teren.obdobi, cas: c.time ?? teren.cas, plyne: c.flows ?? teren.plyne, vitr: c.wind ?? teren.vitr, vitrSmer: c.windDir ?? teren.vitrSmer };
     krajina.teren = teren;
     osada.svet.climate = pocasi();
-    if (c.season) kresli();
+    if (c.season) {
+      const o = kopieObce(obec);
+      if (dressFields(rules, c.season, o.pole, o.veci, true)) obec = o;
+      kresli();
+    }
     zapisAdresu();
     S.draw();
   },
@@ -1281,9 +1328,9 @@ platno.addEventListener('pointerdown', (e) => {
     if (k && lide.length > 0) rozkaz = { k, x: e.clientX, y: e.clientY, celem: null }; else posli(k);
     return;
   }
-  if (PRESNE.has(menu.s.tool) && (!e.altKey || menu.s.tool === 'door')) {
-    if (menu.s.tool === 'clutter' && !poJedne()) { odkud = mys; presne(e, false, false); return; }
-    stetec = menu.s.tool === 'clutter';
+  if (presny() && (!e.altKey || menu.s.tool === 'door' || menu.s.tool === 'tree')) {
+    if ((menu.s.tool === 'clutter' || menu.s.tool === 'crop') && !poJedne()) { odkud = mys; presne(e, false, false); return; }
+    stetec = menu.s.tool === 'clutter' || menu.s.tool === 'tree';
     presne(e, true, false);
     return;
   }
@@ -1318,8 +1365,9 @@ platno.addEventListener('pointermove', (e) => {
   if (mazaVec) return;
   if (e.buttons !== 0 && start < 0 && !stetec && !odkud) { pod = -1; schovejNahled(); S.ukaz(g, []); return; }
   const i = bunka(e);
-  if (PRESNE.has(menu.s.tool) && (menu.s.tool === 'door' || !(e.altKey && !odkud))) { const nova = i !== pod; pod = i; if (stetec && !nova) return; presne(e, false, stetec); return; }
+  if (presny() && (menu.s.tool === 'door' || menu.s.tool === 'tree' || !(e.altKey && !odkud))) { const nova = i !== pod; pod = i; if (stetec && !nova) return; presne(e, false, stetec); return; }
   if (e.buttons === 0 && menu.s.tool !== 'fire' && mazat(e) && i >= 0 && menu.s.brush === 1) { const v = mys!.stena >= 0 && obec.domy.has(i) ? null : vecU(osada, obec, bodik(mys!)); if (v) { pod = -1; if (v.co === 'ploty') obtahniHrany([[i, v.k]], true); else S.ukaz(g, [i], false); return; }
+    const d = drobnostPod(); if (d) { pod = -1; S.cary(trimEdges(d.trim).flatMap(([x, y, z]) => { const [a, c] = naSit(d.m, x, z); return [a, y, c]; }), false); return; }
     const c = blokKMazani(); if (c) { pod = -1; obtahniBlok(c.b, c.k, c.proc === null); return; } }
   if (i === pod) return;
   pod = i;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { houseHeight, houseStyle, SIDES, unitBase } from '../sim/houses';
+import { houseHeight, houseStyle, isGone, SIDES, unitBase } from '../sim/houses';
 import type { World } from '../sim/world';
 import { CLOTH, FRAME } from './houseParts';
 import { hash, type MeshBuilder, type V3 } from './meshBuilder';
@@ -17,7 +17,7 @@ export function laundryAt(w: World, x: number, y: number): Rope | null {
     const [a, b] = [w.structureAt(x - dx, y - dy), w.structureAt(x + dx, y + dy)];
     if (a?.type !== 'house' || b?.type !== 'house' || a.ruined || b.ruined || a.house!.floors.length < 2) continue;
     const chance = Math.min(houseStyle(w, a).laundry, houseStyle(w, b).laundry);
-    if (hash(x, y, dir, 97) >= chance) continue;
+    if (hash(x, y, dir, 97) >= chance || isGone(a.house, 'pradlo', dir) || isGone(b.house, 'pradlo', dir + 2)) continue;
     const [ha, hb] = [unitBase(w, x - dx, y - dy) + houseHeight(w, a), unitBase(w, x + dx, y + dy) + houseHeight(w, b)];
     if (Math.abs(ha - hb) > 0.01) continue;
     return { dir, h: ha - houseStyle(w, a).floorHeight * 0.42, seed: x * 97 + y };

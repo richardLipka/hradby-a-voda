@@ -1,7 +1,7 @@
 import { DIRS, LEVEL_H } from './constants';
 import type { Rules, StructureType, WallRule } from './rules';
 import { along, bridgeAt, endToward, spanOf } from './bridges';
-import { type HouseTile, houseTile, unitBase, wallMeetsHouse } from './houses';
+import { cleanVines, type HouseTile, houseTile, unitBase, wallMeetsHouse } from './houses';
 import { deckMiddle, deckOf, sliceOf, towerAt, towerBeside, towerSizeOf, type Viaduct } from './viaducts';
 import { INNER_AUTO, INNER_OUT, innerSide, innerToward } from './innerWalk';
 import type { Structure, World } from './world';
@@ -131,6 +131,7 @@ export function structure({ house, ...s }: Partial<Omit<Structure, 'house'>> & {
     ...(s.type === 'gate' && (s.size ?? 0) >= WATER_GATE && s.walkway ? { walkway: true } : {}),
     ...(s.roof !== undefined && canRoof(s.type, s.size ?? 0) ? { roof: s.roof } : {}),
     ...(s.merlon !== undefined && Object.hasOwn(MERLONS, s.merlon) && (s.type === 'wall' || s.type === 'tower' || s.type === 'gate') ? { merlon: s.merlon } : {}),
+    ...(s.type !== 'house' && s.type !== 'bridge' && cleanVines(s.vines).length > 0 ? { vines: cleanVines(s.vines) } : {}),
     ...(s.type === 'house' ? { house: houseTile(house, rules) } : {}),
   };
 }

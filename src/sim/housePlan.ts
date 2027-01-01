@@ -1,5 +1,6 @@
+import { roofClimbKind } from './roofClimbs';
 import { endToward } from './bridges';
-import { type Body, bridgeFloor, canTurret, type Eaves, isCityTower, towerRise, churchBody, type Door, doorsOf, exitsOf, inBody, courtyards, houseStyle, housesMeet, isHouseTower, isMasonry, innerYards, isShed, SHED_HIGH, type Lean, leanOf, type Way, waysOf, naveOf, SIDES, unitBase } from './houses';
+import { AISLES, type Body, bridgeFloor, canTurret, type Eaves, isCityTower, towerRise, churchBody, type Door, doorsOf, exitsOf, inBody, courtyards, houseStyle, housesMeet, isHouseTower, isMasonry, innerYards, isShed, SHED_HIGH, type Lean, leanOf, type Way, waysOf, naveOf, SIDES, unitBase } from './houses';
 import type { HouseMaterialRule, HouseStyleRule, RoofShape } from './rules';
 import { type Porch, porchOf, roadAt, townGround } from './roads';
 import { craftOf, waterStyle } from './crafts';
@@ -8,7 +9,7 @@ import { hash } from './hash';
 
 /** Rozbor domu před kreslením: části se stejným počtem podlaží, jejich střechy, věže, kostelní loď, nádvoří a opření o hradbu. */
 
-export interface Part { tiles: [number, number][]; n: number; shape: RoofShape; /** Dotýká se vyšší části téhož domu. */ attached: boolean; masonry: boolean; tower: boolean; nave: boolean; /** Městská věž: ve kterém podlaží se zvedne nad sousedy; −1 = není věž. */ free: number; /** Co nese převislou střechu. */ eaves: 'krakorce' | 'tramy' | null }
+export interface Part { tiles: [number, number][]; n: number; shape: RoofShape; /** Dotýká se vyšší části téhož domu. */ attached: boolean; masonry: boolean; tower: boolean; nave: boolean; /** Městská věž: ve kterém podlaží se zvedne nad sousedy; −1 = není věž. */ free: number; /** Co nese převislou střechu. */ eaves: 'krakorce' | 'tramy' | null; /** Prkenný přístavek zděného kostela a zeď, o kterou se opírá. */ annex: boolean; lean?: Lean | null }
 export interface HousePlan {
   /** Cihlový dům u vody v severském slohu, viz waterStyle. */
   north: boolean;
@@ -131,6 +132,21 @@ export function housePlan(w: World, tiles: [number, number][]): HousePlan {
   const city = !first.ruined && !shed && ((nave === null && !north) || first.house!.tower === true);
   const at = new Map<number, Part>();
   const parts: Part[] = [];
+  // Dřevo přilepené ke zděnému kostelu nebo klášteru je prkenný přístavek, samostatné je kaple.
+  const stony = rule.rank === 'church' && rule.look !== 'desert' && !first.ruined && !shed && (body ? body.stuff === 'stone' : true);
+  const annexed = (part: [number, number][], n: number, tower: boolean): boolean => stony && !tower && part.every(([x, y]) => w.structureAt(x, y)!.house!.floors.every((_, k) => materialAt(w, x, y, k).style === 'wood'))
+    && part.some(([x, y]) => SIDES.some(([dx, dy]) => own(x + dx, y + dy) && (floors(x + dx, y + dy) > n || inBody(body, x + dx, y + dy))));
+  /** Přístavek v jedné řadě se pultovou střechou opře o vyšší zeď za sebou. */
+  const annexLean = (p: Part): Lean | null => {
+    for (const [d, [dx, dy]] of SIDES.entries()) {
+      if (p.tiles.some(([x, y]) => (dx !== 0 ? x !== p.tiles[0]![0] : y !== p.tiles[0]![1])) || !p.tiles.every(([x, y]) => own(x + dx, y + dy) && floors(x + dx, y + dy) > p.n)) continue;
+      const [x, y] = p.tiles[0]!;
+      const holy = inBody(body, x + dx, y + dy);
+      const top = base + floors(x + dx, y + dy) * rule.floorHeight * (holy && (body!.along === 0) === (dy !== 0) ? AISLES[body!.aisles][0] ?? 1 : 1) - 0.12;
+      if (top > base + p.n * rule.floorHeight + 0.12) return { d, reach: holy ? 0 : rule.inset, top };
+    }
+    return null;
+  };
   for (const [x, y] of tiles) {
     if (!left.delete(w.tile(x, y))) continue;
     // Souvislá část domu se stejným počtem podlaží má jednu střechu.
@@ -150,14 +166,15 @@ export function housePlan(w: World, tiles: [number, number][]): HousePlan {
     if (north && !tower) shape = part.length === 1 ? 'stepped' : 'hip';
     if (isNave) shape = rule.look === 'castle' ? 'gable' : 'dome';
     else if (nave) shape = rule.look === 'castle' ? 'hip' : masonry ? 'battlement' : 'terrace';
-    const p: Part = { tiles: part, n, shape, attached, masonry, tower, nave: isNave, free, eaves: null };
+    const p: Part = { tiles: part, n, shape, attached, masonry, tower, nave: isNave, free, eaves: null, annex: annexed(part, n, tower) };
+    if (p.annex) p.lean = annexLean(p);
     p.eaves = tower || shed || north || nave || first.ruined ? null : eavesOf(rule, p, unit, first.house!.eaves, [...new Set(part.map(([i, j]) => materialAt(w, i, j, n - 1).style))]);
     parts.push(p);
     for (const [i, j] of part) at.set(w.tile(i, j), p);
   }
   if (body) {
     const own: [number, number][] = tiles.filter(([x, y]) => inBody(body, x, y));
-    const p: Part = { tiles: own, n: body.n, shape: rule.look === 'desert' ? 'battlement' : 'gable', attached: false, masonry: true, tower: false, nave: false, free: -1, eaves: null };
+    const p: Part = { tiles: own, n: body.n, shape: rule.look === 'desert' ? 'battlement' : 'gable', attached: false, masonry: true, tower: false, nave: false, free: -1, eaves: null, annex: false };
     for (const [i, j] of own) at.set(w.tile(i, j), p);
     parts.push(p);
   }
@@ -175,7 +192,7 @@ export function housePlan(w: World, tiles: [number, number][]): HousePlan {
     shed, palazzo, roofed: first.house!.roofed, turret, craft, ways: waysOf(w).list.filter((v) => all.has(w.tile(...v.tiles[0]!))), grand: !shed && !nave && isGrand(w, rule, tiles),
     within: (x, y, d) => { const [dx, dy] = SIDES[d]!; return w.isLand(x + dx, y + dy) && inner[w.tile(x + dx, y + dy)] === 1; },
     porch: shed || palazzo ? null : porchOf(w, tiles, (x, y) => yards[w.tile(x, y)] === 1),
-    north, rule, unit, base, parts, sacred: nave !== null || rule.rank === 'church', lean: leanOf(w, tiles),
+    north, rule, unit, base, parts, sacred: nave !== null || (rule.rank === 'church' && !shed), lean: leanOf(w, tiles),
     partAt: (x, y) => at.get(w.tile(x, y)),
     court: (x, y, d) => { const [dx, dy] = SIDES[d]!; return w.isLand(x + dx, y + dy) && yards[w.tile(x + dx, y + dy)] === 1; },
     bridge: (x, y, d) => bridgeFloor(w, x, y, d, base, rule.floorHeight),
@@ -201,6 +218,9 @@ export function planKey(w: World, tiles: [number, number][]): string {
   for (const [x, y] of tiles) {
     // Kolik věže vyčnívá, záleží i na výšce sousedů, kteří stojí dál.
     key += `t${towerRise(w, x, y)}`;
+    key += `u${w.structureAt(x, y)!.house!.gone ?? 0}`;
+    for (const v of w.structureAt(x, y)!.house!.vines ?? []) key += `l${v.d}${v.kind}${w.climate.season}`;
+    if (w.clutter.size > 0) for (let d = 0; d < 4; d++) { const kind = roofClimbKind(w, x, y, d); if (kind) key += `z${d}${kind}`; }
     for (const e of w.structureAt(x, y)!.house!.shore ?? []) key += `b${e.d}${e.kind}`;
     for (const e of w.structureAt(x, y)!.house!.doors ?? []) key += `r${e.d}${e.k}${e.kind}${e.shape ?? ''}`;
     // Arkáda na dvoře navazuje na arkády sousedních domů.

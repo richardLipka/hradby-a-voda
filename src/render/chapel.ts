@@ -12,14 +12,13 @@ import { PANES } from './snow';
 export type ChapelStuff = Exclude<BodyStuff, 'stone'>;
 /** Každý materiál má tři druhy kaplí; pořadí odpovídá variantě ze semínka domu. */
 export const CHAPELS: Record<ChapelStuff, [string, string, string]> = {
-  wood: ['roubená kaple s cibulkou', 'roubený kostelík s jehlou', 'sloupový kostel se stupňovitými střechami'],
-  frame: ['hrázděná kaple s jehlou', 'hrázděná kaple se zvoničkou', 'hrázděná kaple s měděnou bání'],
-  mud: ['bílená kaple se zvonovým štítem', 'hliněná kaple s oblou věžičkou', 'bílená kaple s modrou podrovnávkou a cibulkou'],
+  wood: ['roubená kaple se stanovou věžičkou', 'roubený kostelík s jehlou', 'sloupový kostel se stupňovitými střechami'],
+  frame: ['hrázděná kaple s jehlou', 'hrázděná kaple se zvoničkou', 'hrázděná kaple se stanovou stříškou'],
+  mud: ['bílená kaple se zvonovým štítem', 'hliněná kaple s oblou věžičkou', 'bílená kaple s modrou podrovnávkou a jehlancem'],
 };
 export const chapelKind = (unit: number): 0 | 1 | 2 => Math.floor(hash(unit, 151) * 3) as 0 | 1 | 2;
 
 const GOLD = new THREE.Color('#c9a54a');
-const COPPER = new THREE.Color('#6f9c88');
 const BRONZE = new THREE.Color('#a9803c');
 const LIME = new THREE.Color('#f1ead9');
 const BLUE = new THREE.Color('#4f79ad');
@@ -212,10 +211,10 @@ export function chapelDoor(m: MeshBuilder, s: Seg, u: number, base: number, grou
   for (let i = 0; i < n; i++) block(m, s, a - 0.05, b + 0.05, 0, deep + 0.05 * (n - i), ground - 0.2, ground + ((base - ground) * (i + 1)) / n, tint(PLINTH, 1.1 - 0.05 * (i % 2)));
 }
 
-/** Kříž na hřebeni; dřevěné kaple mívají dvojitý. */
-export function chapelCross(m: MeshBuilder, x: number, z: number, y: number, alongX: boolean, double: boolean): void {
+/** Kříž na hřebeni. */
+export function chapelCross(m: MeshBuilder, x: number, z: number, y: number, alongX: boolean): void {
   m.box(x, z, 0.02, 0.02, y, y + 0.27, GOLD);
-  for (const [h, w] of double ? [[0.2, 0.08], [0.13, 0.14]] as const : [[0.16, 0.13]] as const) m.box(x, z, alongX ? 0.02 : w, alongX ? w : 0.02, y + h, y + h + 0.02, GOLD);
+  m.box(x, z, alongX ? 0.02 : 0.13, alongX ? 0.13 : 0.02, y + 0.16, y + 0.18, GOLD);
 }
 function rooster(m: MeshBuilder, x: number, z: number, y: number): void {
   m.box(x, z, 0.01, 0.01, y, y + 0.12, DARK);
@@ -231,18 +230,13 @@ function bell(m: MeshBuilder, x: number, z: number, y: number, r: number): void 
   m.box(x, z, r * 0.3, r * 0.3, y - r * 0.25, y, DARK);
 }
 
-type Helm = 'onion' | 'spire' | 'pyramid' | 'cone';
+type Helm = 'spire' | 'pyramid' | 'cone';
 /** Helmice věže nad kruhem o poloměru r; vrací výšku hrotu. */
 function helm(m: MeshBuilder, x: number, z: number, r: number, y: number, kind: Helm, c: THREE.Color, slim = 1): number {
   m.mark('helmice');
   const shade = (i: number): THREE.Color => tint(c, i % 2 ? 1.06 : 0.92);
   const turn = Math.PI / 8;
-  if (kind === 'onion' || kind === 'pyramid') m.disc(x, z, kind === 'onion' ? 8 : 4, r * (kind === 'onion' ? 1.18 : 1.6), y, tint(c, 0.6), kind === 'onion' ? turn : Math.PI / 4);
-  if (kind === 'onion') {
-    const line: [number, number][] = [[1.18, 0], [0.8, 0.28], [0.62, 0.5], [0.9, 0.85], [0.98, 1.15], [0.78, 1.5], [0.4, 1.82], [0.16, 2.15], [0, 2.7]];
-    for (let k = 0; k + 1 < line.length; k++) m.prism(x, z, 8, line[k]![0] * r, line[k + 1]![0] * r, y + line[k]![1] * r, y + line[k + 1]![1] * r, shade, turn, false);
-    return y + 2.7 * r;
-  }
+  if (kind === 'pyramid') m.disc(x, z, 4, r * 1.6, y, tint(c, 0.6), Math.PI / 4);
   if (kind === 'pyramid') {
     m.prism(x, z, 4, r * 1.6, r * 1.1, y, y + r * 0.4, shade, Math.PI / 4, false);
     m.prism(x, z, 4, r * 1.1, 0, y + r * 0.4, y + r * 1.9 * slim, shade, Math.PI / 4, false);
@@ -299,7 +293,7 @@ export function chapelRidge(m: MeshBuilder, r: RidgeAt, stuff: ChapelStuff, kind
       if (i === 0) for (const e of [-1, 1]) dragon(m, x + ox * e * l2, y - 0.02, z + oz * e * l2, ox * e, oz * e);
     }
     const tip = helm(m, x, z, Math.min(0.12, half * 0.7), y - half * 0.4, 'spire', roof, 0.9);
-    chapelCross(m, x, z, tip - 0.03, r.alongX, false);
+    chapelCross(m, x, z, tip - 0.03, r.alongX);
     if (!r.blocked) dragon(m, fx, r.y - 0.02, fz, ox, oz);
     const [bx, bz] = r.at(1);
     dragon(m, bx, r.y - 0.02, bz, -ox, -oz);
@@ -321,7 +315,7 @@ export function chapelRidge(m: MeshBuilder, r: RidgeAt, stuff: ChapelStuff, kind
     put(0, w + 0.05, r.y + 0.3, r.y + 0.34, 0.15, tint(wall, 0.92));
     put(0, w * 0.6, r.y + 0.34, r.y + 0.42);
     put(0, w * 0.3, r.y + 0.42, r.y + 0.5);
-    chapelCross(m, x, z, r.y + 0.48, r.alongX, false);
+    chapelCross(m, x, z, r.y + 0.48, r.alongX);
     return;
   }
   const [x, z] = r.at(stuff === 'frame' && !r.blocked ? Math.min(0.5, (size + 0.1) / r.long) : stuff === 'mud' && !r.blocked ? Math.min(0.5, (size + 0.16) / r.long) : 0.5);
@@ -339,10 +333,10 @@ export function chapelRidge(m: MeshBuilder, r: RidgeAt, stuff: ChapelStuff, kind
   bell(m, x, z, floor + 0.075, size * 0.42);
   let tip: number;
   if (stuff === 'frame' && kind === 1) { saddle(m, x, z, size, size, high, size * 1.5, r.alongX, roof, wall); tip = high + size * 1.5; } else {
-    const kindOf: Helm = round ? 'cone' : kind === 0 && stuff === 'wood' ? 'onion' : kind === 2 ? 'onion' : 'spire';
-    tip = helm(m, x, z, size * 1.12, high, kindOf, stuff === 'frame' && kind === 2 ? COPPER : roof);
+    const tent = (kind === 0 && stuff === 'wood') || kind === 2;
+    tip = helm(m, x, z, size * (tent ? 1 : 1.12), high, round ? 'cone' : tent ? 'pyramid' : 'spire', roof, tent ? 1.7 : 1);
   }
-  if (stuff === 'frame' && kind === 0) { rooster(m, x, z, tip - 0.02); if (!r.blocked) chapelCross(m, fx, fz, r.y - 0.03, r.alongX, false); } else chapelCross(m, x, z, tip - 0.03, r.alongX, stuff === 'wood');
+  if (stuff === 'frame' && kind === 0) { rooster(m, x, z, tip - 0.02); if (!r.blocked) chapelCross(m, fx, fz, r.y - 0.03, r.alongX); } else chapelCross(m, x, z, tip - 0.03, r.alongX);
 }
 
 /** Vršek věže kaple: převislé zvonicové patro a helmice podle materiálu. */
@@ -359,7 +353,23 @@ export function chapelSteeple(m: MeshBuilder, x: number, z: number, y0: number, 
       for (const [a, b] of corners) m.box(x + a * r, z + b * r, 0.035, 0.035, y + 0.14, y + 0.46, TIMBER);
       y += 0.46;
     }
-    chapelCross(m, x, z, helm(m, x, z, r * 1.2, y, 'spire', roof, 0.8) - 0.03, true, false);
+    chapelCross(m, x, z, helm(m, x, z, r * 1.2, y, 'spire', roof, 0.8) - 0.03, true);
+    return;
+  }
+  if (stuff === 'frame') {
+    // Hrázděná věž je prostá: žádné přesahy, jen okna s okenicemi pro zvon a strmá střecha.
+    const top = y0 + 0.36;
+    m.box(x, z, half * 2, half * 2, y0 - 0.02, top, wall);
+    for (const [a, b] of corners) m.box(x + a * (half - 0.012), z + b * (half - 0.012), 0.05, 0.05, y0, top, TIMBER);
+    for (const y of [y0 - 0.02, top - 0.045]) m.box(x, z, half * 2 + 0.03, half * 2 + 0.03, y, y + 0.045, TIMBER);
+    for (const e of [-1, 1]) {
+      m.box(x + e * half, z, 0.03, 0.22, y0 + 0.05, top - 0.07, DARK);
+      m.box(x, z + e * half, 0.22, 0.03, y0 + 0.05, top - 0.07, DARK);
+      for (let i = 0; i < 3; i++) { const y = y0 + 0.08 + i * 0.065; m.box(x + e * (half + 0.008), z, 0.03, 0.2, y, y + 0.022, TIMBER); m.box(x, z + e * (half + 0.008), 0.2, 0.03, y, y + 0.022, TIMBER); }
+    }
+    if (kind === 1) { saddle(m, x, z, half, half, top, half * 1.5, true, roof, wall); chapelCross(m, x, z, top + half * 1.5 - 0.03, true); return; }
+    const tip = helm(m, x, z, kind === 0 ? half * 1.02 : half * 0.97, top, kind === 0 ? 'spire' : 'pyramid', roof, kind === 0 ? 0.85 : 1.35);
+    if (kind === 0) rooster(m, x, z, tip - 0.02); else chapelCross(m, x, z, tip - 0.03, true);
     return;
   }
   const wide = half + (stuff === 'mud' ? 0.02 : 0.1);
@@ -382,10 +392,10 @@ export function chapelSteeple(m: MeshBuilder, x: number, z: number, y0: number, 
   bell(m, x, z, y0 + 0.24, 0.13);
   const y = y0 + high;
   let tip: number;
-  if (stuff === 'frame' && kind === 1) { saddle(m, x, z, wide, wide, y, wide * 1.35, true, roof, wall); tip = y + wide * 1.35; } else if (kind === 1 && stuff === 'wood') {
+  if (kind === 1 && stuff === 'wood') {
     // Štíhlá jehla se čtyřmi nárožními věžičkami.
     for (const [a, b] of corners) helm(m, x + a * (wide - 0.06), z + b * (wide - 0.06), 0.08, y, 'spire', roof, 0.8);
     tip = helm(m, x, z, wide * 0.92, y, 'spire', roof, 0.95);
-  } else tip = helm(m, x, z, wide * (stuff === 'mud' ? 0.98 : 1.05), y, stuff === 'mud' ? (kind === 2 ? 'onion' : 'pyramid') : kind === 0 && stuff === 'frame' ? 'spire' : 'onion', stuff === 'frame' && kind === 2 ? COPPER : roof, stuff === 'mud' ? 1 : 0.8);
-  if (stuff === 'frame' && kind === 0) rooster(m, x, z, tip - 0.02); else chapelCross(m, x, z, tip - 0.03, true, stuff === 'wood');
+  } else tip = helm(m, x, z, wide * 0.94, y, 'pyramid', roof, stuff === 'mud' ? (kind === 2 ? 1.5 : 1) : 1.6);
+  chapelCross(m, x, z, tip - 0.03, true);
 }

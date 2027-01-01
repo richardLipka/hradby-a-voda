@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { axleOver, headOf, NO_CRAFT, type Race, WHEEL_R } from '../sim/crafts';
 import { buildWorks, flumes, sitesOf, type Spin, spinRate, spinShapes, waterBy } from '../render/works';
-import { SIDES } from '../sim/houses';
+import { GlassView } from '../render/glass';
+import { type Jet, JetView } from '../render/jets';
+import { REACH as RADA } from '../render/vineyard';
+import { isGone, SIDES } from '../sim/houses';
 import { bridgeModel } from '../render/bridgeModel';
 import { houseModel } from '../render/houseModel';
 import { nastavKrivku, rozdel, ven } from '../render/krivka';
@@ -9,6 +12,8 @@ import { joinParts, joinTiles, MeshBuilder } from '../render/meshBuilder';
 import { MosaicAtlas, tileMaterial } from '../render/mosaicAtlas';
 import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry } from '../render/roadModel';
 import { snowOnTop } from '../render/snow';
+import { terraced } from '../sim/fieldItems';
+import { wallVines } from '../render/vines';
 import { wallModel } from '../render/wallModels';
 import { quayModel } from '../render/quayModel';
 import { Forest } from '../render/forest';
@@ -36,7 +41,8 @@ import { MAPKA, type Mapka, type Obec, type Osada, type Prostranstvi, ROZESTUP, 
 const LEM = 4;
 const LIST = 512;
 
-interface Kus { otisk: string; casti: Partial<Record<'domy' | 'obklady' | 'cesty', THREE.BufferGeometry>>; /** Vchody věže. */ dvere?: Set<number>; /** Plameny v síti: x, výška, z a velikost. */ ohne?: Plamen[]; /** Co stavba zabere ve vodě. */ dno?: [number, Dno][]; toci?: Tocivy[] }
+const naSklo = (m: Mapka, p: readonly number[]): number[] => { const out: number[] = []; for (let i = 0; i < p.length; i += 3) { const [x, z] = naSit(m, p[i]!, p[i + 2]!); out.push(x, p[i + 1]!, z); } return out; };
+interface Kus { otisk: string; /** Tabule skla v síti, po trojúhelnících. */ sklo?: number[]; casti: Partial<Record<'domy' | 'obklady' | 'cesty', THREE.BufferGeometry>>; /** Vchody věže. */ dvere?: Set<number>; /** Plameny v síti: x, výška, z a velikost. */ ohne?: Plamen[]; /** Prameny kašen v síti. */ prameny?: Jet[]; /** Co stavba zabere ve vodě. */ dno?: [number, Dno][]; toci?: Tocivy[] }
 /** Mlýnské kolo nebo větrník: místo a směr od zdi v síti, voda před ním. */
 interface Tocivy { spin: Spin; at: [number, number, number]; ven: [number, number]; voda: [number, number]; race: Race | null; wet: boolean; mesh?: THREE.Mesh; rychlost?: number }
 type Plamen = [number, number, number, number];
@@ -62,6 +68,8 @@ export class ObecModel {
   private uVody = new Map<number, number>();
   private vzory: unknown = null;
   private readonly plameny: THREE.InstancedMesh;
+  private readonly prameny: JetView;
+  private readonly sklo = new GlassView();
   private readonly skaly: THREE.InstancedMesh;
   private readonly rostliny: { svet: { trees: World['trees']; climate: { season: World['climate']['season'] } }; les: Forest };
   private otiskRostlin = '';
@@ -95,6 +103,7 @@ export class ObecModel {
     flames(ohen, 0, 0, 0, 1, 1);
     this.pevny = pevny;
     this.plameny = new THREE.InstancedMesh(ohen.build(), pevny, MAX_OHNU);
+    this.prameny = new JetView(pevny);
     this.skaly = new THREE.InstancedMesh(rockGeometry(), pevny, MAX_SKAL);
     this.skaly.castShadow = this.skaly.receiveShadow = true;
     this.skaly.customDepthMaterial = stin;
@@ -104,7 +113,7 @@ export class ObecModel {
     const osada = (): Osada => this.osada!;
     const svet = { w: 1, trees: [] as World['trees'], climate: { season: 'summer' as World['climate']['season'] }, ground: () => 0, get rules() { return osada().rules; } };
     this.rostliny = { svet, les: new Forest(svet as unknown as World, rovny(snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), snow, 0.17)), stin) };
-    this.group.add(...Object.values(this.site), this.plameny, this.skaly, this.rostliny.les.group, this.mlyny);
+    this.group.add(...Object.values(this.site), this.plameny, this.prameny.group, this.sklo.mesh, this.skaly, this.rostliny.les.group, this.mlyny);
   }
 
   /** Zapomene hotové tvary; po změně období nebo pravidel se všechno postaví znovu. */
@@ -166,7 +175,7 @@ export class ObecModel {
     for (const { bunky, m } of domy) {
       const key = `d${bunky.join()}`;
       const ticho = bez.has(bunky[0]!);
-      const otisk = `${ticho}${rozbory.get(bunky.join())!.otisk}`;
+      const otisk = `${ticho}${bunky.some((b) => o.domy.get(b)?.vines) ? osada.svet.climate.season : ''}${rozbory.get(bunky.join())!.otisk}`;
       let k = this.kusy.get(key);
       if (k?.otisk !== otisk) {
         const w = osada.svetPro(m, ticho ? tise(o, bunky) : o, p);
@@ -180,13 +189,14 @@ export class ObecModel {
     for (const bunky of stavby(o)) {
       const m = osada.mapka(bunky)!;
       const key = `h${bunky.join()}`;
-      const otisk = okoli(m);
+      const otisk = `${bunky.some((b) => o.hradby.get(b)!.vines) ? osada.svet.climate.season : ''}${okoli(m)}`;
       const { type } = o.hradby.get(bunky[0]!)!.s;
       let k = this.kusy.get(key);
       if (k?.otisk !== otisk) {
         const w = osada.svetPro(m, o, p);
         const b = new MeshBuilder();
         for (const t of m.pole) { const [x, y] = [t % MAPKA, Math.floor(t / MAPKA)]; const s = w.structures[t]!; if (type === 'bridge') bridgeModel(b, w, x, y, s); else wallModel(b, w, x, y, s); }
+        for (const t of m.pole) wallVines(b, w, t % MAPKA, Math.floor(t / MAPKA));
         k = { otisk, casti: { domy: rozdel(joinParts([b.part()])) }, ...(type === 'tower' || type === 'gate' ? { dvere: osada.vchody(w, m).dvere } : {}), ...(type === 'bridge' ? {} : { dno: osada.dno(w, m) }) };
       }
       for (const v of k.dvere ?? []) vchody.dvere.add(v);
@@ -249,6 +259,10 @@ export class ObecModel {
       const m = osada.mapka(z, 3)!;
       let otisk = okoli(m);
       const mokre = z.some((b) => { for (let k = 0; k < SLOTS; k++) { const r = items[o.veci.get(b * SLOTS + k) ?? '']; if (r?.water || r?.edge !== undefined) return true; } return false; });
+      const vinice = (b: number): boolean => { const r = osada.rules.clutter.crops[o.pole.get(b) ?? '']; return r !== undefined && terraced(r); };
+      // Kus mapy nevidí konec dlouhé vinice, pěšiny se proto počítají po síti.
+      const rada = (b: number, e: number): { n: number; id: number } => { let [n, at] = [0, { b, r: 0 }]; while (n < RADA) { const q = osada.prejdi(at, e); if (!q || o.pole.get(q.b) !== o.pole.get(b)) break; at = q; n++; } return { n, id: at.b }; };
+      if (ktere.pole) for (const b of m.vlastni) if (vinice(b)) otisk += [0, 1, 2, 3].map((e) => { const r = rada(b, e); return `${r.n}.${r.id}`; }).join();
       for (const b of m.bunka) if (b >= 0) otisk += `${naBunce.get(b) ?? ''}${mokre ? Math.round(this.vodaU(osada, b) * 25) : ''}|`;
       kus(key, m, otisk, () => {
         const w = osada.svetPro(m, o, p, undefined, true);
@@ -258,9 +272,9 @@ export class ObecModel {
         const ploty: [number, string][] = [];
         // Plot patří jen jedné z obou buněk, jinak by se nakreslil dvakrát.
         if (ktere.ploty && w.fences.size > 0) for (const [t, b] of own) for (let d = 0; d < 4; d++) { const e = edgeKey(w, t % MAPKA, Math.floor(t / MAPKA), d); const kind = w.fences.get(e); if (kind && hranaMapky(osada, m, e) >> 2 === b) ploty.push([e, kind]); }
-        const { solid, soft, fires } = piecesOf(w, { items: list, fences: ploty, fields: ktere.pole ? m.pole.filter((t) => w.fields[t]! > 0) : [] }, hladiny);
+        const { solid, soft, fires } = piecesOf(w, { items: list, fences: ploty, fields: ktere.pole ? m.pole.filter((t) => w.fields[t]! > 0) : [], run: (t, d) => rada(m.bunka[t]!, zeSides((d + m.rot[t]!) % 4)) }, hladiny);
         for (const [t, h] of hladiny) this.hladiny.set(own.get(t)!, h);
-        return { casti: { domy: rozdel(joinParts([solid.part(), soft.part()])) }, ohne: fires.map(([x, y, zz, k]): Plamen => { const [a, c] = naSit(m, x, zz); return [a, y, c, k]; }) };
+        return { casti: { domy: rozdel(joinParts([solid.part(), soft.part()])) }, ohne: fires.map(([x, y, zz, k]): Plamen => { const [a, c] = naSit(m, x, zz); return [a, y, c, k]; }), sklo: naSklo(m, soft.glass), prameny: solid.jets.map(({ a, b, up }): Jet => { const na = ([x, y, zz]: Jet['a']): Jet['a'] => { const [u, v] = naSit(m, x, zz); return [u, y, v]; }; return { a: na(a), b: na(b), up }; }) };
       });
     };
     for (const z of osada.zaplaty()) if (z.some((b) => naBunce.has(b))) kresli(`v${z.join()}`, z, { veci: (_, kind, slot) => slot < CENTER || !items[kind]?.joins, ploty: true });
@@ -315,7 +329,7 @@ export class ObecModel {
         kus(`y${b}`, mm, `${okoli(mm)}${Math.round(this.vodaU(osada, dal.b) * 25)}`, () => {
           const w = osada.svetPro(mm, o, p, undefined, true);
           const t = mm.pole[mm.vlastni.indexOf(r.b)]!;
-          const site = { kind: 'rybnik' as const, style: 'prosty' as const, x: t % MAPKA, y: Math.floor(t / MAPKA), d: (r.d - mm.rot[t]! + 4) % 4, base: 0, inset: 0, desert: false, seed: b, top: 0, room: [false, false] as [boolean, boolean], lead: 0 };
+          const site = { kind: 'rybnik' as const, style: 'prosty' as const, x: t % MAPKA, y: Math.floor(t / MAPKA), d: (r.d - mm.rot[t]! + 4) % 4, base: 0, inset: 0, desert: false, seed: b, top: 0, room: [false, false] as [boolean, boolean], lead: 0, bare: isGone(o.domy.get(b), 'pramice') };
           const { fixed, boats } = buildWorks(w, [site], [waterBy(w, site)]);
           return { casti: { domy: rozdel(joinParts([fixed.part(), boats.part()])) } };
         });
@@ -346,7 +360,7 @@ export class ObecModel {
   vodaSeHnula(): boolean { if (!this.osada?.voda) return false; for (const [b, h] of this.uVody) if (Math.abs(hladina(this.osada, b) - h) > 0.045) return true; return false; }
 
   private ohne: Plamen[] = [];
-  private rozsvit(): void { this.ohne = [...this.kusy.values()].flatMap((k) => k.ohne ?? []).slice(0, MAX_OHNU); this.plameny.count = this.ohne.length; }
+  private rozsvit(): void { this.ohne = [...this.kusy.values()].flatMap((k) => k.ohne ?? []).slice(0, MAX_OHNU); this.plameny.count = this.ohne.length; this.prameny.show([...this.kusy.values()].flatMap((k) => k.prameny ?? [])); this.sklo.show([...this.kusy.values()].flatMap((k) => (k.sklo ? [k.sklo] : []))); }
 
   /** Stromy a skály. */
   private zasad(osada: Osada, o: Obec): void {
@@ -377,6 +391,7 @@ export class ObecModel {
       this.plameny.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(nahoru, Math.sin(s * 2.3 + i)), new THREE.Vector3(r, k * (0.95 + 0.14 * Math.sin(s * 9 + i * 2.1) + 0.07 * Math.sin(s * 23 + i)), r)));
     });
     this.plameny.instanceMatrix.needsUpdate = true;
+    this.prameny.update(s);
     const dt = Math.min(0.1, Math.max(0, (t - this.minule) / 1000));
     this.minule = t;
     let toci = false;
@@ -390,7 +405,7 @@ export class ObecModel {
       toci = true;
       if (k.spin.shape === 'rotor') k.mesh!.rotation.y += k.rychlost! * dt; else k.mesh!.rotation.z += k.rychlost! * dt;
     }
-    return this.ohne.length > 0 || toci || (this.pocasi.jede && this.toci.some((k) => k.spin.site.kind === 'vitr' || k.race !== null));
+    return this.ohne.length > 0 || this.prameny.count > 0 || toci || (this.pocasi.jede && this.toci.some((k) => k.spin.site.kind === 'vitr' || k.race !== null));
   }
 
   /** Trojúhelníky staveb a skal tak, jak je vidět; od nich se při chůzi odráží hráč. */

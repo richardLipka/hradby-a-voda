@@ -8,14 +8,19 @@ import { type Stair, stairOf } from '../sim/stairs';
 import { climbOf } from '../sim/climbs';
 import { climbModel } from './climbModel';
 import type { World } from '../sim/world';
+import { fieldFloor, plantVineyard, plotOf, type Run } from './vineyard';
 import { CLUTTER, cropModel, type Look } from './clutterModels';
 import { FIRES, flames } from './camp';
+import { terraced } from '../sim/fieldItems';
+import { roofClimbModel } from './climbModel';
+import { GlassView } from './glass';
+import { type Jet, JetView } from './jets';
 import type { Pool } from './clutterParts';
 import { joinParts, MeshBuilder, type MeshPart } from './meshBuilder';
 
 /** Mapa se kreslí po kusech, aby položení jedné lavičky nepřepočítalo celé město. */
 const CHUNK = 12;
-interface Chunk { key: string; mesh: THREE.Mesh; solid: MeshPart }
+interface Chunk { key: string; mesh: THREE.Mesh; solid: MeshPart; jets: readonly Jet[]; glass: readonly number[] }
 
 /** Kolik mezery zbývá za hranou čtverce ke stěně, aby lavička nestála půl kroku od domu. */
 function reach(w: World, x: number, y: number, d: number): number {
@@ -38,12 +43,15 @@ export class ClutterView {
   private levelRev = 0;
   private readonly flame: THREE.BufferGeometry;
   private readonly fires = new THREE.Group();
+  private readonly jets: JetView;
+  private readonly glass = new GlassView();
 
   constructor(private readonly world: World, private readonly mat: THREE.Material) {
     const m = new MeshBuilder();
     flames(m, 0, 0, 0, 1, 1);
     this.flame = m.build();
-    this.group.add(this.fires);
+    this.jets = new JetView(mat);
+    this.group.add(this.fires, this.jets.group, this.glass.mesh);
   }
 
   /** Hladina se s vodou pohne jen občas, proto stačí se dívat párkrát za sekundu. */
@@ -89,6 +97,7 @@ export class ClutterView {
     const { clutter, terrain, structures, roads } = w.rev;
     this.float();
     this.flicker(time);
+    this.jets.update(time);
     const key = [clutter, terrain, structures, roads, this.levelRev, w.climate.season].join();
     if (key === this.seen) return;
     this.seen = key;
@@ -121,22 +130,27 @@ export class ClutterView {
       if (old?.key === sign) continue;
       const solid = new MeshBuilder();
       const soft = new MeshBuilder();
-      for (const [i, kind] of l.items) placeItem(solid, w, i, kind, pools.get(i), levelOf(Math.floor(i / SLOTS)), true, this.feet.get(i));
+      for (const [i, kind] of l.items) if (!w.rules.clutter.items[kind]?.roof) placeItem(solid, w, i, kind, pools.get(i), levelOf(Math.floor(i / SLOTS)), true, this.feet.get(i));
       for (const [e, kind] of l.fences) placeFence(solid, w, e, kind);
       for (const t of l.fields) {
         const [x, y] = [t % w.w, Math.floor(t / w.w)];
+        const crop = w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!;
+        if (terraced(crop) || plotOf(w, x, y, along[t] === 1).slope) { plantVineyard(soft, w, x, y, crop, w.climate.season, t, (i, j) => along[w.tile(i, j)] === 1); continue; }
         const one = new MeshBuilder();
         cropModel(one, w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!, w.climate.season, t);
         soft.stamp(one, x + 0.5, 0, y + 0.5, along[t] ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
       }
       const part = solid.part();
       const geometry = joinParts([part, soft.part()]);
-      if (old) { old.mesh.geometry.dispose(); old.mesh.geometry = geometry; old.key = sign; old.solid = part; continue; }
+      if (old) { old.mesh.geometry.dispose(); old.mesh.geometry = geometry; old.key = sign; old.solid = part; old.jets = solid.jets; old.glass = soft.glass; continue; }
       const mesh = new THREE.Mesh(geometry, this.mat);
       mesh.castShadow = mesh.receiveShadow = true;
       this.group.add(mesh);
-      this.chunks.set(k, { key: sign, mesh, solid: part });
+      this.chunks.set(k, { key: sign, mesh, solid: part, jets: solid.jets, glass: soft.glass });
     }
+    this.jets.show([...this.chunks.values()].flatMap((c) => c.jets));
+    this.glass.show([...this.chunks.values()].map((c) => c.glass));
+    this.jets.update(time);
   }
 }
 
@@ -149,15 +163,17 @@ function firesOf(w: World, key: number, kind: string, level?: number): [number, 
  * Jen vybrané věci, ploty a pole; tak kreslí vybavení křivá síť (src/sit/obecModel.ts), která mapu skládá z kusů.
  * levels = poslední známá hladina na čtverci; doplní se do ní, co se nakreslilo.
  */
-export function piecesOf(w: World, o: { items: readonly [number, string][]; fences: readonly [number, string][]; fields: readonly number[] }, levels: Map<number, number>): { solid: MeshBuilder; soft: MeshBuilder; fires: [number, number, number, number][] } {
+export function piecesOf(w: World, o: { items: readonly [number, string][]; fences: readonly [number, string][]; fields: readonly number[]; /** Jak daleko pokračuje vinice; kus mapy ji celou nevidí. */ run?: Run }, levels: Map<number, number>): { solid: MeshBuilder; soft: MeshBuilder; fires: [number, number, number, number][] } {
   const [solid, soft] = [new MeshBuilder(), new MeshBuilder()];
   for (const [k, kind] of o.items) if (w.rules.clutter.items[kind]?.water) { const t = Math.floor(k / SLOTS); const stands = isPier(w, kind) || isPile(kind); levels.set(t, waterTop(w, t % w.w, Math.floor(t / w.w), levels.get(t), stands)); }
   const levelOf = (t: number): number => levels.get(t) ?? waterTop(w, t % w.w, Math.floor(t / w.w));
   const pools = poolsOf(w, w.clutter, levelOf);
-  for (const [k, kind] of o.items) placeItem(solid, w, k, kind, pools.get(k), levelOf(Math.floor(k / SLOTS)), true);
+  for (const [k, kind] of o.items) if (!w.rules.clutter.items[kind]?.roof) placeItem(solid, w, k, kind, pools.get(k), levelOf(Math.floor(k / SLOTS)), true);
   for (const [e, kind] of o.fences) placeFence(solid, w, e, kind);
   const along = o.fields.length > 0 ? furrows(w) : null;
   for (const t of o.fields) {
+    const crop = w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!;
+    if (terraced(crop) || plotOf(w, t % w.w, Math.floor(t / w.w), along![t] === 1).slope) { plantVineyard(soft, w, t % w.w, Math.floor(t / w.w), crop, w.climate.season, t, (i, j) => along![w.tile(i, j)] === 1, o.run); continue; }
     const one = new MeshBuilder();
     cropModel(one, w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!, w.climate.season, t);
     soft.stamp(one, (t % w.w) + 0.5, 0, Math.floor(t / w.w) + 0.5, along![t] ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
@@ -220,7 +236,8 @@ export function poolsOf(w: World, clutter: ReadonlyMap<number, string>, level: (
   const kinds = new Map<number, { key: number; kind: string }>();
   for (const [key, kind] of clutter) if (key % SLOTS >= CENTER && w.rules.clutter.items[kind]?.joins) kinds.set(Math.floor(key / SLOTS), { key, kind });
   const high = (x: number, y: number): number => w.ground(x + 0.5, y + 0.5);
-  const same = (x: number, y: number, i: number, j: number): boolean => w.isLand(i, j) && kinds.get(w.tile(i, j))?.kind === kinds.get(w.tile(x, y))!.kind && (w.rules.clutter.items[kinds.get(w.tile(x, y))!.kind]!.water ? Math.abs(level(w.tile(i, j)) - level(w.tile(x, y))) < 0.2 : Math.abs(high(i, j) - high(x, y)) < 0.02);
+  const arbor = (t: number): boolean => w.rules.clutter.items[kinds.get(t)?.kind ?? '']?.arbor === true;
+  const same = (x: number, y: number, i: number, j: number): boolean => w.isLand(i, j) && arbor(w.tile(x, y)) ? arbor(w.tile(i, j)) && Math.abs(high(i, j) - high(x, y)) < 0.7 : w.isLand(i, j) && kinds.get(w.tile(i, j))?.kind === kinds.get(w.tile(x, y))!.kind && (w.rules.clutter.items[kinds.get(w.tile(x, y))!.kind]!.water ? Math.abs(level(w.tile(i, j)) - level(w.tile(x, y))) < 0.2 : Math.abs(high(i, j) - high(x, y)) < 0.02);
   const seen = new Set<number>();
   for (const start of [...kinds.keys()].sort((a, b) => a - b)) {
     if (seen.has(start)) continue;
@@ -265,7 +282,7 @@ function standOf(w: World, key: number, kind: string, level?: number): { at: [nu
   const t = Math.floor(key / SLOTS);
   const slot = key % SLOTS;
   const [x, y] = [t % w.w, Math.floor(t / w.w)];
-  if (slot >= CENTER) return { at: [x + 0.5, w.ground(x + 0.5, y + 0.5), y + 0.5], turn: ((slot - CENTER) * Math.PI) / 2 };
+  if (slot >= CENTER) return { at: [x + 0.5, (w.rules.clutter.items[kind]?.field ? fieldFloor(w, x, y) : null) ?? w.ground(x + 0.5, y + 0.5), y + 0.5], turn: ((slot - CENTER) * Math.PI) / 2 };
   const [dx, dy] = SIDES[slot]!;
   if (w.rules.clutter.items[kind]?.rampart && w.structureAt(x, y) && rampartProblem(w, x, y, slot, kind) === null) { const p = rampartSpot(w, x, y, slot); return { at: [p.x, p.h, p.z], turn: TURN[slot]! }; }
   const rule = w.rules.clutter.items[kind];
@@ -297,10 +314,14 @@ function placeItem(m: MeshBuilder, w: World, key: number, kind: string, pool: Po
     const t = Math.floor(key / SLOTS);
     const [x, y, d] = [t % w.w, Math.floor(t / w.w), key % SLOTS];
     // Náhled na nevhodném místě schodiště neukáže, červený rámeček stačí.
-    if (d < CENTER && rampartProblem(w, x, y, d, kind) === null) climbModel(m, x + 0.5, y + 0.5, SIDES[d]!, climbOf(w, x, y, d), kind.endsWith('kamen'), key % 9973);
+    if (d < CENTER && rampartProblem(w, x, y, d, kind) === null) if (w.rules.clutter.items[kind]!.roof) roofClimbModel(m, w, x, y, d); else climbModel(m, x + 0.5, y + 0.5, SIDES[d]!, climbOf(w, x, y, d), kind.endsWith('kamen'), key % 9973);
     return;
   }
   const { at, turn, edge } = standOf(w, key, kind, level);
+  if (w.rules.clutter.items[kind]?.arbor) {
+    m.stamp(modelOf(kind, { seed: key % 9973, season: w.climate.season, pool, axis: key % 2 }), at[0], 0, at[2], 0, 1, (px, pz) => w.ground(Math.min(w.w - 1.001, Math.max(0, px)), Math.min(w.h - 1.001, Math.max(0, pz))));
+    return;
+  }
   const quay = !edge ? undefined : edge.pier === 'molo_prkna' ? 'wood' as const : edge.pier || landAt(w, edge.x, edge.y) === 'poust' ? 'sand' as const : 'stone' as const;
   const one = modelOf(kind, { seed: key % 9973, season: w.climate.season, pool, cold, ...(edge ? { quay, foot: (foot ?? footOf(w, edge)) - edge.deck, room: edge.pier ? 2 * PIER_HALF : 0.92 } : {}) });
   m.stamp(one, at[0], w.rules.clutter.items[kind]?.water ? pool?.level ?? level : at[1], at[2], pool ? 0 : turn);

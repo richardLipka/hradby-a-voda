@@ -116,7 +116,7 @@ export function selectionPanel(o: SelectionOptions): HTMLElement[] {
       const crop = w.fields[tile]!;
       const tiles = o.whole ? flood(w, tile, (n) => w.fields[n] === crop) : [tile];
       return [el('h3', {}, 'Pole'), scope(o, 'celé pole', 'tento čtverec'),
-        select('Plodina', w.cropIds[crop - 1]!, Object.entries(w.rules.clutter.crops).map(([id, r]) => [id, r.name] as const), (id) => run({ type: 'field', tiles, crop: id })),
+        select('Plodina', w.cropIds[crop - 1]!, Object.entries(w.rules.clutter.crops).map(([id, r]) => [id, r.name] as const), (id) => run({ type: 'field', tiles, crop: id, dress: true })),
         button('Zrušit pole', () => run({ type: 'field', tiles, crop: null }))];
     }
     case 'ground': return groundPanel(o, t);
@@ -134,7 +134,7 @@ function clutterPanel(o: SelectionOptions, t: Extract<Thing, { type: 'clutter' }
   const first = slot >= CENTER ? CENTER : 0;
   // Věc ke straně se přestaví jen tam, kde je pro ni volno.
   const free = rule.joins ? undefined : [1, 2, 3].map((k) => first + ((slot - first + k) % 4)).find((s) => slot >= CENTER || (!w.clutter.has(tile * SLOTS + s) && clutterProblem(w, t.kind, x, y, s) === null));
-  const same = Object.entries(w.rules.clutter.items).filter(([, r]) => r.group === rule.group && r.place === rule.place && r.water === rule.water && !r.joins === !rule.joins && !r.rampart === !rule.rampart && !r.climb === !rule.climb).filter(([id]) => id === t.kind || clutterProblem(w, id, x, y, slot) === null);
+  const same = Object.entries(w.rules.clutter.items).filter(([, r]) => r.group === rule.group && r.place === rule.place && r.water === rule.water && !r.joins === !rule.joins && !r.rampart === !rule.rampart && !r.climb === !rule.climb && !r.roof === !rule.roof).filter(([id]) => id === t.kind || clutterProblem(w, id, x, y, slot) === null);
   const put = (kind: string, to: number): void => {
     o.command({ type: 'clutter', tile, slot, kind: null });
     o.command({ type: 'clutter', tile, slot: to, kind });

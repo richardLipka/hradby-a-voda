@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SHELTERED } from './meshBuilder';
 import { type Drawn, drawSurfaces } from './surfaces';
 
 /** Barvy skel: za prvními se svítí celou noc, za druhými jen večer, za třetími nikdy. Ve dne se skoro neliší. */
@@ -17,7 +18,9 @@ export function snowOnTop<T extends THREE.Material>(mat: T, snow: { value: numbe
         #ifdef USE_INSTANCING
           upward = mat3(instanceMatrix) * upward;
         #endif
-        vUp = normalize(mat3(modelMatrix) * upward).y;`);
+        vUp = normalize(mat3(modelMatrix) * upward).y;${drawn ? `
+        // Pod střechu nesněží.
+        if (aSurface > ${SHELTERED}.0 - 0.5) vUp = -1.0;` : ''}`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uSnow;\nvarying float vUp;')
       .replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.87, 0.90, 0.94), uSnow * smoothstep(${steep.toFixed(2)}, ${(steep + 0.32).toFixed(2)}, vUp));`);
     if (drawn) drawSurfaces(s, drawn);

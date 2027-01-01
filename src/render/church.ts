@@ -21,7 +21,6 @@ import { PANES } from './snow';
 export const GOLD = new THREE.Color('#c9a54a');
 const GLASS = PANES[0]!;
 const EARTHEN = new THREE.Color('#a8603f');
-const COPPER = new THREE.Color('#6f9c88');
 const ROSE = ['#8f3b46', '#3c5f8f', '#c79a3e'].map((c) => new THREE.Color(c));
 type P2 = [number, number];
 
@@ -131,6 +130,64 @@ function pinnacle(m: MeshBuilder, x: number, z: number, r: number, y0: number, y
   m.box(x, z, r * 2, r * 2, y0, y1, c);
   m.prism(x, z, 4, r * 1.6, 0, y1, y1 + tip, () => tint(c, 0.85), Math.PI / 4);
 }
+/** Tenká věžička na opěrném pilíři: dřík se štítky do čtyř stran, jehlanec s krabem a křížová kytka na hrotu. */
+function spirelet(m: MeshBuilder, x: number, z: number, r: number, y0: number, y1: number, tip: number, c: THREE.Color): void {
+  m.mark('fiala');
+  m.box(x, z, r * 2, r * 2, y0, y1, c);
+  m.box(x, z, r * 2.5, r * 2.5, y1 - r * 0.5, y1, tint(c, 1.14));
+  for (const [dx, dz] of SIDES) {
+    // Štítek nad slepým okénkem.
+    const at = (u: number, y: number, o: number): V3 => [x + dx * o - dz * u, y, z + dz * o + dx * u];
+    m.tri(at(r * 1.1, y1, r * 1.27), at(-r * 1.1, y1, r * 1.27), at(0, y1 + r * 2.2, r * 0.9), tint(c, 1.08));
+    m.quad(at(r * 0.45, y1 - r * 3.4, r * 1.03), at(-r * 0.45, y1 - r * 3.4, r * 1.03), at(-r * 0.45, y1 - r * 0.9, r * 1.03), at(r * 0.45, y1 - r * 0.9, r * 1.03), tint(c, 0.6));
+  }
+  m.prism(x, z, 4, r * 1.35, 0, y1, y1 + tip, (i) => tint(c, i % 2 ? 0.92 : 0.84), Math.PI / 4);
+  crockets(m, x, z, 4, r * 1.35, y1, y1 + tip, 2, r * 0.32, tint(c, 1.05), Math.PI / 4);
+  m.prism(x, z, 4, r * 0.1, r * 0.55, y1 + tip - r * 0.5, y1 + tip, () => tint(c, 1.1));
+  m.prism(x, z, 4, r * 0.55, 0, y1 + tip, y1 + tip + r * 0.7, () => tint(c, 1.1));
+}
+/** Krabi: kamenné lístky na hranách jehlanu. */
+function crockets(m: MeshBuilder, x: number, z: number, n: number, r: number, y0: number, y1: number, rows: number, size: number, c: THREE.Color, turn: number): void {
+  for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) {
+    const t = (k + 0.7) / (rows + 0.6);
+    const f = turn + (i / n) * Math.PI * 2;
+    const q = r * (1 - t) + size * 0.3;
+    m.prism(x + Math.cos(f) * q, z + Math.sin(f) * q, 3, size * 0.35, size, y0 + (y1 - y0) * t, y0 + (y1 - y0) * t + size * 1.1, () => c, f);
+  }
+}
+/** Chrlič: nestvůra s křídly natažená ze zdi, tlamou ven; dx, dz je směr od zdi. */
+export function gargoyle(m: MeshBuilder, x: number, y: number, z: number, dx: number, dz: number, size: number, c: THREE.Color): void {
+  m.mark('chrlic');
+  const at = (o: number, h: number, u = 0): V3 => [x + (dx * o - dz * u) * size, y + h * size, z + (dz * o + dx * u) * size];
+  m.branch(at(-0.25, -0.12), at(0.75, 0.1), 0.17 * size, 0.1 * size, c, 5);
+  m.branch(at(0.72, 0.08), at(1.02, 0.2), 0.1 * size, 0.13 * size, tint(c, 1.06), 5, true);
+  // Čenich, rohy a složená křídla.
+  m.branch(at(1, 0.2), at(1.25, 0.08), 0.11 * size, 0.05 * size, c, 4, true);
+  for (const e of [-1, 1]) {
+    m.branch(at(0.98, 0.28, e * 0.07), at(0.88, 0.5, e * 0.14), 0.035 * size, 0.008 * size, tint(c, 1.15), 3);
+    const [p, q, r] = [at(0.05, 0.05, e * 0.12), at(0.55, 0.12, e * 0.1), at(0.1, 0.55, e * 0.36)];
+    m.tri(p, q, r, tint(c, 0.9)); m.tri(q, p, r, tint(c, 0.9));
+  }
+}
+/** Trojúhelný štít s kružbou nad zdí věže; d = strana světa. */
+function wimperg(m: MeshBuilder, x: number, z: number, d: number, off: number, wide: number, y: number, high: number, c: THREE.Color): void {
+  const [dx, dz] = SIDES[d]!;
+  const at = (u: number, h: number, o = 0): V3 => [x + dx * (off + o) - dz * u, y + h, z + dz * (off + o) + dx * u];
+  const gable = (k: number, lift: number, o: number, col: THREE.Color, back = false): void => {
+    const [a, b, t] = [at(wide * k, lift, o), at(-wide * k, lift, o), at(0, lift + high * k, o)];
+    if (back) m.tri(b, a, t, col); else m.tri(a, b, t, col);
+  };
+  gable(1, 0, 0, tint(c, 1.06));
+  gable(1, 0, -0.05, c, true);
+  for (const e of [-1, 1]) { const [p, q] = [at(e * wide, 0), at(0, high)]; const [r, s] = [at(0, high, -0.05), at(e * wide, 0, -0.05)]; if (e > 0) m.quad(q, r, s, p, tint(c, 1.16)); else m.quad(p, s, r, q, tint(c, 1.16)); }
+  gable(0.62, high * 0.1, 0.006, tint(c, 0.55));
+  const o = 0.012;
+  m.branch(at(0, high * 0.1, o), at(0, high * 0.66, o), 0.01, 0.01, tint(c, 1.15), 3);
+  for (const e of [-1, 1]) m.branch(at(0, high * 0.34, o), at(e * wide * 0.3, high * 0.14, o), 0.009, 0.009, tint(c, 1.15), 3);
+  const tip = at(0, high, -0.025);
+  m.prism(tip[0], tip[2], 4, 0.012, 0.034, tip[1] - 0.02, tip[1] + 0.045, () => tint(c, 1.12));
+  m.prism(tip[0], tip[2], 4, 0.034, 0, tip[1] + 0.045, tip[1] + 0.09, () => tint(c, 1.12));
+}
 
 export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.Color, exits: (x: number, y: number) => Exit[], tiles: [number, number][]): void {
   const b = plan.body!;
@@ -206,6 +263,9 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
   const outEnd = (d: number): V3 => (along === 0 ? [d, 0, 0] : [0, 0, d]);
   const ground = (x: number, y: number, d: number): number => { const [dx, dy] = SIDES[d]!; return w.ground(x + 0.5 + dx * 0.55, y + 0.5 + dy * 0.55); };
   const variant = Math.floor(hash(unit, 56) * 3);
+  /** Katedrála: velký zděný kostel má na opěrných pilířích tenké věžičky a chrliče. */
+  const grand = !desert && !humble && b.n >= 3 && (a1 - a0 + 1) * (k1 - k0 + 1) >= 8;
+  const stone = tint(c, 1.06);
   if (sahel) {
     sahelBody();
     return;
@@ -272,6 +332,12 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
           if (i > 0) { block(n, s, v - 0.03, v + 0.03, 0, 0.035, y0, top, tint(c, 1.06)); continue; }
           block(n, s, v - 0.045, v + 0.045, 0, 0.11, low, base + eaves[0]! * 0.55, tint(c, 0.9));
           block(n, s, v - 0.045, v + 0.045, 0, 0.07, base + eaves[0]! * 0.55, base + eaves[0]! * 0.88, tint(c, 0.95));
+          if (!grand) continue;
+          // Nad pilířem jednolodního kostela stojí věžička volně před okapem, pod ní chrlí vodu nestvůra.
+          const p = at(t, line + sign * 0.075, 0);
+          if (b.aisles === 0) spirelet(m, p[0], p[2], 0.036, base + eaves[0]! * 0.84, top + 0.2, 0.36, stone);
+          const g = at(t, line + sign * 0.06, 0);
+          gargoyle(m, g[0], base + eaves[0]! * 0.8, g[2], out[0], out[1], 0.15, tint(c, 0.86));
         }
       });
       if (i === b.aisles) continue;
@@ -296,8 +362,21 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
         if ((a - endA) * far > 0) continue;
         const next = i + 1 === b.aisles ? H * 0.9 : eaves[i + 1]! + 0.12;
         const foot = at(a, line - sign * 0.05, 0);
-        pinnacle(m, foot[0], foot[2], 0.045, ya - 0.15, ya + 0.34, 0.2, tint(c, 1.04));
-        m.branch(at(a, line - sign * 0.05, ya + 0.27), at(a, inner, base + next), 0.032, 0.026, tint(c, 0.98));
+        if (!grand) {
+          pinnacle(m, foot[0], foot[2], 0.045, ya - 0.15, ya + 0.34, 0.2, tint(c, 1.04));
+          m.branch(at(a, line - sign * 0.05, ya + 0.27), at(a, inner, base + next), 0.032, 0.026, tint(c, 0.98));
+          continue;
+        }
+        // Katedrála: vysoká tenká věžička na pilíři a dva oblouky nad sebou, které se od ní prohnou ke zdi.
+        const tall = Math.max(ya + 0.42, base + next - 0.12);
+        spirelet(m, foot[0], foot[2], 0.046, ya - 0.15, tall, 0.5, stone);
+        for (const [from, to, r] of [[ya + 0.1, base + next - 0.26, 0.026], [Math.min(tall - 0.1, ya + 0.32), base + next, 0.034]] as const) {
+          if (to < from + 0.08) continue;
+          const bent = (t: number): V3 => at(a, line - sign * 0.05 + (inner - line + sign * 0.05) * t, from + (to - from) * Math.sin(t * Math.PI * 0.5));
+          for (let q = 0; q < 4; q++) m.branch(bent(q / 4), bent((q + 1) / 4), r, r, tint(c, 0.98), 4);
+        }
+        // Kde se oblouk opře o hlavní loď, vyrůstá menší fiála.
+        if (i + 1 === b.aisles) { const q = at(a, inner + sign * 0.03, 0); spirelet(m, q[0], q[2], 0.028, base + H * 0.86, base + H + 0.16, 0.28, stone); }
       }
     }
   }
@@ -365,6 +444,8 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
       }
       if (desert) { rail(n, s, true, true, base + H, c, 'desert', 'battlement'); return; }
       if (isFront && covered === base) for (const e of [0.05, s.len - 0.05]) { block(n, s, e - 0.06, e + 0.06, 0, 0.1, low, base + H * 0.92, tint(c, 0.95)); }
+      // Průčelí katedrály svírají dvě vížky.
+      if (isFront && grand && covered === base) for (const k of [C0 + 0.05, C1 - 0.05]) { const [x, z] = P(line + outward * 0.05, k); spirelet(m, x, z, 0.062, base + H * 0.9, base + H + 0.42, 0.62, stone); gargoyle(m, x, base + H * 0.84, z, out[0], out[1], 0.17, tint(c, 0.86)); }
     });
   }
 
@@ -509,6 +590,7 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
         block(n, s, -0.045, 0.045, -0.02, 0.1, low, base + H * 0.85, tint(c, 0.93));
         block(n, s, 0, s.len, 0, 0.035, base + H - 0.06, base + H, tint(c, 1.12));
       });
+      if (grand) { const q = at(pts[i]![0] + far * 0.02, pts[i]![1], 0); const l = Math.hypot(q[0] - centre[0], q[2] - centre[1]) || 1; const [ux, uz] = [(q[0] - centre[0]) / l, (q[2] - centre[1]) / l]; spirelet(m, q[0] + ux * 0.06, q[2] + uz * 0.06, 0.036, base + H * 0.82, base + H + 0.2, 0.36, stone); if (i > 0) gargoyle(m, q[0] + ux * 0.05, base + H * 0.78, q[2] + uz * 0.05, ux, uz, 0.15, tint(c, 0.86)); }
       const [hp, hq] = [hang[i]!, hang[i + 1]!];
       face([at(...hp, ye), at(...hq, ye), at(endC, mid, yr)], tint(roof, i % 2 ? 1.04 : 0.96));
       face([at(...hp, ye - 0.045), at(...hq, ye - 0.045), at(...hq, ye), at(...hp, ye)], under, [out[0], 0, out[1]]);
@@ -521,7 +603,7 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
     const steepled = tiles.some(([x, y]) => plan.partAt(x, y)!.tower);
     const blocked = own(...cell(far > 0 ? a0 - 1 : a1 + 1, Math.floor(mid)));
     if (!steepled || kind === 2 || a1 - a0 >= 3) chapelRidge(m, { at: (t) => P(frontLine + (endC - frontLine) * t, mid), y: yr, alongX: along === 0, half, long: Math.abs(endC - frontLine), out: [ox, oz], blocked: blocked || steepled, pitch: rule.roof.pitch }, humble, kind, c, roof);
-    if (!(humble === 'wood' && kind === 2)) chapelCross(m, cx, cz, yr - 0.03, along === 0, humble === 'wood');
+    if (!(humble === 'wood' && kind === 2)) chapelCross(m, cx, cz, yr - 0.03, along === 0);
     return;
   }
   cross(m, cx, cz, yr - 0.03, along === 0);
@@ -531,12 +613,13 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
     const [x, z] = P(frontLine + (endC - frontLine) * 0.62, mid);
     m.box(x, z, 0.17, 0.17, yr - 0.16, yr + 0.06, tint(roof, 0.85));
     for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) m.box(x + i * 0.06, z + j * 0.06, 0.025, 0.025, yr + 0.06, yr + 0.24, FRAME);
-    m.prism(x, z, 4, 0.13, 0, yr + 0.24, yr + 0.85, (i) => tint(COPPER, i % 2 ? 1 : 0.9), Math.PI / 4);
-    m.box(x, z, 0.012, 0.012, yr + 0.82, yr + 0.98, GOLD);
+    m.prism(x, z, 4, 0.13, 0, yr + 0.24, yr + 1.05, (i) => tint(roof, i % 2 ? 0.9 : 0.8), Math.PI / 4);
+    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) m.prism(x + i * 0.075, z + j * 0.075, 4, 0.024, 0, yr + 0.22, yr + 0.42, () => tint(roof, 0.8), Math.PI / 4);
+    m.box(x, z, 0.012, 0.012, yr + 1.02, yr + 1.16, GOLD);
   }
 }
 
-/** Vršek církevní věže: gotická jehla s fiálami a ochozem, nebo minaret. */
+/** Vršek církevní věže: gotická věž, věžička kaple, nebo minaret. */
 export function steeple(m: MeshBuilder, w: World, plan: HousePlan, x: number, z: number, y0: number, half: number, wall: THREE.Color): void {
   const { rule, unit } = plan;
   const tile = plan.parts.find((p) => p.tower && p.tiles[0]![0] === Math.floor(x) && p.tiles[0]![1] === Math.floor(z))!;
@@ -573,21 +656,124 @@ export function steeple(m: MeshBuilder, w: World, plan: HousePlan, x: number, z:
     dome(m, x, z, r * 0.68, y0 + 1.5, 0, color, wall);
     return;
   }
-  const roof = hash(unit, 77) < 0.4 ? COPPER : paint(new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.95), Surface.Roof);
-  m.box(x, z, half * 2 + 0.12, half * 2 + 0.12, y0 - 0.05, y0 + 0.02, tint(wall, 1.12));
-  for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-    pinnacle(m, x + i * half * 0.94, z + j * half * 0.94, 0.06, y0, y0 + 0.24, 0.42, tint(wall, 1.05));
-    for (const t of [-0.3, 0.3]) { m.box(x + i * half, z + t * half * 1.4, 0.03, 0.05, y0, y0 + 0.13, wall); m.box(x + t * half * 1.4, z + j * half, 0.05, 0.03, y0, y0 + 0.13, wall); }
+  gothicTower(m, w, plan, x, z, y0, half, wall);
+}
+
+/** Tři druhy kamenných věží kostela. */
+export const TOWERS = ['věž s jehlou mezi čtyřmi vížkami', 'věž s osmibokou lucernou a prolamovanou jehlou', 'věž s ochozem a strmou valbovou střechou'] as const;
+export const towerKind = (unit: number): 0 | 1 | 2 => Math.floor(hash(unit, 165) * 3) as 0 | 1 | 2;
+
+/** Kamenná věž: nárožní opěráky po celé výšce, chrliče pod římsou, štíty s kružbou a podle druhu jehla, lucerna nebo strmá střecha. */
+function gothicTower(m: MeshBuilder, w: World, plan: HousePlan, x: number, z: number, y0: number, half: number, wall: THREE.Color): void {
+  const { rule, unit, base } = plan;
+  const kind = towerKind(unit);
+  const roof = paint(new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.95), Surface.Roof);
+  const light = tint(wall, 1.08);
+  const dark = tint(wall, 0.86);
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
+  const low = Math.min(...w.corners(Math.floor(x), Math.floor(z))) - 0.15;
+  const tall = y0 - base;
+  for (const [i, j] of corners) {
+    // Nárožní opěrák se dvakrát zužuje, každý stupeň má šikmou stříšku.
+    const [px, pz] = [x + i * half, z + j * half];
+    const steps = [[low, base + tall * 0.42, 0.155], [base + tall * 0.42, base + tall * 0.74, 0.125], [base + tall * 0.74, y0, 0.095]] as const;
+    for (const [lo, hi, size] of steps) {
+      m.box(px, pz, size, size, lo, hi, wall, Math.PI / 4);
+      if (hi < y0) m.prism(px, pz, 4, size * 0.72, size * 0.45, hi, hi + 0.08, () => light, 0, false);
+    }
+    gargoyle(m, px + i * 0.03, y0 - 0.1, pz + j * 0.03, i * Math.SQRT1_2, j * Math.SQRT1_2, 0.2, dark);
   }
-  const high = 1.75 + 0.75 * hash(unit, 78);
-  m.prism(x, z, 8, half * 0.92, half * 0.86, y0, y0 + 0.16, () => tint(wall, 0.95), Math.PI / 8);
-  m.prism(x, z, 8, half * 0.94, 0, y0 + 0.16, y0 + 0.16 + high, (i) => tint(roof, i % 2 ? 1.05 : 0.9), Math.PI / 8);
-  // Vikýřky na jehle.
-  for (let i = 0; i < 4; i++) { const f = (i / 4) * Math.PI * 2; m.prism(x + Math.cos(f) * half * 0.66, z + Math.sin(f) * half * 0.66, 4, 0.075, 0, y0 + 0.32, y0 + 0.66, () => tint(roof, 0.8), Math.PI / 4); }
-  const top = y0 + 0.16 + high;
-  m.box(x, z, 0.016, 0.016, top - 0.06, top + 0.1, GOLD);
-  m.blob(x, top + 0.02, z, 0.04, 0.04, 0.04, 0, 1, GOLD, 0);
-  cross(m, x, z, top + 0.05, true);
+  // Římsa s obloučky.
+  m.box(x, z, half * 2 + 0.07, half * 2 + 0.07, y0 - 0.09, y0 - 0.04, light);
+  m.box(x, z, half * 2 + 0.13, half * 2 + 0.13, y0 - 0.04, y0 + 0.025, tint(wall, 1.14));
+  const finish = (top: number): void => {
+    m.box(x, z, 0.016, 0.016, top - 0.06, top + 0.1, GOLD);
+    m.blob(x, top + 0.02, z, 0.035, 0.035, 0.035, 0, 1, GOLD, 0);
+    cross(m, x, z, top + 0.05, true);
+  };
+  /** Zábradlí ochozu s kružbou. */
+  const parapet = (r: number, y: number): void => {
+    for (const [dx, dz] of SIDES) {
+      const long = r * 2;
+      m.box(x + dx * r, z + dz * r, dx ? 0.03 : long, dx ? long : 0.03, y + 0.12, y + 0.15, light);
+      for (let q = 0; q <= 6; q++) { const u = (q / 6 - 0.5) * long; m.box(x + dx * r - dz * u, z + dz * r + dx * u, 0.022, 0.022, y, y + 0.12, wall); }
+    }
+  };
+  if (kind === 0) {
+    // Jako Týnský chrám: vysoká jehla, kolem ní čtyři vížky a mezi nimi štíty.
+    for (const [i, j] of corners) {
+      const [px, pz] = [x + i * half * 0.86, z + j * half * 0.86];
+      m.mark('fiala');
+      m.prism(px, pz, 8, 0.1, 0.1, y0, y0 + 0.34, (k) => (k % 2 ? light : wall), Math.PI / 8);
+      m.prism(px, pz, 8, 0.118, 0.118, y0 + 0.31, y0 + 0.35, () => light, Math.PI / 8);
+      m.prism(px, pz, 8, 0.118, 0, y0 + 0.35, y0 + 1.02, (k) => tint(roof, k % 2 ? 1.05 : 0.88), Math.PI / 8);
+      m.box(px, pz, 0.01, 0.01, y0 + 0.98, y0 + 1.12, GOLD);
+    }
+    for (let d = 0; d < 4; d++) wimperg(m, x, z, d, half * 0.98, half * 0.56, y0 + 0.02, 0.56, wall);
+    const high = 2 + 0.7 * hash(unit, 78);
+    m.prism(x, z, 8, half * 0.9, half * 0.9, y0, y0 + 0.2, () => tint(wall, 0.95), Math.PI / 8);
+    m.prism(x, z, 8, half * 0.94, 0, y0 + 0.2, y0 + 0.2 + high, (i) => tint(roof, i % 2 ? 1.05 : 0.9), Math.PI / 8);
+    // V půli jehly ještě čtyři menší vížky.
+    for (let i = 0; i < 4; i++) { const f = (i / 4) * Math.PI * 2; const r = half * 0.56; m.prism(x + Math.cos(f) * r, z + Math.sin(f) * r, 4, 0.05, 0.05, y0 + 0.72, y0 + 0.98, () => tint(roof, 0.8), Math.PI / 4); m.prism(x + Math.cos(f) * r, z + Math.sin(f) * r, 4, 0.06, 0, y0 + 0.98, y0 + 1.34, () => tint(roof, 0.95), Math.PI / 4); }
+    finish(y0 + 0.2 + high);
+    return;
+  }
+  parapet(half * 1.02, y0 + 0.02);
+  if (kind === 1) {
+    // Osmiboká lucerna s vysokými okny, kterou ke čtyřem fiálám poutají oblouky; jehla je celá z kamene.
+    const r = half * 0.72;
+    const top = y0 + 0.86;
+    m.prism(x, z, 8, r, r * 0.97, y0, top, (i) => tint(wall, i % 2 ? 1.06 : 0.97), Math.PI / 8);
+    for (let i = 0; i < 8; i++) {
+      const f = (i / 8) * Math.PI * 2;
+      const q = r * Math.cos(Math.PI / 8);
+      m.box(x + Math.cos(f) * q, z + Math.sin(f) * q, 0.02, r * 0.4, y0 + 0.16, top - 0.2, DARK, f);
+      const g = f + Math.PI / 8;
+      m.box(x + Math.cos(g) * r, z + Math.sin(g) * r, 0.04, 0.04, y0, top + 0.02, light, g);
+      m.prism(x + Math.cos(g) * r, z + Math.sin(g) * r, 4, 0.034, 0, top + 0.02, top + 0.26, () => light, g);
+    }
+    for (const [i, j] of corners) {
+      const [px, pz] = [x + i * half * 0.92, z + j * half * 0.92];
+      spirelet(m, px, pz, 0.055, y0, y0 + 0.5, 0.5, light);
+      m.branch([px, y0 + 0.36, pz], [x + i * r * 0.68, y0 + 0.66, z + j * r * 0.68], 0.022, 0.018, wall, 4);
+    }
+    m.prism(x, z, 8, r * 1.07, r * 1.07, top - 0.05, top, () => light, Math.PI / 8);
+    const high = 1.55 + 0.6 * hash(unit, 78);
+    m.prism(x, z, 8, r * 0.95, 0, top, top + high, (i) => tint(wall, i % 2 ? 0.98 : 0.86), Math.PI / 8);
+    // Prolamování: tmavé otvory mezi žebry a krabi na hranách.
+    for (let i = 0; i < 8; i++) for (const t of [0.12, 0.32, 0.5]) {
+      const f = (i / 8) * Math.PI * 2;
+      const q = (k: number): number => r * 0.95 * (1 - k) * Math.cos(Math.PI / 8) + 0.004;
+      const size = r * 0.17 * (1 - t);
+      const at = (u: number, k: number): V3 => [x + Math.cos(f) * q(k) - Math.sin(f) * u, top + high * k, z + Math.sin(f) * q(k) + Math.cos(f) * u];
+      m.tri(at(size, t), at(-size, t), at(0, t + 0.13), DARK);
+    }
+    crockets(m, x, z, 8, r * 0.95, top, top + high, 5, 0.026, light, Math.PI / 8);
+    finish(top + high);
+    return;
+  }
+  // Ochoz kolem strmé valbové střechy s vikýři a vížkami na nárožích.
+  for (const [i, j] of corners) spirelet(m, x + i * half * 0.98, z + j * half * 0.98, 0.05, y0, y0 + 0.28, 0.42, light);
+  const r = half * 0.84;
+  const walls = y0 + 0.2;
+  const high = 1.15 + 0.35 * hash(unit, 78);
+  m.box(x, z, r * 2, r * 2, y0, walls, tint(wall, 0.95));
+  const ridge = r * 0.42;
+  const e = r + 0.05;
+  const top = walls + high;
+  const at = (i: number, j: number): V3 => [x + i * e, walls - 0.03, z + j * e];
+  const [p, q] = [[x - ridge, top, z], [x + ridge, top, z]] as [V3, V3];
+  m.quad(at(-1, 1), at(1, 1), q, p, roof);
+  m.quad(at(1, -1), at(-1, -1), p, q, roof);
+  m.tri(at(1, 1), at(1, -1), q, tint(roof, 0.92));
+  m.tri(at(-1, -1), at(-1, 1), p, tint(roof, 0.92));
+  m.quad(at(-1, -1), at(1, -1), at(1, 1), at(-1, 1), tint(roof, 0.5));
+  for (const s of [-1, 1]) {
+    wimperg(m, x, z, s > 0 ? 1 : 3, r * 0.93, r * 0.36, walls, 0.42, wall);
+    m.box(x + s * ridge, z, 0.014, 0.014, top - 0.02, top + 0.16, GOLD);
+    m.blob(x + s * ridge, top + 0.05, z, 0.03, 0.03, 0.03, 0, 1, GOLD, 0);
+  }
+  cross(m, x, z, top - 0.03, false);
 }
 
 /** Plošina mezi ochozem a hradem, který podél hradby stojí. Kreslí ji hradba; d je strana hradby, u které dům je. */

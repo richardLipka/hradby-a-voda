@@ -595,7 +595,7 @@ export class Osada {
   }
 }
 export const SMES = 'smes';
-export const zapis = (o: Obec): { domy: [number, HouseTile][]; cesty: [number, string][]; hradby?: [number, number, Partial<Structure>][]; trosky?: number[]; utraceno?: Zasoby; natezeno?: Zasoby } & ZapisVrstev => ({ domy: [...o.domy], cesty: [...o.cesty], ...(o.hradby.size > 0 ? { hradby: zapisHradeb(o) } : {}), ...(o.trosky.size > 0 ? { trosky: [...o.trosky] } : {}), ...(Object.keys(o.utraceno).length > 0 ? { utraceno: o.utraceno } : {}), ...(Object.keys(o.natezeno).length > 0 ? { natezeno: o.natezeno } : {}), ...zapisVrstev(o) });
+export const zapis = (o: Obec): { domy: [number, HouseTile][]; cesty: [number, string][]; hradby?: [number, number, Partial<Structure>, ([number, number, string][])?][]; trosky?: number[]; utraceno?: Zasoby; natezeno?: Zasoby } & ZapisVrstev => ({ domy: [...o.domy], cesty: [...o.cesty], ...(o.hradby.size > 0 ? { hradby: zapisHradeb(o) } : {}), ...(o.trosky.size > 0 ? { trosky: [...o.trosky] } : {}), ...(Object.keys(o.utraceno).length > 0 ? { utraceno: o.utraceno } : {}), ...(Object.keys(o.natezeno).length > 0 ? { natezeno: o.natezeno } : {}), ...zapisVrstev(o) });
 
 export interface Prostranstvi { dvur: Uint8Array; vnitrek: Uint8Array; dvory: { tiles: number[]; /** Vede do něj brána? */ gate: boolean }[]; zem: Uint8Array; /** Buňka → strana ochozu za zdí pro každý z osmi směrů. */ strany: Map<number, number[]> }
 

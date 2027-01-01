@@ -237,8 +237,12 @@ Každá zástavba má `look` (jak vypadá) a `rank` (vesnice, město, hrad, cír
   u lodi je věž nebo minaret. Nižší křídla kolem uzavřeného dvora (nejvýš 36 čtverců) jsou klášter s arkádami. Okna jdou přes dvě nebo tři patra.
 - **Kaple:** o druhu stavby rozhoduje materiál nejvyššího podlaží lodi. Klenutá gotika patří kameni a cihle; ze dřeva, hrázdění a vepřovic je kaple,
   a to i na jediném čtverci o jednom podlaží. Od dvou podlaží a tří čtverců šířky má boční lodě. Každý materiál má tři druhy podle čísla stavby
-  (`src/render/chapel.ts`): roubená s cibulkou, s jehlou a sloupový kostel se stupňovitými střechami; hrázděná s jehlou, zvoničkou a měděnou bání;
+  (`src/render/chapel.ts`), všechny s ostrými gotickými střechami: roubená, hrázděná s jednoduchou věží,
   hliněná se zvonovým štítem, oblou věžičkou a s modrou podrovnávkou. Mají malá okna, zvony, krucifixy, světce ve štítu a vlastní zvonice.
+- **Kamenná gotika** (`src/render/church.ts`) je nejbohatší: věž má podle čísla stavby jednu ze tří podob (`TOWERS`), na bocích vížky a pod okapem chrliče.
+  Větší katedrála má na pilířích opěrné soustavy štíhlé věžičky (fiály). Hrázděné zdivo má věže jednodušší, bez chrličů a fiál.
+- **Dřevo u kostela:** samostatně stojící je kaple nebo kostel. Nejvýš dvoupodlažní dřevo přilepené ke zděné stavbě nebo k hradbě je kůlna
+  či přístavek (`isShed`) s pultovou střechou, bez zvonice a krucifixů.
 - **Hliněná mešita** (`src/render/sahel.ts`) je podle Djenné, Larabangy a hauských měst: plochá sloupová síň bez kupolí a kachlů, opěráky s kužely, trčící
   trámy (toron), věže v průčelí a stupňovitý minaret. Kužely a trámy mají i hliněné domy pouštní vesnice, města a hradu. Všechno je na mapě `kaple`.
 - **Arkády** do dvora jsou nejvýš ve třech patrech.
@@ -262,9 +266,11 @@ Přízemí patrových domů (`src/render/groundFloor.ts`) má kromě malých ok�
 u zděných domů také s hrubou vnější mříží (silné rovné pruty před lícem zdi, zapuštěné do kamene),
 u dřeva a hrázdění laťovou mříž nebo velké okenice, v poušti mašrabíju a podkovu s mříží. Druh okna má celý dům stejný a část domů zůstává u malých.
 
-- Zhruba dva čtverce z pěti mají navíc doplněk: slepý oblouk, kupecké okno s pultem, sklepní okénko, opěrák, lavici nebo narovnané dříví. Přízemní domy mají jen doplňky.
+- Zhruba polovina čtverců má navíc doplněk: slepý oblouk, kupecké okno s pultem, sklepní okénko, opěrák, nebo věc u paty zdi (`STANDING`): lavici, narovnané dříví,
+  úvaziště pro koně, sudy, truhlík s květinami, kolo nebo stolek s lavicí. Přízemní domy mají jen doplňky.
+- Část domů má odlišenou patu zdi (`groundDress`): bosáž, barevný sokl nebo prkna. Celý dům ji má stejnou.
 - Hrad si drží střílny, mříže a opěráky má jen někde. Kostely, věže, mlýny a zdi opřené o hradbu se nemění.
-- Nic nevyčnívá z vlastního čtverce domu. Lavice a dříví nejsou ve svahu; pod arkádou, v podloubí, u vody a na mostě se před zeď nestaví nic.
+- Nic nevyčnívá z vlastního čtverce domu. Věci u paty zdi nejsou ve svahu; pod arkádou, v podloubí, u vody a na mostě se před zeď nestaví nic.
 
 ### Nárožní okna, řemesla, mlýny a domy na vodě
 
@@ -285,7 +291,7 @@ u dřeva a hrázdění laťovou mříž nebo velké okenice, v poušti mašrabí
 - **Břeh** (`shore` u čtverce domu, `updateShores` jednou za sekundu): která zeď má kolo (`kolo`), vodní vchod (`molo`) nebo koželužskou lávku (`lavka`). Ukládá se, protože voda se mění: jednou postavené kolo
   zůstane i po vyschnutí, jen se netočí. Moře se nepočítá.
 - **Domy na vodě**: městský dům se zdí ve vodě dostane vodní vchod. Evropský má schody a prkenné molo, pouštní kamenné schodiště
-  s kachlemi; kůly, okna, štíty a loď se řídí slohem. Dveře `zadne` na té zdi molo zruší.
+  s kachlemi; kůly, okna, štíty a loď se řídí slohem. Loď kotví jen u části mol (`MOORED` v `src/render/works.ts`), v Benátkách asi u třetiny. Dveře `zadne` na té zdi molo zruší.
 - **Sloh u vody** (`waterStyle`): o slohu městského domu s vodním vchodem rozhoduje zdivo všech pater. Jen kámen a hrázdění = *Benátky*, evropské i pouštní:
   trojité okno sálu, arkády, arkýře, pruhované kůly a gondola. Jen cihla, nebo cihla s kamenem = *sever* (Amsterodam, Gdaňsk): neomítnuté cihly, vysoká bílá okna,
   kamenné římsy, na každý čtverec průčelí stupňovitý, krkový nebo zvonový štít s kladkou, silné kůly a široký nákladní člun. Pouštní dům z jiného zdiva má arabské
@@ -360,7 +366,26 @@ Drobná zástavba je v `clutter.json`, pravidla v `src/sim/clutter.ts`, náhodn�
   kde stojí ve výšce prken. Schody a člun si jedno místo neberou, s molem nebo s hranou zmizí i to, co na nich stálo.
 - **Rozestupy**: náhodné vybavení rozmístí nejdřív schody a žebříky, pak věci na kraji a nakonec čluny. Mezi dvěma věcmi zůstane skoro 2 čtverce,
   mezi věcmi stejného druhu `gap` čtverců; při menší hustotě víc.
-- **Mazání po kusech**: guma se štětcem 1 maže přesně tu drobnost, na kterou míří, i na hradbě nebo na vodě. Volba *jen vybavení* nechá stavby, stromy a dlažbu být.
+- **Plodiny** mají vlastní nástroj (klávesa E): zasít vybranou, rozhodit pole po oblasti, nebo pole zrušit. Ve svahu (`src/render/vineyard.ts`) si každé pole udělá terasy,
+  do převýšení 1,6 na čtverec. Stupeň je rovná půda ve výšce horního kraje čtverce.
+
+  | Plodina | Stupňů na čtverec | Stěna | Navíc |
+  |---|---|---|---|
+  | obilí, zelenina | 1 | udusaná hlína | na rovině brázdy bez stěn |
+  | vinice | 2 | suchá kamenná zídka | schodiště do svahu po každých dvou čtvercích, na rovině pěšiny mezi řádky i napříč po čtyřech |
+  | chmelnice (`hops.ts`) | 1 | suchá kamenná zídka | kůly s dráty vysoké 1,5, chmel po šňůrách; v zimě holé |
+  | citrony, pomeranče (`citrus.ts`) | 1 | udusaná hlína | dřevěná konstrukce, podél stromků z obou stran kamenná cestička napojená stupínky na schodiště |
+
+  Citrusová konstrukce se v zimě zastřeší prkny a mezi pilíře přijde sklo (`glass.ts`). Plochy pod střechou mají v modelu příznak `SHELTERED`, sníh na nich neleží.
+  Trvalé výsadby (`terraced`) v sobě nesnesou žádné věci, na ostatních polích stojí občas strašák, nářadí a po sklizni stohy a snopy (`src/sim/fieldItems.ts`).
+  S ročním obdobím se samy vymění, smazat jdou po jedné.
+- **Proutěné loubí** (`src/render/arbor.ts`): druhy `loubi_*` stojí uprostřed čtverce a spojují se mezi sebou do tunelu se zatáčkami a kříženími, ať po nich roste cokoli.
+- **Schodiště mezi střechami** (`src/sim/roofClimbs.ts`): věc s `roof` stojí na ploché střeše u zdi téhož domu, který vedle pokračuje plochou střechou o patro výš.
+- **Tekoucí voda** (`src/render/jets.ts`): kašny, fontány a prameny zapisují do modelu pramínky (`MeshBuilder.jets`), po kterých běží kapky a na hladině se šíří kruhy.
+  Pro vesnici jsou pramen s dřevěným korýtkem a pramen s tůňkou (`src/render/springs.ts`).
+- **Zábradlí**: kamenná schodiště na hradbu i k vodě mají dřevěné zábradlí.
+- **Mazání po kusech**: guma se štětcem 1 maže přesně tu drobnost, na kterou míří, i na hradbě nebo na vodě. Platí to i pro drobnosti, které si dům přidal sám
+  (`src/render/trims.ts`): lavici u zdi, loď, molo, prádlo a pramici. Molo zmizí z celé strany domu a dům si ho už nepostaví. Volba *jen vybavení* nechá stavby, stromy a dlažbu být.
 - **Náhodné vybavení** oblasti se řídí domy: kolem vesnických a městských vzniknou zahrady s ploty a brankou, ke zdem přijdou lavičky, sudy a prádlo,
   na náměstí kašna a stánky, do rovného volného terénu pole. Kraj se bere podle domů v okolí nebo ho hráč určí. Stejný příkaz na stejné mapě dá stejný výsledek.
 - Stavba, která věci sebere místo, je sama odklidí. Mapa si může o vybavení říct polem `furnish`.
@@ -475,6 +500,9 @@ a volba se pamatuje v prohlížeči.
 Uložená hra obsahuje všechno, co ovlivní další vývoj, takže po načtení pokračuje bitově stejně. Uložená mapa obnoví terén, stavby, vybavení, porost,
 počasí i vodu (`waterDepth`), ale ne zásoby, práci dělníků, pobyt v domech a vyšlapaný sníh. `test/saving.test.ts` to ověřuje na každé mapě: něco postaví, uloží, načte a porovná.
 Nový údaj o domě je potřeba přidat do `houseTile` v `src/sim/houses.ts`, jinak se při načtení ztratí.
+Co hráč od domu uklidil, je v poli `gone` (bit podle druhu z `TRIMS` a strany); na křivé síti se bity otáčejí s buňkou (`turnGone`).
+Popínavky (`vines`: strana a druh) má u sebe dům nebo stavba hradby. Na síti si je hradba pamatuje po hranách buněk a v zápisu jsou jako čtvrtá položka: buňka, hrana, druh.
+Loubí, schodiště na střechách a věci v polích jsou obyčejné vybavení. `test/ukladani.test.ts` ukládá a načítá všechny druhy vybavení, plodin i popínavek na obou mapách.
 
 ## Rostliny
 
@@ -511,6 +539,9 @@ pamatuje (`scale`) a ve stejném poměru dá méně dřeva.
 **Sázení.** V nástroji se zaškrtne libovolně mnoho druhů, i z různých skupin; na každé místo se vylosuje jeden z těch, které tam mohou růst.
 Do vody se stromy ani křoviny nesázejí, pokud to hráč nepovolí; na břehu se vybere suchá část dílku. Rákosiny snesou mělčinu do 0,6.
 Na stavby, mosty, skály a prameny se nesází nikdy. Pravidlo je ve `World.cannotPlant`, stejný důvod ukazuje i kurzor a hláška.
+
+**Popínavky** (`src/render/vines.ts`). Břečťan, růže a vistárie se sázejí ke straně domu, hradby, věže nebo brány. Rostou po mřížce líce zdi od kořene nahoru i do stran,
+na domech jen nad svým čtvercem, a vyhýbají se oknům, dveřím, střílnám i průjezdu brány. Břečťan je zelený i v zimě, růže a vistárie opadají. Stejné druhy jdou pustit i po loubí.
 
 **Porosty v mapách.** Záznam ve `forest` má čtverec, počet, seznam druhů, případně `dense` (lesní tvar) a `size` (rozsah velikostí). Mapy
 `lesy` (zalesněné svahy), `pasma` (výšková pásma) a `oaza` (palmy a kaktusy) je skládají funkcí `woods` v `tools/build-maps.mjs`.

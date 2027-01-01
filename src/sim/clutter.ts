@@ -1,5 +1,6 @@
 import { baseOf, berthTaken, edgeAbove, edgeOf, edgeProblem, hangsOver, pierAt } from './edges';
 import { SIDES } from './houses';
+import { terraced } from './fieldItems';
 import { rampartProblem } from './ramparts';
 import type { ClutterRule, Land } from './rules';
 import { stairProblem, stairSlot } from './stairs';
@@ -66,7 +67,8 @@ export function clutterProblem(w: World, kind: string, x: number, y: number, slo
   if (rule.water && !rule.joins && hangsOver(w, x, y, slot >= CENTER ? undefined : slot)) return 'Visí sem schody nebo žebřík.';
   if (rule.water ? !openWater(w, x, y) : !openGround(w, x, y)) return rule.water ? 'Tohle patří na vodu, tady není dost hluboká nebo volná.' : 'Tady není volná suchá zem.';
   const t = w.tile(x, y);
-  if (w.fields[t]) return 'Na poli nic nestojí.';
+  const crop = w.fields[t] ? w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!] : undefined;
+  if (crop && (!rule.field || terraced(crop))) return rule.field ? 'Mezi stromky a révou na to není místo.' : 'Do pole tohle nepatří. Hodí se tam strašák, stoh a další věci ze skupiny Na pole.';
   if ((rule.place === 'center') !== slot >= CENTER) return 'Sem se tahle věc nevejde.';
   if (rule.place === 'center' && w.trees[t]!.length > 0) return 'V cestě je strom.';
   if (rule.edge !== undefined) return edgeProblem(w, kind, x, y, slot) ?? (edge && berthTaken(w, edge) ? 'Pod hranou je uvázaná loď.' : null);
@@ -81,14 +83,19 @@ export function fenceProblem(w: World, x: number, y: number, d: number, kind?: s
   if (w.viaductAt(x, y) || w.viaductAt(i, j)) return 'Pod mostem plot nestojí.';
   return null;
 }
+/** Na jak prudkém čtverci se ještě seje; ve svahu má každá plodina terasy. */
+const TERRACES = 1.6;
+/** Je to trvalá výsadba v řádcích (viz terraced)? */
+export const onTerraces = (w: World, crop: string | null | undefined): boolean => { const r = w.rules.clutter.crops[crop ?? '']; return r !== undefined && terraced(r); };
 export function fieldProblem(w: World, x: number, y: number): string | null {
   if (!openGround(w, x, y)) return 'Pole potřebuje volnou suchou zem.';
   const t = w.tile(x, y);
   if (w.roads[t]) return 'Na cestě se neseje.';
   if (w.trees[t]!.length > 0) return 'Na poli nesmí být stromy.';
-  if (hasClutter(w, t)) return 'Na čtverci už něco stojí.';
+  for (let s = 0; s < SLOTS; s++) { const kind = w.clutter.get(t * SLOTS + s); if (kind && !itemRule(w, kind)?.field) return 'Na čtverci už něco stojí.'; }
   const k = w.corners(x, y);
-  return Math.max(...k) - Math.min(...k) > 0.8 ? 'Na tak prudký svah se neseje.' : null;
+  const drop = Math.max(...k) - Math.min(...k);
+  return drop > TERRACES ? 'Na tak prudký svah se nevejde ani terasa.' : null;
 }
 
 /** Evropa, nebo poušť? Rozhodne nejbližší dům, jinak písek pod nohama. */

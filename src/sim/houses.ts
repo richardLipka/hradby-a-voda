@@ -35,10 +35,43 @@ export interface HouseTile {
   craft?: string;
   /** Zdi u vody s mlýnským kolem, molem nebo lávkou; doplňuje je simulace. */
   shore?: Shore[];
+  /** Co hráč od domu uklidil, viz TRIMS; bit druh × 4 + strana. */
+  gone?: number;
   /** Ručně umístěné dveře tohoto čtverce. */
   doors?: HouseDoor[];
+  /** Popínavky u paty zdí, na každé straně nejvýš jedna. */
+  vines?: Vine[];
   /** Vyříznutá podlaží: místo zdí otevřená lodžie, dům nad ní drží podpěry. Materiál si podlaží pamatuje, jsou z něj ty podpěry. */
   cuts?: HouseCut[];
+}
+/** Popínavé rostliny, které se pnou po zdi domu. */
+export const VINES = { brectan: 'Břečťan', ruze: 'Popínavá růže', vistarie: 'Vistárie' } as const;
+export type VineKind = keyof typeof VINES;
+export interface Vine { d: number; kind: VineKind }
+/** Platný seznam popínavek z uložených dat, na každé straně nejvýš jedna. */
+export const cleanVines = (list: unknown): Vine[] => (Array.isArray(list) ? list as Vine[] : []).filter((v, i, all) => SIDES[v?.d] && Object.hasOwn(VINES, v.kind) && all.findIndex((o) => o?.d === v.d) === i).map(({ d, kind }): Vine => ({ d, kind }));
+/** Popínavky na domě, hradbě, věži nebo bráně. */
+export const vinesAt = (w: World, x: number, y: number): readonly Vine[] => { const s = w.structureAt(x, y); return s?.house?.vines ?? s?.vines ?? []; };
+/** Loubí uprostřed čtverce: místo mezi věcmi, nebo −1. Popínavka po něm je součást druhu věci (loubi_ruze). */
+export function arborSlot(w: World, x: number, y: number): number {
+  if (w.clutter.size === 0 || !w.isLand(x, y)) return -1;
+  for (let k = 4; k < 8; k++) if (w.rules.clutter.items[w.clutter.get(w.tile(x, y) * 8 + k) ?? '']?.arbor) return w.tile(x, y) * 8 + k;
+  return -1;
+}
+export const ARBOR = 'loubi_';
+export const BARE_ARBOR = `${ARBOR}prouti`;
+/** Co po loubí roste. */
+export const arborVine = (kind: string): VineKind | null => { const v = kind.slice(ARBOR.length); return Object.hasOwn(VINES, v) ? v as VineKind : null; };
+/** Proč se ke zdi na straně d popínavka zasadit nedá, nebo null. */
+export function vineProblem(w: World, x: number, y: number, d: number): string | null {
+  const s = w.isLand(x, y) ? w.structureAt(x, y) : null;
+  if (!s || s.type === 'bridge') return 'Popínavka se sází k patě domu nebo hradby, nebo na proutěné loubí.';
+  if (s.ruined) return 'Na troskách se popínavka neudrží.';
+  if (w.viaductAt(x, y)) return 'Na mostě není zem, kde by popínavka zakořenila.';
+  const [i, j] = [x + SIDES[d]![0], y + SIDES[d]![1]];
+  if (!w.isLand(i, j) || w.structureAt(i, j)) return 'Tahle zeď není volná, popínavka potřebuje zem a světlo.';
+  if (wayThrough(w, x, y, d)) return 'Tudy vede průjezd.';
+  return w.depthAt(x + 0.5 + SIDES[d]![0] * 0.56, y + 0.5 + SIDES[d]![1] * 0.56) > 0.05 ? 'Ve vodě popínavka nezakoření.' : null;
 }
 /** Tvary otvorů lodžie; tramy jsou jen ze dřeva, mříž a sloupky ze všeho, oblouky ze zdiva. */
 export const CUT_LOOKS = { oblouky: 'Kulaté oblouky', lomene: 'Lomené oblouky s kružbou', sloupky: 'Štíhlé sloupky s překladem', tramy: 'Trámy se vzpěrami', podkovy: 'Podkovy s pruhy', osli: 'Oslí hřbety', mriz: 'Řezbovaná mříž' } as const;
@@ -91,6 +124,16 @@ const firstKey = (o: object): string => Object.keys(o)[0]!;
 export const EAVES = { krakorce: 'kamenné krakorce', tramy: 'dřevěné trámy', ne: 'bez převisu' } as const;
 export type Eaves = keyof typeof EAVES;
 /** Zdobení, které hráč zapíná a vypíná celému domu. */
+/** Drobnosti, které si dům přidává sám: doplněk u zdi přízemí, loď a molo před zdí, prádlo nad ulicí, pramice a molo na rybníku. */
+export const TRIMS = ['doplnek', 'lod', 'molo', 'pradlo', 'pramice', 'rybnik'] as const;
+/** Popínavka se maže stejně jako ostatní drobnosti, ale pamatuje si ji dům v seznamu vines. */
+export type TrimKind = (typeof TRIMS)[number] | 'popinavka';
+/** Bit drobnosti; ty na rybníku na straně nezávisejí, proto zaberou všechny čtyři. */
+export const trimBit = (what: (typeof TRIMS)[number], d: number): number => (TRIMS.indexOf(what) > 3 ? 15 : 1 << d) << (TRIMS.indexOf(what) * 4);
+export const isGone = (h: { gone?: number } | null | undefined, what: (typeof TRIMS)[number], d = 0): boolean => ((h?.gone ?? 0) & trimBit(what, d)) !== 0;
+/** Uklizené drobnosti domu otočeného o q čtvrtin. */
+export const turnGone = (gone: number, q: number): number => { let out = 0; for (let i = 0; i < TRIMS.length; i++) { const n = (gone >> (i * 4)) & 15; const r = ((q % 4) + 4) % 4; out |= (((n << r) | (n >> (4 - r))) & 15) << (i * 4); } return out; };
+
 export const HOUSE_FLAGS = ['quoins', 'tall', 'tower', 'roofed'] as const;
 
 /** Doplní, co v mapě chybí; domy ze starších map jsou vesnické, hrázděné a přízemní. */
@@ -108,9 +151,11 @@ export function houseTile(h: Partial<HouseTile> | undefined, rules: Rules): Hous
   const flags = Object.fromEntries(HOUSE_FLAGS.filter((f) => typeof h?.[f] === 'boolean').map((f) => [f, h![f]]));
   const shore = (Array.isArray(h?.shore) ? h.shore : []).filter((e) => SIDES[e?.d] && SHORE_KINDS.includes(e.kind) && (e.kind !== 'rybnik' || (Array.isArray(e.at) && e.at.length === 2 && e.at.every(Number.isInteger))))
     .map(({ d, kind, at, race }): Shore => ({ d, kind, ...(kind === 'rybnik' ? { at: [at![0], at![1]] } : {}), ...(kind === 'kolo' ? readRace(race) : {}) }));
+  const vines = cleanVines(h?.vines);
+  const gone = Number.isInteger(h?.gone) ? h!.gone! & ((1 << (TRIMS.length * 4)) - 1) : 0;
   const craft = h?.craft !== undefined && (h.craft === 'zadne' || rules.houses.crafts[h.craft]?.rank === rule.rank) ? { craft: h.craft } : {};
   const eaves = h?.eaves !== undefined && Object.hasOwn(EAVES, h.eaves) ? { eaves: h.eaves } : {};
-  return { style, floors, unit: h?.unit ?? 0, ...flags, ...eaves, ...craft, ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
+  return { style, floors, unit: h?.unit ?? 0, ...flags, ...eaves, ...craft, ...(gone ? { gone } : {}), ...(vines.length > 0 ? { vines } : {}), ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
 }
 
 export const houseStyle = (w: World, s: Structure): HouseStyleRule => w.rules.houses.styles[s.house!.style]!;
@@ -198,11 +243,12 @@ function rowTower(w: World, x: number, y: number): boolean {
   return v;
 }
 
-/** Přízemní čtverec celý ze dřeva: podle okolí z něj bývá kůlna. */
-const woodLow = (w: World, s: Structure | null): boolean => s?.type === 'house' && !s.ruined && s.house!.floors.length === 1 && w.rules.houses.materials[s.house!.floors[0]!]!.style === 'wood';
+/** Nízký čtverec celý ze dřeva: podle okolí z něj bývá kůlna. */
+const woodLow = (w: World, s: Structure | null, most = 1): boolean => s?.type === 'house' && !s.ruined && s.house!.floors.length <= most && s.house!.floors.every((f) => w.rules.houses.materials[f]!.style === 'wood');
 const shedMaps = new WeakMap<World, { rev: number; map: Uint8Array }>();
 /**
  * Kůlna: přízemní dřevěný dům ve městě, na vesnici jen když je přilepený k hradbě nebo k pořádnému domu.
+ * U církevní zástavby je kůlnou i dvoupodlažní dřevo přilepené ke zděnému kostelu nebo k hradbě; samostatné je kaple.
  * Nemá okna ani komín, zato vrata; k sousední zdi se opírá pultovou střechou.
  */
 export function isShed(w: World, x: number, y: number): boolean {
@@ -212,13 +258,14 @@ export function isShed(w: World, x: number, y: number): boolean {
     shedMaps.set(w, m);
     const seen = new Set<number>();
     for (const [t, s] of w.structures.entries()) {
-      if (seen.has(t) || !woodLow(w, s) || w.viaductAt(t % w.w, Math.floor(t / w.w))) continue;
+      if (seen.has(t) || !woodLow(w, s, 2) || w.viaductAt(t % w.w, Math.floor(t / w.w))) continue;
       const tiles = unitTiles(w, t % w.w, Math.floor(t / w.w));
       for (const [i, j] of tiles) seen.add(w.tile(i, j));
-      const { rank } = houseStyle(w, s!);
-      if (!tiles.every(([i, j]) => woodLow(w, w.structureAt(i, j)))) continue;
-      const beside = (): boolean => tiles.some(([i, j]) => SIDES.some(([dx, dy]) => { const o = w.isLand(i + dx, j + dy) ? w.structureAt(i + dx, j + dy) : null; return o !== null && !o.ruined && (o.type === 'wall' || o.type === 'tower' || (o.type === 'house' && !woodLow(w, o))); }));
-      if (rank === 'town' || (rank === 'village' && beside())) for (const [i, j] of tiles) m.map[w.tile(i, j)] = 1;
+      const { rank, look } = houseStyle(w, s!);
+      const church = rank === 'church' && look !== 'desert';
+      if (!tiles.every(([i, j]) => woodLow(w, w.structureAt(i, j), church ? 2 : 1))) continue;
+      const beside = (): boolean => tiles.some(([i, j]) => SIDES.some(([dx, dy]) => { const o = w.isLand(i + dx, j + dy) ? w.structureAt(i + dx, j + dy) : null; return o !== null && !o.ruined && (o.type === 'wall' || o.type === 'tower' || (o.type === 'house' && (church ? o.house!.floors.every((f) => isMasonry(w.rules.houses.materials[f]!)) : !woodLow(w, o)))); }));
+      if (rank === 'town' || ((rank === 'village' || church) && beside())) for (const [i, j] of tiles) m.map[w.tile(i, j)] = 1;
     }
   }
   return m.map[w.tile(x, y)] === 1;
@@ -290,7 +337,7 @@ export function leanOf(w: World, tiles: [number, number][]): Lean | null {
       top = Math.min(top, unitBase(w, i, j) + houseHeight(w, s));
       return true;
     });
-    if (wall && top > base + SHED_HIGH) house = { d, reach, top };
+    if (wall && top > base + SHED_HIGH * first.house!.floors.length) house = { d, reach, top };
   }
   return house;
 }
@@ -482,7 +529,7 @@ const CHURCH_WIDE = 7;
  */
 export function churchBody(w: World, tiles: [number, number][]): Body | null {
   const first = w.structureAt(...tiles[0]!)!;
-  if (first.ruined || houseStyle(w, first).rank !== 'church') return null;
+  if (first.ruined || houseStyle(w, first).rank !== 'church' || isShed(w, ...tiles[0]!)) return null;
   const of = (x: number, y: number): number => w.structureAt(x, y)!.house!.floors.length;
   const rest = tiles.filter(([x, y]) => !isHouseTower(w, x, y));
   const n = Math.max(0, ...rest.map(([x, y]) => of(x, y)));

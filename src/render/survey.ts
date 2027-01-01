@@ -12,6 +12,7 @@ import type { World } from '../sim/world';
 import { houseModel } from './houseModel';
 import { housePlan, insetsOf, materialAt } from '../sim/housePlan';
 import { CHAPELS, chapelKind } from './chapel';
+import { towerKind, TOWERS as CHURCH_TOWERS } from './church';
 import { SAHEL, sahelKind } from './sahel';
 import { extrasOf, lookOf } from './loggia';
 import { MeshBuilder } from './meshBuilder';
@@ -42,8 +43,9 @@ const WINDOWS: Record<string, string> = {
 };
 /** Co se pozná až při kreslení. U věcí s true má smysl i počet. */
 const DRAWN: [string, string, boolean][] = [
-  ['zvon', 'Zvon', true], ['svetec', 'Socha světce', true], ['krucifix', 'Krucifix', true], ['stupne_strech', 'Stupňovité střechy s dračími hlavami', false], ['zvonovy_stit', 'Zvonový štít', false], ['toron', 'Trámy v omítce (toron)', false], ['kuzel', 'Hliněné kužely', false], ['relief', 'Hliněné reliéfy', false],
-  ['prizemi:nika', 'Slepý oblouk v přízemí', true], ['prizemi:pult', 'Kupecké okno s pultem', true], ['prizemi:sklep', 'Sklepní okénko', true], ['prizemi:operak', 'Opěrák v přízemí', true], ['prizemi:lavice', 'Lavice u zdi', true], ['prizemi:polena', 'Narovnané dříví', true],
+  ['chrlic', 'Chrlič', true], ['fiala', 'Kamenná vížka', true], ['pristavek', 'Dřevěný přístavek', true], ['zvon', 'Zvon', true], ['svetec', 'Socha světce', true], ['krucifix', 'Krucifix', true], ['stupne_strech', 'Stupňovité střechy s dračími hlavami', false], ['zvonovy_stit', 'Zvonový štít', false], ['toron', 'Trámy v omítce (toron)', false], ['kuzel', 'Hliněné kužely', false], ['relief', 'Hliněné reliéfy', false],
+  ['prizemi:nika', 'Slepý oblouk v přízemí', true], ['prizemi:pult', 'Kupecké okno s pultem', true], ['prizemi:sklep', 'Sklepní okénko', true], ['prizemi:operak', 'Opěrák v přízemí', true], ['prizemi:lavice', 'Lavice u zdi', true], ['prizemi:polena', 'Narovnané dříví', true], ['prizemi:uvaziste', 'Úvaziště pro koně', true], ['prizemi:sudy', 'Sudy u zdi', true], ['prizemi:truhlik', 'Květiny u zdi', true], ['prizemi:kolo', 'Opřené kolo', true], ['prizemi:stolek', 'Stolek s lavicí', true], ['zed:bosaz', 'Přízemí obložené bosáží', false], ['zed:sokl', 'Barevný sokl', false], ['zed:prkna', 'Sokl z prken', false],
+  ['brectan', 'Břečťan na zdi', true], ['ruze', 'Popínavá růže', true], ['schody_strecha', 'Schodiště mezi střechami', true],
   ['arkyr', 'Arkýř', true], ['arkyr_vez', 'Nárožní věžička', true], ['balkon', 'Balkon', true], ['rizalit', 'Rizalit v průčelí', false], ['arkada', 'Arkády', false], ['arkada_voda', 'Arkáda nad vodou', false],
   ['sal', 'Benátský sál nad vodou', false], ['vodni_vchod', 'Vchod z vody', true], ['jerab', 'Nákladní jeřáb', true], ['kram', 'Krámek', true], ['dilna_lodzie', 'Dílna v lodžii', false], ['dilna_podloubi', 'Dílna v podloubí', false], ['vysoka', 'Vysoká okna přes dvě patra', false], ['narozi', 'Nárožní kameny', false],
   ['presah', 'Patro přečnívá přes přízemí', false], ['operak', 'Opěráky', false], ['pas', 'Zdobený pás pod cimbuřím', false], ['mozaika', 'Mozaiky na stěnách', false], ['previs', 'Převislá střecha na krakorcích nebo trámech', false], ['vezicka', 'Věžička na střeše', false], ['renesance', 'Věž v renesančním slohu', false], ['arabska_vez', 'Věž v islámském slohu', false], ['plosina', 'Věž nahoře s plošinou', false], ['badgir', 'Větrná věž', true], ['kupole', 'Kupole', true], ['jehlan', 'Zvonice nebo minaret', true], ['vikyr', 'Vikýř', true], ['komin', 'Komín', true],
@@ -188,6 +190,7 @@ function surveyHouse(w: World, x0: number, y0: number): Survey {
   if (lean) features.push('Opírá se o hradbu nebo vyšší dům');
   if (w.viaductAt(x0, y0)) features.push('Stojí na mostě');
   const towers = plan.parts.filter((p) => p.tower).length;
+  if (towers > 0 && m.marks.has('jehlan') && rule.look === 'castle') features.push(capital(CHURCH_TOWERS[towerKind(plan.unit)]));
   if (towers > 0) features.push(towers === 1 ? 'Věž' : `Věže: ${towers}`);
   const shore = new Set(tiles.flatMap(([x, y]) => w.structureAt(x, y)!.house!.shore?.map((e) => e.kind) ?? []));
   if (shore.has('kolo')) features.push('Mlýnské kolo');

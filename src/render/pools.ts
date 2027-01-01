@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FRAME, STONE, TILE, tint } from './houseParts';
-import { alt, basin, c, type Draw, jet, type Pool, WATER } from './clutterParts';
+import { alt, basin, c, type Draw, jet, type Pool, spout, WATER } from './clutterParts';
 import type { MeshBuilder, V3 } from './meshBuilder';
 
 /**
@@ -122,7 +122,7 @@ export const POOLS: Record<string, Draw> = {
     m.prism(x, z, 8, 0.045 * k, 0.03 * k, 0, 0.2 + 0.12 * k, (i) => (i % 2 ? FRAME : TILE));
     basin(m, 12, 0.11 * k, 0.04 * k, FRAME, 0, x, z, 0.2 + 0.12 * k);
     for (let i = 0; i < 8; i++) { const f = ((i + 0.5) / 8) * Math.PI * 2; jet(m, [x + Math.cos(f) * 0.095 * k, 0.21 + 0.15 * k, z + Math.sin(f) * 0.095 * k], [x + Math.cos(f) * 0.27 * k, high * 0.76, z + Math.sin(f) * 0.27 * k], 0.03 * k); }
-    m.branch([x, 0.2 + 0.14 * k, z], [x, 0.24 + 0.24 * k, z], 0.013 * k, 0.006, c('#a9d6ea'), 4);
+    spout(m, x, z, 0.2 + 0.14 * k, 0.04 + 0.1 * k, 0.013 * k);
   },
 };
 

@@ -1,6 +1,8 @@
 import { CENTER, clutterProblem, slotKey } from './clutter';
 import { edgeAbove, edgeOf } from './edges';
+import { SIDES } from './houses';
 import { rampartSide } from './ramparts';
+import { roofClimbProblem } from './roofClimbs';
 import type { World } from './world';
 
 /** Kam na čtverci patří věc, na kterou hráč ukázal. Společné rovné i křivé mapě. */
@@ -21,6 +23,15 @@ export function edgeSide(w: World, px: number, pz: number, water: boolean): numb
 export function itemSpot(w: World, kind: string, turn: number, px: number, pz: number): { x: number; y: number; slot: number } {
   const rule = w.rules.clutter.items[kind]!;
   const [x, y] = [Math.floor(px), Math.floor(pz)];
+  if (rule.roof && w.isLand(x, y)) {
+    // Ke schodišti stačí ukázat i na zeď nebo okraj vyšší střechy.
+    const [u, v] = [px - x - 0.5, pz - y - 0.5];
+    const order = [0, 1, 2, 3].sort((a, b) => SIDES[b]![0] * u + SIDES[b]![1] * v - SIDES[a]![0] * u - SIDES[a]![1] * v);
+    const own = order.find((d) => roofClimbProblem(w, x, y, d) === null);
+    if (own !== undefined) return { x, y, slot: own };
+    for (const d of order) { const [i, j] = [x + SIDES[d]![0], y + SIDES[d]![1]]; if (w.isLand(i, j) && roofClimbProblem(w, i, j, (d + 2) % 4) === null) return { x: i, y: j, slot: (d + 2) % 4 }; }
+    return { x, y, slot: order[0]! };
+  }
   const slot = rule.place === 'center' ? CENTER + turn : rule.rampart && w.isLand(x, y) && w.structureAt(x, y) ? rampartSide(w, x, y, px - x - 0.5, pz - y - 0.5, kind) : edgeSide(w, px, pz, rule.water === true);
   // Schodům stačí ukázat i na vodu těsně pod hranou.
   const above = rule.edge !== undefined && w.isLand(x, y) && !edgeOf(w, x, y, slot) ? edgeAbove(w, x, y, slot) : null;

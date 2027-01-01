@@ -380,6 +380,14 @@ export interface ClutterRule {
   rampart?: boolean;
   /** Schodiště ze země na ochoz hradby; patří k rampart. */
   climb?: boolean;
+  /** Schodiště z ploché střechy na střechu o podlaží výš; patří k climb. */
+  roof?: boolean;
+  /** Proutěné loubí: navazuje na každé jiné loubí, ať po něm roste cokoli, a dá se osázet popínavkou. */
+  arbor?: boolean;
+  /** Smí stát uprostřed pole. */
+  field?: boolean;
+  /** Vzniká po sklizni; když na poli zase něco roste, samo zmizí. */
+  harvest?: boolean;
   /** O kolik čtverců chůze je dražší jít přes ni. */
   slow: number;
   /** Plot: jaká branka do něj patří; branka sama nic nemá. */
@@ -387,7 +395,7 @@ export interface ClutterRule {
   /** Jak často ji vybere náhodné vybavení na náměstí, v ulici, na dvoře a v zahradě. */
   find?: Partial<Record<'square' | 'street' | 'yard' | 'garden' | 'quay', number>>;
 }
-export const CROP_LOOKS = ['grain', 'head', 'leaf', 'vine', 'flower', 'stalk', 'melon'] as const;
+export const CROP_LOOKS = ['grain', 'head', 'leaf', 'vine', 'flower', 'stalk', 'melon', 'vineyard', 'citrus', 'hops'] as const;
 export interface CropRule {
   name: string;
   code: string;
@@ -531,8 +539,12 @@ function validateClutter(c: Rules['clutter']): string[] {
     if (!lands(r.lands)) bad('.lands“ musí být seznam z evropa a poust.');
     if (!tagged(r.tags)) bad('.tags“ musí být seznam štítků ze začátku souboru.');
     if (r.joins && r.place !== 'center') bad('.joins“ patří jen k věci doprostřed čtverce.');
+    if (r.arbor && !r.joins) bad('.arbor“ patří jen k věci, která navazuje („joins“).');
     if (r.water && r.place === 'edge') bad('.water“ nepatří k plotu.');
     if (r.climb && !r.rampart) bad('.climb“ patří jen k věci na hradbu („rampart“).');
+    if (r.roof && !r.climb) bad('.roof“ patří jen ke schodišti („climb“).');
+    if (r.field && (r.place !== 'center' || r.water || r.joins)) bad('.field“ patří jen k suché věci doprostřed čtverce.');
+    if (r.harvest && !r.field) bad('.harvest“ patří jen k věci na pole („field“).');
     if (r.rampart && r.place !== 'side') bad('.rampart“ patří jen k věci ke straně čtverce.');
     if ((r.pier || r.edge !== undefined) && (r.place !== 'side' || r.water || r.rampart)) bad('.pier“ a „.edge“ patří jen k suché věci ke straně čtverce.');
     if (r.wood !== undefined && (!r.stone || !items[r.wood] || items[r.wood]!.stone || items[r.wood]!.place !== r.place)) bad('.wood“ musí být dřevěná věc na stejné místo a patří jen ke kamenné.');
@@ -554,7 +566,7 @@ function validateClutter(c: Rules['clutter']): string[] {
     if (!/^#[0-9a-f]{6}$/i.test(r.soil)) bad('.soil“ musí být barva jako #7a5c3c.');
     for (const s of SEASONS) {
       const x = r.seasons?.[s];
-      if (!x || !['grown', 'ripe', 'stubble', 'bare'].includes(x.state) || !(x.height >= 0 && x.height <= 0.8) || !/^#[0-9a-f]{6}$/i.test(x.color) || !/^#[0-9a-f]{6}$/i.test(x.accent)) bad(`.seasons.${s}“ potřebuje state, height do 0,8 a barvy color a accent.`);
+      if (!x || !['grown', 'ripe', 'stubble', 'bare'].includes(x.state) || !(x.height >= 0 && x.height <= (r.look === 'hops' ? 1.5 : 0.8)) || !/^#[0-9a-f]{6}$/i.test(x.color) || !/^#[0-9a-f]{6}$/i.test(x.accent)) bad(`.seasons.${s}“ potřebuje state, height do 0,8 (chmel do 1,5) a barvy color a accent.`);
     }
   }
   return errors;

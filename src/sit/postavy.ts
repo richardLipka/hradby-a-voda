@@ -8,6 +8,7 @@ import { craftOf } from '../sim/crafts';
 import { Heap } from '../sim/lakes';
 import { TICKS_PER_SECOND } from '../sim/constants';
 import { climbSpot } from '../sim/climbs';
+import { roofClimbSpot } from '../sim/roofClimbs';
 import { hash } from '../sim/hash';
 import { homeAt, roofSteps, type Spot, spotNear, threshold } from '../sim/homes';
 import { SIDES, unitBase } from '../sim/houses';
@@ -302,7 +303,7 @@ export class Postavy {
   /** Úsek z místa, kde člověk stojí, do sousedního uzlu. null = mezitím tam cesta nevede. */
   private usek(u: Clovek, cil: number): Usek | null {
     const { os, N } = this;
-    if (cil >= 2 * N) return u.strecha && this.kroky(this.uzel(u)).some(([n]) => n === cil) ? this.rovne(u, this.stred(cil), cil) : null;
+    if (cil >= 2 * N) return u.strecha && this.kroky(this.uzel(u)).some(([n]) => n === cil) ? this.poStrese(u, cil) : null;
     if (u.strecha) return null;
     // Šířku je třeba zjistit dřív, protože si k tomu síť nahraje do společného světa jiný kousek.
     const pruh = this.vojsko.lane(u);
@@ -346,6 +347,20 @@ export class Postavy {
     // Začíná se tam, kde člověk opravdu je, i když stál u zábradlí.
     body[0] = [...u.misto];
     return { body, rychlost, i: 0, t: 0, cil };
+  }
+  /** Krok po střeše; na schodiště o patro výš nebo níž se jde po schodech. */
+  private poStrese(u: Clovek, cil: number): Usek {
+    const kam = this.stred(cil);
+    const d = this.dum(u.b);
+    const c = cil % this.N;
+    if (!d || Math.abs(kam[1] - u.misto[1]) < 0.3) return this.rovne(u, kam, cil);
+    const m = this.os.mapka(d.bunky)!;
+    const w = this.svet(m);
+    const [a, b] = [u.b, c].map((i) => xy(m.pole[m.vlastni.indexOf(i)]!)) as [[number, number], [number, number]];
+    const body: Bod3[] = [[...u.misto]];
+    for (let k = 1; k < 24; k++) { const s = roofClimbSpot(w, a[0] + 0.5 + ((b[0] - a[0]) * k) / 24, a[1] + 0.5 + ((b[1] - a[1]) * k) / 24); if (s) { const [x, z] = naSit(m, s.x, s.y); body.push([x, s.h, z]); } }
+    body.push(kam);
+    return { body, rychlost: body.map(() => 1), i: 0, t: 0, cil };
   }
   private rovne(u: Clovek, kam: Bod3, cil: number | null): Usek { return { body: [[...u.misto], kam], rychlost: [1, 1], i: 0, t: 0, cil }; }
 

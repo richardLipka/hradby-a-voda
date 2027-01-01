@@ -2,12 +2,14 @@ import { SIDES } from './houses';
 import { BIG_R, crestMiddle, gateSize, hasRoof, hasWalk, isPassage, isTower, isWaterGate, links, riseOf, TOWER_R, towerTop, walkHalf, walkReach } from './walls';
 import { innerToward } from './innerWalk';
 import { climbProblem } from './climbs';
+import { roofClimbProblem } from './roofClimbs';
 import type { World } from './world';
 
 /** Místa pro ohně na hradbách: u zábradlí ochozu, na bráně a na plošině věže. Místo d je strana čtverce v pořadí SIDES. */
 
 /** Proč na stranu d ochozu věc nepatří, nebo null. Bez druhu se myslí oheň. */
 export function rampartProblem(w: World, x: number, y: number, d: number, kind?: string): string | null {
+  if (kind !== undefined && w.rules.clutter.items[kind]?.roof) return roofClimbProblem(w, x, y, d);
   if (kind !== undefined && w.rules.clutter.items[kind]?.climb) return climbProblem(w, x, y, d);
   const s = w.isLand(x, y) ? w.structureAt(x, y) : null;
   if (!s || s.type === 'house' || s.type === 'bridge') return 'Tohle patří na hradbu, bránu nebo věž.';

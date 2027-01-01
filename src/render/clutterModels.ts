@@ -1,14 +1,19 @@
 import type { Climb } from '../sim/climbs';
 import { climbModel } from './climbModel';
 import type { CropRule, Season } from '../sim/rules';
+import { terraced } from '../sim/fieldItems';
 import { BOATS } from './boats';
 import { CAMP } from './camp';
 import { CLOTH, DARK, FRAME, STONE, TILE, TIMBER, tint } from './houseParts';
 import { hash, MeshBuilder, type V3 } from './meshBuilder';
-import { c, WATER, WOOD, PALE, IRON, STRAW, CLAY, MUD, WICKER, LINEN, RUGS, LEAF, EVER, pick, alt, disc, basin, jet, barrel, log, wheel, flowers, pot, hang, sack, crate, cushion, awning, posts, bench, ends, wicket, type Draw, type Look } from './clutterParts';
+import { c, WATER, WOOD, PALE, IRON, STRAW, CLAY, MUD, WICKER, LINEN, RUGS, LEAF, EVER, pick, alt, disc, basin, jet, spout, barrel, log, wheel, flowers, pot, hang, sack, crate, cushion, awning, posts, bench, ends, wicket, type Draw, type Look } from './clutterParts';
 import { FLAME } from './snow';
+import { ARBORS } from './arbor';
+import { FIELD } from './fieldModels';
 import { MONUMENTS } from './monuments';
 import { POOLS } from './pools';
+import { SPRINGS } from './springs';
+import { vineyardSample } from './vineyard';
 import { QUAYSIDE } from './quayside';
 
 /**
@@ -31,12 +36,22 @@ function burntHeap(m: MeshBuilder, seed: number, z: number, size: number): void 
 }
 
 const SAMPLE_CLIMB: Climb = { d: 1, up: 1, along: [1, 0], face: 0, top: 1, foot: 0 };
+/** Ukázka do katalogu: dvě střechy a schodiště mezi nimi. */
+function roofSample(m: MeshBuilder, stone: boolean, seed: number): void {
+  const wall = c('#e6d6b4');
+  m.box(0, -0.28, 1, 0.56, -0.15, 0.62, wall);
+  m.box(0, 0.28, 1, 0.56, -0.15, 0, tint(wall, 0.92));
+  climbModel(m, 0, 0, [0, 1], { ...SAMPLE_CLIMB, face: 0, foot: 0, top: 0.62 }, stone, seed);
+}
+
 export const CLUTTER: Record<string, Draw> = {
-  ...MONUMENTS,
+  ...MONUMENTS, ...FIELD, ...ARBORS,
   // Obrázky do katalogu; ve hře se schodiště přizpůsobí výšce ochozu (climbModel.ts).
   schody_hradba_drevo(m, o) { climbModel(m, 0, 0, [0, 1], SAMPLE_CLIMB, false, o.seed); },
   schody_hradba_kamen(m, o) { climbModel(m, 0, 0, [0, 1], SAMPLE_CLIMB, true, o.seed); },
-  ...POOLS, ...BOATS, ...CAMP, ...QUAYSIDE,
+  schody_strecha_drevo(m, o) { roofSample(m, false, o.seed); },
+  schody_strecha_kamen(m, o) { roofSample(m, true, o.seed); },
+  ...POOLS, ...SPRINGS, ...BOATS, ...CAMP, ...QUAYSIDE,
   // ------------------------------------------------ voda
   kasna(m) {
     m.prism(0, 0, 8, 0.45, 0.45, -0.1, 0.03, (i) => alt(STONE, i, 0.04), Math.PI / 8);
@@ -86,7 +101,7 @@ export const CLUTTER: Record<string, Draw> = {
     m.prism(0, 0, 8, 0.06, 0.045, 0.05, 0.3, (i) => (i % 2 ? TILE : FRAME));
     basin(m, 8, 0.15, 0.05, FRAME, 0, 0, 0, 0.29);
     for (let i = 0; i < 8; i++) { const f = ((i + 0.5) / 8) * Math.PI * 2; jet(m, [Math.cos(f) * 0.13, 0.34, Math.sin(f) * 0.13], [Math.cos(f) * 0.27, 0.11, Math.sin(f) * 0.27], 0.03); }
-    m.branch([0, 0.32, 0], [0, 0.45, 0], 0.014, 0.008, c('#a9d6ea'), 4);
+    spout(m, 0, 0, 0.32, 0.13, 0.014);
   },
   bazenek(m, o) {
     m.box(0, 0, 0.84, 0.46, -0.1, 0.05, TILE);
@@ -432,6 +447,7 @@ export const CLUTTER: Record<string, Draw> = {
 
 /** Čtverec pole; brázdy vedou podél osy x od −0,5 do 0,5. left a right = pole tu končí. */
 export function cropModel(m: MeshBuilder, crop: CropRule, season: Season, seed: number): void {
+  if (terraced(crop)) { vineyardSample(m, crop, season, seed); return; }
   const { state, height: h, color, accent } = crop.seasons[season];
   const [soil, green, extra] = [c(crop.soil), c(color), c(accent)];
   const rows = crop.look === 'melon' ? 2 : crop.look === 'vine' ? 3 : crop.look === 'grain' ? 6 : crop.look === 'flower' && h > 0 ? 5 : 4;
@@ -448,11 +464,6 @@ export function cropModel(m: MeshBuilder, crop: CropRule, season: Season, seed: 
     const y = 0.04;
     if (state === 'stubble') {
       each(18, (x, z, k) => m.prism(x, z, 3, 0.006, 0.005, y, y + h, () => alt(green, k), k, false));
-      if (hash(seed, 7) < 0.45 && j === Math.floor(rows / 2)) {
-        // Panák ze snopů.
-        for (let i = 0; i < 5; i++) { const f = (i / 5) * Math.PI * 2; for (let q = 0; q < 7; q++) { const g = f + (q - 3) * 0.1; m.branch([Math.cos(g) * 0.13, y - 0.02, mid + Math.sin(g) * 0.13], [Math.cos(f) * 0.02, y + 0.27 + 0.05 * hash(i, q), mid + Math.sin(f) * 0.02], 0.009, 0.006, alt(extra, i + q), 3); } }
-        m.prism(0, mid, 6, 0.07, 0.02, y + 0.22, y + 0.34, (i) => alt(extra, i));
-      }
       continue;
     }
     switch (crop.look) {

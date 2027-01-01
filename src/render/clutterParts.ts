@@ -4,7 +4,7 @@ import { CLOTH, FRAME, TIMBER, tint } from './houseParts';
 import { hash, MeshBuilder, type V3, wood } from './meshBuilder';
 
 /** Společné kousky modelů drobné zástavby: sudy, kola, květiny, nádrže. */
-export interface Look { seed: number; /** Schodiště klesá na druhou stranu. */ flip?: boolean; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž, stan nebo molo spojené se sousedními čtverci. */ pool?: Pool; /** Věc na hraně nad vodou: o kolik níž končí schody, kolik místa má na délku a z čeho je kraj. */ foot?: number; room?: number; quay?: 'stone' | 'sand' | 'wood'; /** Oheň bez plamenů; ty se ve hře mihotají zvlášť. */ cold?: boolean }
+export interface Look { seed: number; /** Loubí bez sousedů: 0 = tunel vede podél osy z, 1 = podél x. */ axis?: number; /** Schodiště klesá na druhou stranu. */ flip?: boolean; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž, stan nebo molo spojené se sousedními čtverci. */ pool?: Pool; /** Věc na hraně nad vodou: o kolik níž končí schody, kolik místa má na délku a z čeho je kraj. */ foot?: number; room?: number; quay?: 'stone' | 'sand' | 'wood'; /** Oheň bez plamenů; ty se ve hře mihotají zvlášť. */ cold?: boolean }
 /** joins = pokračuje na stranu (pořadí SIDES), corners = i na čtverec za rohem po této straně, center = kde stojí ozdoba a jak je velká. */
 export interface Pool { joins: boolean[]; corners: boolean[]; center: { x: number; z: number; size: number } | null;
   /** Devět stanů do čtverce: pavilon s otevřenými stěnami, celý ho kreslí prostřední čtverec. */
@@ -59,6 +59,13 @@ export function basin(m: MeshBuilder, n: number, r: number, h: number, col: THRE
 export function jet(m: MeshBuilder, a: V3, b: V3, up = 0.05): void {
   const at = (t: number): V3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + up * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
   for (let i = 0; i < 4; i++) m.branch(at(i / 4), at((i + 1) / 4), 0.01, 0.01, c('#a9d6ea'), 3);
+  m.jets.push({ a, b, up });
+}
+/** Vodotrysk kolmo vzhůru; voda padá zpátky do téhož místa. */
+export function spout(m: MeshBuilder, x: number, z: number, y: number, h: number, r: number): void {
+  m.branch([x, y, z], [x, y + h, z], r, r * 0.55, c('#a9d6ea'), 4);
+  m.jets.push({ a: [x, y + 0.02, z], b: [x + r * 2.5, y + 0.02, z], up: h });
+  m.jets.push({ a: [x, y + 0.02, z], b: [x - r * 2.5, y + 0.02, z], up: h * 0.9 });
 }
 export function barrel(m: MeshBuilder, x: number, z: number, y: number, r: number, h: number, col = WOOD): void {
   m.prism(x, z, 8, r * 0.86, r, y, y + h / 2, (i) => alt(col, i), 0, false);

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { axleOver, bankAt, craftsOf, isBuilt, type Race, RACE_DEEP, raceWet, type Shore, type WaterStyle, waterStyle, WHEEL_OFF, WHEEL_R, windmillAt } from '../sim/crafts';
-import { houseStyle, SIDES, unitBase } from '../sim/houses';
+import { houseStyle, SIDES, unitBase, isGone } from '../sim/houses';
 import type { World } from '../sim/world';
 import { boatOf, BOATS, mooring, punt } from './boats';
 import { HUB, SAIL_OFF } from './craftModels';
@@ -73,12 +73,12 @@ export function rotorModel(): MeshBuilder {
   return m;
 }
 
-export interface Site { kind: Shore['kind'] | 'vitr'; /** Podle slohu se liší kůly a loď. */ style: WaterStyle; x: number; y: number; d: number; base: number; inset: number; desert: boolean; seed: number; /** Vítr: výška, na které stojí mlýn. */ top: number; /** Kolik čtverců domu pokračuje podél zdi doleva a doprava. */ room: [boolean, boolean]; /** O kolik je před zeď předsazená arkáda. */ lead: number }
+export interface Site { kind: Shore['kind'] | 'vitr'; /** Podle slohu se liší kůly a loď. */ style: WaterStyle; /** Hráč loď uklidil. */ bare?: boolean; x: number; y: number; d: number; base: number; inset: number; desert: boolean; seed: number; /** Vítr: výška, na které stojí mlýn. */ top: number; /** Kolik čtverců domu pokračuje podél zdi doleva a doprava. */ room: [boolean, boolean]; /** O kolik je před zeď předsazená arkáda. */ lead: number }
 /** Místa, kde u domů něco běží nebo leží na vodě. */
-export function sitesOf(w: World): Site[] {
+export function sitesOf(w: World, only?: [number, number][]): Site[] {
   const out: Site[] = [];
   const all = craftsOf(w);
-  for (const tiles of all.units) {
+  for (const tiles of only ? [only] : all.units) {
     const [x0, y0] = tiles[0]!;
     const first = w.structureAt(x0, y0)!;
     const rule = houseStyle(w, first);
@@ -93,13 +93,13 @@ export function sitesOf(w: World): Site[] {
     }
     for (const [x, y] of tiles) for (const e of w.structureAt(x, y)!.house!.shore ?? []) {
       const [nx, nz] = SIDES[e.d]!;
-      if (e.kind === 'rybnik') { out.push({ ...common, kind: e.kind, x: e.at![0], y: e.at![1], d: e.d }); continue; }
-      out.push({ ...common, kind: e.kind, x, y, d: e.d, room: [own(x - nz, y + nx), own(x + nz, y - nx)], lead: e.kind === 'molo' && fronts.get(frontKey(x, y, e.d))?.arcade ? ARCADE_DEPTH + 0.015 : 0 });
+      if (e.kind === 'rybnik') { out.push({ ...common, kind: e.kind, x: e.at![0], y: e.at![1], d: e.d, bare: isGone(w.structureAt(x, y)!.house, 'pramice') }); continue; }
+      out.push({ ...common, kind: e.kind, x, y, d: e.d, bare: isGone(w.structureAt(x, y)!.house, 'lod', e.d), room: [own(x - nz, y + nx), own(x + nz, y - nx)], lead: e.kind === 'molo' && fronts.get(frontKey(x, y, e.d))?.arcade ? ARCADE_DEPTH + 0.015 : 0 });
     }
   }
   return out;
 }
-const wallOf = (o: Site): Seg => { const [dx, dy] = SIDES[o.d]!; const lo = dx !== 0 ? o.y : o.x; return segOf(o.x, o.y, o.d, (dx !== 0 ? o.x : o.y) + (dx + dy > 0 ? 1 - o.inset : o.inset), lo, lo + 1); };
+export const wallOf = (o: Site): Seg => { const [dx, dy] = SIDES[o.d]!; const lo = dx !== 0 ? o.y : o.x; return segOf(o.x, o.y, o.d, (dx !== 0 ? o.x : o.y) + (dx + dy > 0 ? 1 - o.inset : o.inset), lo, lo + 1); };
 /** Jak daleko od zdi a jak vysoko je střed kola. */
 export const wheelSpot = (o: Site, gap: number, level: number): { off: number; y: number } => ({ off: o.inset + gap + (o.desert ? 0.1 : WHEEL_OFF), y: level + axleOver(radiusOf(o.desert)) });
 
@@ -232,6 +232,8 @@ export function wheelFrame(m: MeshBuilder, w: World, o: Site, gap: number, level
   block(m, s, 0.42, 0.58, -0.02, 0.025, y - 0.07, y + 0.07, TIMBER);
 }
 
+/** Jak často u mola kotví loď: v Benátkách jezdí lodě i kolem, u každého vchodu by jich bylo moc. */
+const MOORED: Record<WaterStyle, number> = { benatky: 0.3, sever: 0.45, arab: 0.45, prosty: 0.5 };
 /** Molo nebo schody do vody před vchodem; vrací místo pro loď, když na ni zbývá voda. */
 export function quayModel(m: MeshBuilder, w: World, o: Site, gap: number, level: number): { x: number; y: number; z: number; angle: number } | null {
   const s = o.lead ? shifted(wallOf(o), 0, 1, o.lead) : wallOf(o);
@@ -283,13 +285,13 @@ export function quayModel(m: MeshBuilder, w: World, o: Site, gap: number, level:
     }
   }
   // Kůly k uvázání lodí; v poušti jen u domů v benátském slohu.
-  if (o.style !== 'arab') for (const u of [0.19, 0.81]) {
+  if (o.style !== 'arab' && !o.bare) for (const u of [0.19, 0.81]) {
     if (!wet(u, end)) continue;
     const p = spot(s, u, 0, end);
     mooring(m, p[0], p[2], low(u, end), deck, o.style, o.seed);
   }
   const out = end + (o.style === 'sever' ? 0.23 : 0.17);
-  if (![0.05, 0.5, 0.95].every((u) => wet(u, out)) || hash(o.seed, 11) > 0.75) return null;
+  if (![0.05, 0.5, 0.95].every((u) => wet(u, out)) || o.bare || hash(o.seed, o.x, o.y, 11) > MOORED[o.style]) return null;
   const p = spot(s, 0.5, 0, out);
   const q = spot(s, 1.5, 0, out);
   return { x: p[0], y: level, z: p[2], angle: Math.atan2(q[2] - p[2], q[0] - p[0]) + (hash(o.seed, 12) < 0.5 ? Math.PI : 0) };
@@ -339,7 +341,7 @@ export function buildWorks(w: World, sites: Site[], banks: WaterBy[]): { fixed: 
   const races: Parameters<typeof flumes>[2] = [];
   sites.forEach((o, i) => {
     const { gap, level, flow, race, wet } = banks[i]!;
-    if (o.kind === 'rybnik') { const at = pondPier(fixed, o, level); const boat = new MeshBuilder(); punt(boat); boats.stamp(boat, at.x, w.depthAt(at.x, at.z) > 0.06 ? at.y : w.ground(at.x, at.z) + 0.04, at.z, at.angle); return; }
+    if (o.kind === 'rybnik') { const at = pondPier(fixed, o, level); if (o.bare) return; const boat = new MeshBuilder(); punt(boat); boats.stamp(boat, at.x, w.depthAt(at.x, at.z) > 0.06 ? at.y : w.ground(at.x, at.z) + 0.04, at.z, at.angle); return; }
     if (o.kind === 'molo' || o.kind === 'lavka') {
       const at = quayModel(fixed, w, o, gap, level);
       if (at) boats.stamp(boatOf(o.style, o.seed), at.x, at.y, at.z, at.angle);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { noDoor, openingAt, type WindowShape } from '../sim/houses';
 import { ARCADES, arcadeFrom, facadeOf, insetsOf } from '../sim/housePlan';
-import { courtyards, cutAt, type Exit, exitsOf, houseCovers, housesMeet, houseStyle, inBody, isHouseTower, isMasonry, isShed, stuffOf, unitBase, unitTiles, NO_PLASTER, type Lean, SIDES, soleOf, stepOf } from '../sim/houses';
+import { isGone, courtyards, cutAt, type Exit, exitsOf, houseCovers, housesMeet, houseStyle, inBody, isHouseTower, isMasonry, isShed, stuffOf, unitBase, unitTiles, NO_PLASTER, type Lean, SIDES, soleOf, stepOf } from '../sim/houses';
 import type { HouseMaterialRule } from '../sim/rules';
 import { roadAt, roadTouch } from '../sim/roads';
 import { isMiddle } from '../sim/viaducts';
@@ -13,7 +13,7 @@ import { chapelColor, chapelKind, chapelWall, chapelWindow } from './chapel';
 import { sahelColor, sahelTrim, sahelWindow, toron } from './sahel';
 import { arcade, ARCADE_DEPTH, arcadePlate, balcony, bayAt, block, doorway, FOUNDATION, hallGlass, oriel, panel, plainDoor, PLINTH, type LoopKind, type Seg, segOf, shifted, shop, sign, spot, STONE, tallWindow, TIMBER, tint, variantOf, windowKind, type WindowKind, windows, type WindowStyle } from './houseParts';
 import { gateway, grandWindow, outerCorner, plankWall, quoins, shedTrim, wayEnd, type WayStyle, wayTunnel } from './gates';
-import { groundLook, groundWall, groundWindow } from './groundFloor';
+import { dressWall, groundDress, STANDING, groundLook, groundWall, groundWindow } from './groundFloor';
 import { houseRoof, terraceDoor, wallGable } from './houseRoof';
 import { porchModel, recessed } from './porch';
 import { barnWall, clothPoles, craftYard, dryLoft, hayloft, loadCrane, millBody, shopSign, townWork, turret, waterGate, waterHall, workWall } from './craftModels';
@@ -23,6 +23,9 @@ import { type ArcadeEnds, ARCADE_MIN, type End, endOf, endsFrom } from './arcade
 import { cutFront, cutRoom, doorSide, extrasOf, lookOf } from './loggia';
 import { frontKey, waterfront } from '../sim/waterfront';
 import { housePlan, isFlat, materialAt, planKey } from '../sim/housePlan';
+import { roofClimbKind, roofClimbProblem } from '../sim/roofClimbs';
+import { roofClimbModel } from './climbModel';
+import { vinesOn } from './vines';
 
 /** Okna z nabídky nástroje a jejich podoba v houseParts. */
 const OWN_WINDOWS: Record<Exclude<WindowShape, 'velke' | 'kovana' | 'hruba' | 'masrabija'>, WindowKind | LoopKind> = {
@@ -254,9 +257,18 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
     return endsFrom(s.len, end(false), end(true));
   };
 
+  /** Obklad přízemí: jen když je celé z jednoho materiálu a nestojí ve vodě ani za podloubím. */
+  const ground0 = tiles.map(([x, y]) => materialAt(w, x, y, 0));
+  const dress = plan.sacred || plan.shed || venetian || north || porch || ground0.some((g) => g !== ground0[0]) ? null : groundDress(rule, ground0[0]!, top, seed);
+  // Co z modelu je jen holá zeď; všemu ostatnímu se popínavky vyhnou.
+  const vined = tiles.some(([x, y]) => w.structureAt(x, y)!.house!.vines);
+  const bareWall: [number, number][] = [[0, m.size]];
+  /** Vede před zdí schodiště na vyšší střechu? Pak v ní není okno ani dveře na terasu. */
+  const climbed = (s: Seg, k: number): boolean => { const [i, j] = [s.x + SIDES[s.d]![0], s.y + SIDES[s.d]![1]]; return w.isLand(i, j) && plan.partAt(i, j)?.n === k && roofClimbKind(w, i, j, (s.d + 2) % 4) !== null; };
   for (let k = 0; k < top; k++) {
     const y0 = base + k * h;
     for (const s of segs[k]!) {
+      const start = m.size;
       const own = s.cut || s.party ? null : openingAt(w, s.x, s.y, s.d, k);
       if (own?.shape && own.kind !== 'okno') s.shape = own.shape;
       const part = plan.partAt(s.x, s.y)!;
@@ -265,8 +277,9 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       const c = color(mat, k);
       const flat = smooth(mat, k);
       const against = lean !== null && s.d === lean.d;
-      if (plan.shed) {
+      if (plan.shed || part.annex) {
         plankWall(m, s, y0, y0 + h, c, seed);
+        bareWall.push([start, m.size]);
         if (s.party || against) continue;
         const entry = s === door ? plan.door! : more.get(s);
         if (own?.kind === 'okno') chosenWindows(s, own.shape, { rule, kind: windowKind(rule, mat, 1, 2, seed), variant: variantOf(seed, k), shutter }, y0, masonry);
@@ -287,6 +300,9 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       if (church && !desert && part.tower && !s.party && stuffOf(mat) !== 'stone') chapelWall(m, s, y0, y0 + h, stuffOf(mat) as 'wood', k > 0 && mat.style === 'mud' ? 1 : chapelKind(seed), c, Math.floor(hash(s.x, s.y, s.d, k) * 1000), y0);
       else face(m, s, mat, c, y0, y0 + h, hash(s.x, s.y, s.d, k), k > 0 ? 0.024 : 0, desert, flat);
       if (s.party || (against && y0 + h < lean.top + 0.3)) continue;
+      if (climbed(s, k)) continue;
+      if (k === 0 && dress && !way && !s.cut && !part.tower) dressWall(m, s, dress, base, h, c, Math.floor(hash(seed, s.x, s.y, s.d) * 1000), desert, seed);
+      if (!way) bareWall.push([start, m.size]);
       if (s.cut) {
         // Zadní zeď lodžie: dveře naproti otvoru, jinde okno.
         const [i, j] = [s.x + SIDES[s.d]![0], s.y + SIDES[s.d]![1]];
@@ -419,8 +435,10 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
       if (rule.rank === 'church' && part.tower && k >= 2) { if (k === part.n - 1 || k % 2 === 1) tallWindow(m, s, s.len / 2, 0.24, y0 + 0.12, y0 + h - 0.1, look.variant, desert); continue; }
       if (k === 0 && !part.tower && !plan.sacred && !against && plan.craft !== 'vodni_mlyn' && plan.craft !== 'vetrny_mlyn') {
         const places = cornered(k, s)?.places ?? [s.mid];
+        const ground = groundLook(rule, mat, part.n, seed, s.x, s.y, s.d);
+        if (isGone(w.structureAt(s.x, s.y)!.house, 'doplnek', s.d) && ground.extra && STANDING[ground.extra]) ground.extra = null;
         const made = groundWall(m, s, {
-          rule, mat, look: groundLook(rule, mat, part.n, seed, s.x, s.y, s.d), color: c, shutter, base, h, low: soleOf(w, s.x, s.y), seed: Math.floor(hash(seed, s.x, s.y, s.d) * 1000),
+          rule, mat, look: ground, color: c, shutter, base, h, low: soleOf(w, s.x, s.y), seed: Math.floor(hash(seed, s.x, s.y, s.d) * 1000),
           center: places[0] ?? null, open: !walk && !front && !covered(s) && !yard && !w.viaductAt(s.x, s.y),
         });
         if (made) continue;
@@ -529,13 +547,22 @@ export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]):
     return { color: color(mat, k), masonry: isMasonry(mat) };
   };
   houseRoof(m, w, plan, inset, material);
-  if (!north) return;
+  if (w.clutter.size > 0) for (const [x, y] of tiles) for (let d = 0; d < 4; d++) if (roofClimbKind(w, x, y, d) && roofClimbProblem(w, x, y, d) === null) { m.mark('schody_strecha'); roofClimbModel(m, w, x, y, d); }
+  const vines = (): void => {
+    if (!vined) return;
+    vinesOn(m, w, tiles.flatMap(([x, y]) => (w.structureAt(x, y)!.house!.vines ?? []).map((vine) => ({
+      x, y, vine, seed: Math.floor(hash(seed, x - tiles[0]![0], y - tiles[0]![1], vine.d) * 1e6),
+      floors: segs.slice(0, plan.partAt(x, y)?.n ?? 0).map((list, k) => { const s = list.find((o) => o.x === x && o.y === y && o.d === vine.d && !o.party && !o.cut); return s ? { s, y0: base + k * h, y1: base + (k + 1) * h } : null; }),
+    }))), bareWall);
+  };
+  if (!north) { vines(); return; }
   // Průčelí nad vodou a do ulice se člení na úzké štíty, každý na šířku čtverce.
   const tiled = tint(new THREE.Color(rule.roof.colors[Math.floor(hash(seed, 8) * rule.roof.colors.length)]!), 0.92 + 0.16 * hash(seed, 9));
   for (const p of plan.parts) {
     if (p.tiles.length === 1 || p.attached || p.tower) continue;
     for (const s of segs[p.n - 1]!) if (!s.party && s.len > 0.6 && plan.partAt(s.x, s.y) === p && (s.d === door?.d || fronts.has(frontKey(s.x, s.y, s.d)))) wallGable(m, s, base + p.n * h, rule.roof.pitch, material(s.x, s.y).color, tiled, seed + s.x * 7 + s.y * 13);
   }
+  vines();
 }
 
 /** Podlaha arkády nad vodou, její piloty a zábradlí; před vchodem z vody je mezera. */

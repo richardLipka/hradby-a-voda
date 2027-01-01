@@ -34,11 +34,11 @@ describe('data a modely', () => {
       // Krucifix na zeď jediný visí; sloupy a sochy na podstavci jsou vyšší než ostatní.
       if (id !== 'krucifix_zed') expect(lo(y), id).toBeLessThan(0.03);
       expect(hi(y), id).toBeLessThan(r.group === 'krize' ? 2 : 1.35);
-      if (r.edge !== undefined) { expect(lo(z), id).toBeGreaterThan(-0.75); expect(hi(z), id).toBeLessThan(r.cut === 'gap' ? 1.02 : r.cut === 'in' ? 0.9 : r.cut ? 0.5 : 0.16); } else if (r.place === 'side') { expect(lo(z), id).toBeGreaterThan(-0.05); expect(hi(z), id).toBeLessThan(0.4); } else expect(Math.max(-lo(z), hi(z)), id).toBeLessThan(0.52);
+      if (r.edge !== undefined) { expect(lo(z), id).toBeGreaterThan(-0.75); expect(hi(z), id).toBeLessThan(r.cut === 'gap' ? 1.02 : r.cut === 'in' ? 0.9 : r.cut ? 0.5 : 0.16); } else if (r.place === 'side') { expect(lo(z), id).toBeGreaterThan(r.roof ? -0.6 : -0.05); expect(hi(z), id).toBeLessThan(r.roof ? 0.6 : 0.4); } else expect(Math.max(-lo(z), hi(z)), id).toBeLessThan(0.52);
     }
   });
-  it('kraj má pět plodin a každá se s ročním obdobím mění', () => {
-    for (const land of ['evropa', 'poust']) expect(Object.values(crops).filter((c) => c.lands.includes(land as never))).toHaveLength(5);
+  it('kraj má pět plodin, vinici, citrusové zahrady a v Evropě i chmelnici a každá se s ročním obdobím mění', () => {
+    for (const [land, n] of [['evropa', 9], ['poust', 8]] as const) expect(Object.values(crops).filter((c) => c.lands.includes(land))).toHaveLength(n);
     for (const c of Object.values(crops)) {
       const looks = SEASONS.map((s) => { const m = new MeshBuilder(); cropModel(m, c, s, 5); const p = m.part(); return [...p.position.slice(0, 900), ...p.color.slice(0, 900)].reduce((n, v, i) => n + v * (i + 1), p.position.length); });
       expect(new Set(looks).size, c.name).toBeGreaterThanOrEqual(3);
