@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { type Figure, Figures } from '../render/figures';
 import { Shots } from '../render/shots';
 import { type Flag, Flags } from '../render/flags';
-import { pole, unitPole } from '../render/things';
+import { reachUnit } from '../render/things';
 import type { SideRule } from '../sim/rules';
 import type { Clovek, Postavy } from './postavy';
 import { rovny } from './scena';
@@ -80,7 +80,7 @@ export class PostavyModel {
     for (const u of p.lide) {
       if (p.vojsko.brawls(u) || (u.doma && p.naMiste(u) === null)) continue;
       const [x, y, z] = u.misto;
-      const at = pole(ray, x, z, y, ...unitPole(p.vojsko.stature(u), y));
+      const at = reachUnit(p.vojsko, ray, u, x, z, y);
       if (at <= kde) { best = u; kde = at; }
     }
     return best;

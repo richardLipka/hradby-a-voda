@@ -1,3 +1,4 @@
+import type { Harvest } from '../sim/harvest';
 import type { QuayWish } from '../sim/quays';
 import { type Trim, type MoatSide, type MoundForm, sealingSoil, type Terraces } from '../sim/shaping';
 import { LEVEL_H, MAX_LEVEL, MAX_WALK_STEP, MIN_LEVEL } from '../sim/constants';
@@ -10,6 +11,7 @@ import { clock, skyAt } from '../sim/day';
 import { isWicket } from '../sim/clutter';
 import type { Land } from '../sim/rules';
 import { badges, clutterCatalog, CROP, picture } from './clutterCatalog';
+import { type Camp, CAMPS, tentsOf } from '../sim/camp';
 import { craftText, NO_CRAFT } from '../sim/crafts';
 import { floorCost, floorsText, NO_PLASTER, CUT_EXTRAS, CUT_LOOKS, shapesOf, type CutExtra, type CutLook, type VineKind, VINES, ARBOR } from '../sim/houses';
 import { INNER_AUTO } from '../sim/innerWalk';
@@ -94,6 +96,8 @@ export interface MenuHost {
   lacks(part: Part): string | null;
   command(c: Command): void;
   setClimate(change: Partial<Climate>): void;
+  /** Kolik úrody na mapě zbývá. */
+  harvest(): Harvest;
   toolChanged(): void;
   speedChanged?(speed: number): void;
   history(what: 'undo' | 'redo'): void;
@@ -133,8 +137,9 @@ export class Menu {
     fill: { level: null, keep: true, all: true },
     terraceHigh: 1,
     terrace: { level: null, steps: 3, axis: 'auto', rise: null, walls: 'need', ramp: true },
-    eraseClutter: false, unitMode: 'lead', unitKind: '', unitMarks: false, unitSide: 0, unitRank: 1, unitSquad: false, unitSpot: false, unitRange: false, unitCharge: false, wholePart: true, quay: 'auto', quayLevel: null,
+    eraseClutter: false, unitMode: 'lead', unitKind: '', unitMarks: false, unitSide: 0, unitRank: 1, unitSquad: false, unitSpot: false, unitRange: false, unitCharge: false, unitPlunder: false, wholePart: true, quay: 'auto', quayLevel: null,
     walk: 'none', crenel: false, merlon: null, loops: false,
+    camp: null, campTent: 'stan_gotika', campMode: 'pitch', campTurn: null, campGear: true,
     tool: 'inspect', houseDrag: 'rect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', cropMode: 'one', cropKind: 'psenice', vine: null, clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   speed = 1;
   private ready = false;
@@ -410,6 +415,7 @@ export class Menu {
     const base = s.tool === 'tree' && s.vine ? 'Klikni ke zdi, hradbě nebo na loubí a popínavka tam zakoření.' : this.net && t.netHint ? t.netHint : t.hint;
     const hint = s.tool === 'road' ? (kind === null ? 'Táhni přes cestu nebo dlažbu a zmizí.' : kind.half === null ? 'Maluj štětcem. Dlažba vyplní celý čtverec a dojde až ke zdem domů.' : base)
       : s.tool === 'bridge' ? (s.bridgeTower ? 'Klikni na kterýkoli dílek hotového mostu. Dalším kliknutím bránu ve věži zavřeš nebo otevřeš.' : s.spanKind === null ? (this.net ? base : 'Klikni na příkop nebo mezi ochoz a věž. Dalším kliknutím most zvedneš nebo spustíš.') : 'Táhni z jednoho břehu na druhý.')
+        : s.tool === 'house' && s.camp ? 'Klikni nebo táhni a postavíš stany, pravé tlačítko je bourá.'
         : s.tool === 'house' && this.repainting() ? 'Klikni na stojící domy nebo přes ně táhni. Změní se jen vzhled, podlaží nepřibude.' : base;
     box.replaceChildren(el('h2', {}, toolIcon(t.id), t.name, ...(t.key ? [el('kbd', { title: 'Klávesa nástroje' }, t.key)] : [])), ...(s.tool === 'inspect' && this.host.chosen ? [] : [el('p', {}, hint)]), tip(this.net && t.netHint ? '' : t.more ?? ''));
     if (s.tool === 'road') {
@@ -680,7 +686,7 @@ export class Menu {
         : rule!.arbor ? 'Klikej nebo táhni po čtvercích: loubí se spojí do tunelu, samo zatočí a v křížení se otevře. Popínavku po něm pustíš i později nástrojem Rostliny.'
         : rule!.field ? 'Klikni na čtverec, i doprostřed pole. Na terasy vinice a citrusové zahrady se nevejde.'
         : rule!.climb ? 'Ukaž na hradbu s ochozem z té strany, kde má schodiště stát, a klikni. Vede podél zdi a jednotky po něm vyjdou nahoru. Potřebuje rovný kus hradby a před sebou volný čtverec. Tenké kamenné hradbě nejdřív přidej dřevěný ochoz.'
-        : rule!.rampart ? 'Klikni na ochoz hradby, na bránu nebo na věž bez střechy, u tenké zdi není kde stát. Tažením po hradbě přibudou další. Po celých hradbách je rozestaví režim Náhodně.' : rule!.edge !== undefined ? `${rule!.cut === 'gap' ? 'Klikni do mezery mezi dvěma nábřežími, široké nejvýš tři čtverce.' : rule!.cut ? 'Klikni na dlažbu u rovné hrany nábřeží, schodiště se do ní zařízne.' : 'Klikni na dlažbu u hrany nábřeží nebo na kraj mola.'}${rule!.fills ? ' V mezeře v nábřeží se místo něj postaví schodiště přes celou její šířku.' : ''} Dolů dosáhne samo až pod hladinu. Pod hranou nesmí být uvázaná loď.` : rule!.place === 'side' ? 'Postaví se zády k té straně čtverce, ke které je myš nejblíž. Dalším klikem ji přestavíš k další straně.' : rule!.water && rule!.joins ? 'Patří na vodu. Táhni přes víc čtverců a mola na sebe naváží; na břeh povede lávka.' : rule!.water ? 'Patří na vodu hlubokou aspoň 12 cm. Dalším klikem ji otočíš o čtvrt kruhu.' : rule!.joins && rule!.group === 'tabor' ? (s.clutterKind === 'stan_arab' ? 'Klikej nebo táhni: stany vedle sebe se spojí do jednoho velkého a čtyři do čtverce udělají kulatou jurtu.' : 'Klikej nebo táhni přes víc čtverců: stany vedle sebe se spojí do jednoho velkého.') : rule!.joins ? 'Klikej nebo táhni přes víc čtverců: stejné nádrže vedle sebe se spojí do jedné. Ve větší je uprostřed i větší kašna.' : 'Stojí uprostřed čtverce. Dalším klikem ji otočíš o čtvrt kruhu.';
+        : rule!.rampart ? 'Klikni na ochoz hradby, na bránu nebo na věž bez střechy, u tenké zdi není kde stát. Tažením po hradbě přibudou další. Po celých hradbách je rozestaví režim Náhodně.' : rule!.edge !== undefined ? `${rule!.cut === 'gap' ? 'Klikni do mezery mezi dvěma nábřežími, široké nejvýš tři čtverce.' : rule!.cut ? 'Klikni na dlažbu u rovné hrany nábřeží, schodiště se do ní zařízne.' : 'Klikni na dlažbu u hrany nábřeží nebo na kraj mola.'}${rule!.fills ? ' V mezeře v nábřeží se místo něj postaví schodiště přes celou její šířku.' : ''} Dolů dosáhne samo až pod hladinu. Pod hranou nesmí být uvázaná loď.` : rule!.place === 'side' ? 'Postaví se zády k té straně čtverce, ke které je myš nejblíž. Dalším klikem ji přestavíš k další straně.' : rule!.water && rule!.joins ? 'Patří na vodu. Táhni přes víc čtverců a mola na sebe naváží; na břeh povede lávka.' : rule!.water ? 'Patří na vodu hlubokou aspoň 12 cm. Dalším klikem ji otočíš o čtvrt kruhu.' : rule!.joins ? 'Klikej nebo táhni přes víc čtverců: stejné nádrže vedle sebe se spojí do jedné. Ve větší je uprostřed i větší kašna.' : 'Stojí uprostřed čtverce. Dalším klikem ji otočíš o čtvrt kruhu.';
       box.append(
         el('div', { className: 'chosen' }, el('img', { src: picture(this.world.rules, s.clutterKind, this.host.climate.season), alt: '' }), el('strong', {}, rule!.name)), badges(this.world.rules, rule!.tags),
         el('button', { type: 'button', onclick: () => this.openCatalog() }, 'Vybrat jinou věc z katalogu…'), el('p', {}, how),
@@ -700,6 +706,7 @@ export class Menu {
     const { s } = this;
     const { crops } = this.world.rules.clutter;
     const { season } = this.host.climate;
+    box.append(el('div', { id: 'harvestNow' }, ...harvestRows(this.host.harvest(), this.world.rules)));
     if (!crops[s.cropKind]) s.cropKind = Object.keys(crops)[0]!;
     box.append(segments<ToolSettings['cropMode']>('', s.cropMode, pics<ToolSettings['cropMode']>('sit', [['one', 'Zasít'], ['area', 'Náhodná pole'], ['clear', 'Zrušit pole']]), (v) => { s.cropMode = v; this.refreshOptions(); }));
     if (s.cropMode === 'clear') { box.append(el('p', {}, 'Táhni přes oblast. Zmizí z ní jen pole a co na nich stojí, ostatní vybavení zůstane.')); return; }
@@ -732,11 +739,53 @@ export class Menu {
   /** Mění nástroj Dům jen vzhled? Zástavba bez omítek a nároží nemá co měnit. */
   repainting(): boolean {
     const style = this.world.rules.houses.styles[this.s.houseStyle];
-    return this.s.housePaint && !!style && (style.plaster || style.rank === 'castle');
+    return this.s.camp === null && this.s.housePaint && !!style && (style.plaster || style.rank === 'castle');
+  }
+
+  /** Zástavba pro nástroj Dům: domy a za nimi dva tábory. */
+  private builds(): HTMLElement {
+    const { s } = this;
+    const { styles } = this.world.rules.houses;
+    const camps = Object.entries(CAMPS) as [Camp, (typeof CAMPS)[Camp]][];
+    return segments('Zástavba', s.camp ? `tabor_${s.camp}` : s.houseStyle, pics('zastavba', [...Object.entries(styles).map(([id, r]): [string, string] => [id, r.name]), ...camps.map(([id, c]): [string, string] => [`tabor_${id}`, c.name])]), (v) => {
+      const camp = camps.find(([id]) => v === `tabor_${id}`);
+      if (camp) { s.camp = camp[0]; if (!tentsOf(this.world.rules, camp[0]).some(([id]) => id === s.campTent)) s.campTent = camp[1].first; } else { s.camp = null; s.houseStyle = v; }
+      this.refreshOptions();
+    }, 4);
+  }
+
+  /** Tábor: výběr stanu, jeho natočení a vybavení kolem. */
+  private campOptions(box: HTMLElement, camp: Camp): void {
+    const { s } = this;
+    const { rules } = this.world;
+    const tents = tentsOf(rules, camp);
+    const rule = rules.clutter.items[s.campTent]!;
+    const how: Record<string, string> = {
+      stan_gotika: 'Stany vedle sebe se spojí do jednoho. Čtverec 2 × 2 dá velký kulatý stan, 3 × 3 pavilon.',
+      stan_arab: 'Stany vedle sebe se spojí do jednoho. Čtverec 2 × 2 dá jurtu, 3 × 3 sultánův stan s vysokou střechou.',
+      stan_zvon: 'Stojí vždycky sám, vedle dalšího se nespojí.',
+    };
+    box.append(
+      segments<ToolSettings['campMode']>('', s.campMode, pics<ToolSettings['campMode']>('tabor', [['pitch', 'Stavět stany'], ['equip', 'Přidat vybavení'], ['tidy', 'Uklidit vybavení']]), (v) => { s.campMode = v; this.refreshOptions(); }),
+      segments<'rect' | 'free'>('Tažení', s.houseDrag, pics('tazeni', [['rect', 'Obdélník'], ['free', 'Volně']]), (v) => { s.houseDrag = v; this.refreshOptions(); }),
+      this.builds());
+    if (s.campMode === 'pitch') {
+      box.append(el('div', { className: 'crops' }, ...tents.map(([id, r]) => {
+        const name = r.name.replace(/ \(.*\)/, '');
+        const b = el('button', { type: 'button', title: name, onclick: () => { s.campTent = id; this.refreshOptions(); } }, el('img', { src: picture(rules, id, this.host.climate.season), alt: '' }), el('span', {}, name));
+        b.setAttribute('aria-pressed', String(id === s.campTent));
+        return b;
+      })), el('p', {}, how[s.campTent] ?? `Táhni a stany se spojí v jeden dlouhý, prodlužuje se ${rule.tent === 'line' ? 'od vchodu dozadu' : 'do stran'}.`),
+        ...(rule.tent === 'any' ? [] : [segments<number | null>('Natočení', s.campTurn, pics('otoceni', [[null, 'samo'], [0, '0°'], [1, '90°'], [2, '180°'], [3, '270°']]), (v) => { s.campTurn = v; this.refreshOptions(); }), tip('Klikni na hotový stan téhož druhu a otočí se o čtvrt kruhu.')]),
+        check('Přidat kolem stanů vybavení', s.campGear, (v) => { s.campGear = v; }),
+        tip('Oheň s kotlíkem, stojany na zbraně, bedny, úvaziště a další přibudou samy. Každou věc smažeš pravým tlačítkem; se zbouraným stanem zmizí i vybavení kolem něj.'));
+    } else box.append(el('p', {}, s.campMode === 'equip' ? 'Klikni ke stanu nebo táhni přes tábor. Do volných míst kolem stanů přibude další vybavení.' : 'Klikni do tábora nebo přes něj táhni. Zmizí jen táborové vybavení, stany zůstanou.'));
+    box.append(el('button', { type: 'button', disabled: this.lacks('clutter') !== null, onclick: () => { s.clutterMode = 'one'; s.clutterKind = camp === 'arab' ? 'koberec_caj' : 'ohen_kotlik'; this.setTool('clutter'); } }, 'Položit jednu věc…'));
   }
 
   private houseOptions(box: HTMLElement): void {
     const { s } = this;
+    if (s.camp) { this.campOptions(box, s.camp); return; }
     const { styles, materials } = this.world.rules.houses;
     if (!styles[s.houseStyle]) s.houseStyle = Object.keys(styles)[0]!;
     if (!materials[s.houseMaterial]) s.houseMaterial = Object.keys(materials)[0]!;
@@ -755,7 +804,7 @@ export class Menu {
     box.append(
       ...(paints ? [segments('', paint, pics('stavet', [[false, 'Stavět'], [true, 'Změnit vzhled']]), (v) => { s.housePaint = v; this.refreshOptions(); })] : []),
       segments<'rect' | 'free'>('Tažení', s.houseDrag, pics('tazeni', [['rect', 'Obdélník'], ['free', 'Volně']]), (v) => { s.houseDrag = v; this.refreshOptions(); }),
-      segments('Zástavba', s.houseStyle, pics('zastavba', names(Object.entries(styles))), (v) => { s.houseStyle = v; this.refreshOptions(); }, 4),
+      this.builds(),
       ...(paint ? [] : [
         chips('Materiál podlaží', s.houseMaterial, Object.entries(materials).map(([id, r]) => [id, r.name.replace(' zdivo', ''), r.color] as const), (v) => { s.houseMaterial = v; this.refreshOptions(); }),
         ...(style.block > 0 ? [check('Spojit do jedné velké budovy', s.houseBig, (v) => { s.houseBig = v; }), tip(`Čtverce velké budovy se spojí do bloku, nejvýš ${style.block}.${style.porch ? ' Od 2 × 3 čtverců, s kamenným přízemím a aspoň dvěma podlažími má k náměstí podloubí.' : ''}`)] : []),
@@ -1025,6 +1074,7 @@ export class Menu {
     $('waterNow').title = 'Voda na povrchu';
     const now = document.getElementById('fireNow');
     if (now) now.textContent = this.fireText();
+    document.getElementById('harvestNow')?.replaceChildren(...harvestRows(this.host.harvest(), this.rules));
     if (!this.panels.water) return;
     const rows: [string, string][] = [
       ['Na povrchu', f(w.volume())],
@@ -1049,3 +1099,14 @@ function readOn(key: string): boolean {
   try { return localStorage.getItem(key) !== '0'; } catch { return true; }
 }
 
+/** Kolik úrody na mapě zbývá; to samé číslo poslouží misím. */
+function harvestRows(h: Harvest, rules: Rules): HTMLElement[] {
+  if (h.total === 0) return [el('p', {}, 'Na mapě teď žádná úroda neroste.')];
+  const tell = (t: { total: number; left: number }): string => `${t.left.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} z ${t.total} políček`;
+  const kinds = Object.entries(h.crops);
+  return [
+    el('p', {}, el('strong', {}, `Úroda: ${Math.round(h.share * 100)} %`), `, zbývá ${tell(h)}`),
+    ...(h.grain.total > 0 && h.grain.total < h.total ? [el('p', {}, `Z toho obilí: ${tell(h.grain)}`)] : []),
+    ...(h.share < 1 && kinds.length > 1 ? [el('p', {}, kinds.filter(([, t]) => t.left < t.total).map(([id, t]) => `${rules.clutter.crops[id]!.name} ${Math.round((t.left / t.total) * 100)} %`).join(', '))] : []),
+  ];
+}

@@ -66,7 +66,7 @@ export function postavMost(os: Osada, o: Obec, kind: string, a: number, b: numbe
 }
 /** Co most zakryl, zmizí; stejně jako ve hře. */
 function uklidPodMostem(o: Obec, most: Most): void {
-  for (const { b } of most.bunky) { o.stromy.delete(b); o.pole.delete(b); for (let k = 0; k < 8; k++) o.veci.delete(b * 8 + k); }
+  for (const { b } of most.bunky) { o.stromy.delete(b); o.pole.delete(b); o.poslap.delete(b); for (let k = 0; k < 8; k++) o.veci.delete(b * 8 + k); }
 }
 
 /** Příkaz hry pro celý most nad buňkou b. */

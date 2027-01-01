@@ -430,3 +430,59 @@ Stroj je postava jako každá jiná, ve složce `src/units/` a s rolí `stroj`. 
 - **Zrušení věže:** když věž odjede, přechod na hradbu zmizí a kdo je nahoře, musí dolů jinudy.
 
 Kód je v `src/sim/army/siege.ts`, mapy dodají jen `bulwark`, `batter`, `beside`, `deck`, `carry`, `alight` a `rain` z `field.ts`. Hlídá to `test/oblehani.test.ts` a `test/strelivo.test.ts`, kapitolu 17 `test/pohyb.test.ts`.
+
+## 19. Hašení, úroda a drancování
+
+**Hasit** umějí všichni pěší včetně dělníků. Tlačítko je v panelu, když někde hoří. Každý běží k nejbližší vodě, nabere kbelík, doběhne na dostřik od nejbližšího ohně, vychrstne ho a běží znovu. Když nehoří, vrátí se, kde byl. Jakýkoli jiný povel hašení ukončí. Nabírat se dá z řeky a jezera (nejvýš 1,2 pod břehem) a ze studny, kašny nebo koryta. Šanci kbelíku popisuje [pozar.md](pozar.md).
+
+**Úroda** se počítá z polí, na kterých teď něco roste nebo zraje. Vydrancovaná a shořelá políčka zůstávají v celkovém počtu, takže podíl ukazuje, kolik se zachránilo. Číslo je vidět v panelu nástroje na plodiny. Pro mise ho vrací `world.harvest()` a `postavy.sklizen()`:
+
+```ts
+{ total: 60, left: 37.4, share: 0.62, lost: 18, grain: { total, left }, crops: { psenice: { total, left } } }
+```
+
+Mise „zachraň přes polovinu úrody“ je tedy podmínka `share > 0.5`, jen pro obilí `grain.left > grain.total / 2`.
+
+**Pošlapání:** každý voják, jezdec nebo stroj, který na políčko s úrodou vkročí, ubere pětinu, po pátém průchodu je políčko zničené. Dělníci a ti, kdo zrovna hasí, neškodí. Opatrný voják ve vinici, na chmelnici a v zahradě chodí po pěšinách a neponičí nic. Nové osetí úrodu obnoví.
+
+**Drancovat:** vojáci po kliknutí na pole zničí celé souvislé pole stejné plodiny (nejvýš 200 políček), každé za 3 sekundy.
+
+Čísla jsou v `combat.json` pod `bucket` a `plunder`. Hašení a drancování řídí `src/sim/army/chores.ts`, výpočet a vzhled pošlapaného pole `src/sim/harvest.ts`, oboje je společné oběma mapám. Ukládá se pošlapání (`worn`, na křivé síti `poslap`), shořelá úroda (`ashes`, `popel`) i rozdělaná práce vojáků. Hlídá to `test/uroda.test.ts`.
+
+## 20. Lodě
+
+Čtyři dřevěné lodě se ovládají jako ostatní jednotky. Spustit jdou jen na dost hlubokou vodu.
+
+| Loď | Uveze | Ponor | Životy | Rychlost |
+| --- | --- | --- | --- | --- |
+| Říční člun | 4 | 0,12 | 110 | 1,7 |
+| Říční veslice | 10 | 0,18 | 230 | 1,9 |
+| Námořní veslice | 24 | 0,28 | 480 | 2,4 |
+| Koga | 28, i koně | 0,34 | 720 | 1,5 |
+
+- **Plavba:** klik na vodu znamená doplout a zakotvit, klik na břeh nebo molo přirazit bokem. Molo má přednost před břehem, loď se k němu uváže lany. Kde je mělko, úzko nebo nízký most, tam nedopluje.
+- **Nalodění:** vyber vojáky a klikni na loď, dvojklik vybere loď samotnou. Loď, která stojí dál od břehu, jim připluje naproti. Po molech se chodí.
+- **Vylodění:** tlačítko Vylodit, nebo klik posádky na souš.
+- **Boj:** lidé na palubě střílejí a kryje je bok lodi. Šípy lodi skoro neškodí (`against.lod`).
+- **Hoření:** loď chytne jako obléhací stroj, hasí ji lidé na palubě. Když shoří, potopí se: kdo je u břehu, zachrání se, na hluboké vodě utone.
+
+Vlastnosti jsou v `ship` v `rules.json` každé lodi, chování v `src/sim/army/fleet.ts`, trupy v `src/render/ships.ts`. Mapy dodají jen `sea` z `field.ts`: hloubku, hladinu, mola a kam se dá vystoupit. Ukládá se poloha, směr, plavba i lidé na palubě. Hlídá to `test/lode.test.ts`.
+
+## 21. Ukázkové mapy
+
+V klasické hře i ve městě na křivé síti je v seznamu map deset ukázek: čtyři začínají „Lodě“ a šest „Bitva“. Obě strany stojí v plucích a nikdo nevyrazí, dokud nedostane rozkaz nebo nepřijde soupeř blízko.
+
+| Mapa | Co vyzkoušet |
+| --- | --- |
+| Lodě: přístav | naloďování z mola, koně na koze, převoz na ostrov |
+| Lodě: vylodění | loďstvo s celým vojskem proti bráněnému břehu |
+| Lodě: bitva na jezeře | střelba z paluby a hořící lodě |
+| Lodě: řeka s brodem | loď propluje, pěší musí brodem |
+| Bitva: pěší proti pěším | dvě stejná vojska |
+| Bitva: jízda proti kopím | nájezd, řada kopí, jízdní lučištníci |
+| Bitva: souboj střelců | luky proti kuším |
+| Bitva: všechny zbraně | 140 lidí a strojů |
+| Bitva: hrstka veteránů | málo mistrů proti mnoha nováčkům |
+| Bitva: cvičiště | všechny druhy, úrovně a stroje proti terčům |
+
+Plány jsou v `src/sim/armyDemo.ts`. Nový se přidá do `PLANS` a do `public/data/maps/index.json`; soubor mapy zapíše `ZAPIS=1 npx vitest run test/vojskoDemo.test.ts`. Na síť ho převádí `src/sit/ukazkaVojska.ts`, tam ale bez staveb a stromů. Co jednotkám ještě chybí, je v [rozbor-jednotek.md](rozbor-jednotek.md).

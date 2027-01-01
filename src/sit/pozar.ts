@@ -22,7 +22,7 @@ export function pohledNaBunku({ osada: os, obec: o, krajina }: Pozemi, b: number
   const dil = o.hradby.get(b);
   const most = mostNad(o, b);
   return {
-    soil: krajina.teren.pudy.get(b) ?? Object.keys(os.rules.soils)[0]!, road: o.cesty.get(b) ?? null, crop: o.pole.get(b) ?? null, items: veci,
+    soil: krajina.teren.pudy.get(b) ?? Object.keys(os.rules.soils)[0]!, road: o.cesty.get(b) ?? null, crop: o.pole.get(b) ?? null, bare: (o.poslap.get(b) ?? 0) >= os.rules.combat.plunder.passes, items: veci,
     fences: [0, 1, 2, 3].flatMap((k) => { const p = o.ploty.get(hrana(os, b, k)); return p ? [p] : []; }),
     trees: o.stromy.get(b) ?? [], rock: (o.skaly.get(b) ?? 0) > 0,
     structure: dum ? ({ type: 'house', house: dum, ruined: o.trosky.has(b) } as Structure) : dil?.s ?? null,
@@ -84,7 +84,8 @@ export function shor(os: Osada, o: Obec, bunky: { cell: number; layer: number }[
     if (layer === GROUND) {
       for (let s = 0; s < SLOTS; s++) { const k = o.veci.get(b * SLOTS + s); if (k && itemBurns(rules, k)) nahradVec(o.veci, b * SLOTS + s, itemRemains(rules, k)); }
       for (let k = 0; k < 4; k++) { const e = hrana(os, b, k); const plot = o.ploty.get(e); if (plot && itemBurns(rules, plot)) nahradVec(o.ploty, e, itemRemains(rules, plot)); }
-      o.pole.delete(b);
+      const uroda = o.pole.get(b);
+      if (uroda) { o.popel.set(b, uroda); o.pole.delete(b); o.poslap.delete(b); }
       const cesta = o.cesty.get(b);
       if (cesta && ['planks', 'deck'].includes(rules.roads[cesta]!.look)) os.poloz(o, b, null);
       continue;

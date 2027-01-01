@@ -19,7 +19,7 @@ type Units = Record<string, UnitRule>;
 
 /** Od kolika do kolika se smí která vlastnost nastavit a po jakých krocích. */
 export const LIMITS: Record<RankKey | PlainKey | 'against' | 'cost', readonly [min: number, max: number, step: number]> = {
-  hp: [10, 400, 1], speed: [0.5, 6, 0.05], armor: [0, 12, 0.5], melee: [0.5, 60, 0.5], shield: [0, 0.9, 0.05], charge: [1, 150, 1],
+  hp: [10, 900, 1], speed: [0.5, 6, 0.05], armor: [0, 12, 0.5], melee: [0.5, 60, 0.5], shield: [0, 0.9, 0.05], charge: [1, 150, 1],
   accuracy: [0.05, 1, 0.01], range: [2, 14, 0.25], damage: [1, 90, 0.5], pierce: [0, 12, 0.5], reload: [0.5, 12, 0.05], xp: [0, 9999, 10],
   chopSeconds: [0.2, 20, 0.1], mineSeconds: [0.2, 20, 0.1], against: [0.2, 6, 0.05], cost: [0, 99, 1],
 };

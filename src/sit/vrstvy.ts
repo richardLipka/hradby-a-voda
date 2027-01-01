@@ -25,6 +25,9 @@ export interface Vrstvy {
   /** Ploty: hrana podle hrana(). */
   ploty: Map<number, string>;
   pole: Map<number, string>;
+  /** Kolikrát přes pole někdo prošel a co na shořelých polích rostlo. */
+  poslap: Map<number, number>;
+  popel: Map<number, string>;
   /** Vzor mozaiky na buňce; bez záznamu platí výchozí. */
   mozaiky: Map<number, Mosaic>;
   /** Úroveň nábřeží. */
@@ -41,11 +44,11 @@ export interface Vrstvy {
 }
 /** Náhon jako Race ve hře, jen body mají místo souřadnic buňku a zlomky v ní. */
 export interface Nahon { cesta: [b: number, u: number, v: number, h: number][]; level: number; gap: number; calm: number }
-export const VRSTVY = ['mosty', 'veci', 'ploty', 'pole', 'mozaiky', 'nabrezi', 'paty', 'stromy', 'skaly', 'nahony', 'rybniky'] as const;
+export const VRSTVY = ['mosty', 'veci', 'ploty', 'pole', 'poslap', 'popel', 'mozaiky', 'nabrezi', 'paty', 'stromy', 'skaly', 'nahony', 'rybniky'] as const;
 /** Most s natočením, jaké má první buňka; x a y se doplní až na mapce. */
 export interface Most { v: Omit<Viaduct, 'x' | 'y'>; /** Buňky v pořadí spanTiles a jejich natočení v téhle mapce. */ bunky: { b: number; r: number }[] }
 
-export const prazdneVrstvy = (): Vrstvy => ({ mosty: new Map(), veci: new Map(), ploty: new Map(), pole: new Map(), mozaiky: new Map(), nabrezi: new Map(), paty: new Map(), stromy: new Map(), skaly: new Map(), nahony: new Map(), rybniky: new Map() });
+export const prazdneVrstvy = (): Vrstvy => ({ mosty: new Map(), veci: new Map(), ploty: new Map(), pole: new Map(), poslap: new Map(), popel: new Map(), mozaiky: new Map(), nabrezi: new Map(), paty: new Map(), stromy: new Map(), skaly: new Map(), nahony: new Map(), rybniky: new Map() });
 /** Hodnoty se nikdy nemění na místě, stačí tedy mělké kopie. */
 export const kopieVrstev = (o: Vrstvy): Vrstvy => Object.fromEntries(VRSTVY.map((k) => [k, new Map(o[k] as Map<number, unknown>)])) as unknown as Vrstvy;
 
@@ -156,7 +159,7 @@ export function nahrajVrstvy(os: Osada, m: Mapka, o: Obec, w: World, kdo: Int32A
       over[s] = i;
     }
   }
-  w.clutter.clear(); w.fences.clear(); w.fields.fill(0); w.quays.fill(NO_QUAY); w.stairFeet.clear(); w.rocks.fill(0); w.inlay.fill(0);
+  w.clutter.clear(); w.fences.clear(); w.fields.fill(0); w.worn.clear(); w.quays.fill(NO_QUAY); w.stairFeet.clear(); w.rocks.fill(0); w.inlay.fill(0);
   w['bevels'].fill(0);
   if (w.stairs.size > 0) w.stairs = new Map();
   for (let s = 0; s < S * S; s++) if (w.trees[s]!.length > 0) w.trees[s] = [];
@@ -168,7 +171,7 @@ export function nahrajVrstvy(os: Osada, m: Mapka, o: Obec, w: World, kdo: Int32A
     if (veci) for (let k = 0; k < SLOTS; k++) { const kind = o.veci.get(b * SLOTS + k); if (kind) w.clutter.set(s * SLOTS + otocMisto(k, -rot), kind); }
     const pata = o.paty.get(b);
     if (pata !== undefined) w.stairFeet.set(s, pata);
-    if (pole) { const c = o.pole.get(b); if (c) w.fields[s] = w.cropIds.indexOf(c) + 1; }
+    if (pole) { const c = o.pole.get(b); if (c) { w.fields[s] = w.cropIds.indexOf(c) + 1; const n = o.poslap.get(b); if (n) w.worn.set(s, n); } }
     if (nabrezi) { const h = o.nabrezi.get(b); if (h !== undefined) w.quays[s] = h; }
     if (stromy) { const l = o.stromy.get(b); if (l) w.trees[s] = l.map((t) => { const [ox, oy] = otocPosun(t.ox, t.oy, -rot); return { ...t, ox, oy }; }); }
     if (skaly) w.rocks[s] = o.skaly.get(b) ?? 0;
@@ -279,7 +282,7 @@ export function vratZmeny(os: Osada, m: Mapka, o: Obec, w: World, n: Nalozeno, p
       hotove.add(b);
       const pr = JSON.parse(bylo) as Policko;
       zmena = true;
-      uloz(o.cesty, b, ted.cesta); uloz(o.mozaiky, b, ted.vzor); uloz(o.pole, b, ted.pole); uloz(o.nabrezi, b, ted.nabrezi); uloz(o.paty, b, ted.pata);
+      uloz(o.cesty, b, ted.cesta); uloz(o.mozaiky, b, ted.vzor); if (ted.pole !== pr.pole) { o.poslap.delete(b); if (ted.pole) o.popel.delete(b); } uloz(o.pole, b, ted.pole); uloz(o.nabrezi, b, ted.nabrezi); uloz(o.paty, b, ted.pata);
       uloz(o.skaly, b, ted.skala || null); uloz(o.stromy, b, ted.stromy.length > 0 ? ted.stromy : null);
       ted.veci.forEach((k, i) => { if (k !== pr.veci[i]) uloz(o.veci, b * SLOTS + i, k); });
     }
@@ -348,7 +351,7 @@ export function smazMost(o: Obec, id: number): void {
 
 type Skupiny = Record<string, number[]>;
 export interface ZapisVrstev {
-  mosty?: [b: number, r: number, v: Most['v']][]; veci?: Skupiny; ploty?: Skupiny; pole?: Skupiny; mozaiky?: [Mosaic, number[]][]; nabrezi?: Skupiny; paty?: [number, number][];
+  mosty?: [b: number, r: number, v: Most['v']][]; veci?: Skupiny; ploty?: Skupiny; pole?: Skupiny; poslap?: [number, number][]; popel?: Skupiny; mozaiky?: [Mosaic, number[]][]; nabrezi?: Skupiny; paty?: [number, number][];
   stromy?: [b: number, druh: string, velikost: number, semeno: number, ox: number, oy: number, stav: Tree['state'], les: number, meritko: number, spaleny?: 1][]; skaly?: [number, number][];
   nahony?: [number, Nahon][]; rybniky?: [number, number, number][];
 }
@@ -358,7 +361,7 @@ export function zapisVrstev(o: Vrstvy): ZapisVrstev {
   const mozaiky: [Mosaic, number[]][] = [];
   for (const [b, z] of o.mozaiky) { const l = mozaiky.find((e) => sameMosaic(e[0], z)); if (l) l[1].push(b); else mozaiky.push([z, [b]]); }
   const out: ZapisVrstev = {
-    mosty: [...o.mosty.values()].map(({ v, bunky }) => [bunky[0]!.b, bunky[0]!.r, v]), veci: skupiny(o.veci), ploty: skupiny(o.ploty), pole: skupiny(o.pole), mozaiky, nabrezi: skupiny(o.nabrezi),
+    mosty: [...o.mosty.values()].map(({ v, bunky }) => [bunky[0]!.b, bunky[0]!.r, v]), veci: skupiny(o.veci), ploty: skupiny(o.ploty), pole: skupiny(o.pole), poslap: [...o.poslap].filter(([b]) => o.pole.has(b)), popel: skupiny(o.popel), mozaiky, nabrezi: skupiny(o.nabrezi),
     paty: [...o.paty].map(([b, h]) => [b, tisic(h)]), stromy: [...o.stromy].flatMap(([b, l]) => l.map((t) => [b, t.species, t.size, t.seed, tisic(t.ox), tisic(t.oy), t.state, t.forest ? 1 : 0, tisic(t.scale ?? 0), ...(t.burnt ? [1] : [])] as NonNullable<ZapisVrstev['stromy']>[number])),
     skaly: [...o.skaly], nahony: [...o.nahony], rybniky: [...o.rybniky].map(([k, r]) => [k, r.b, r.d]),
   };
@@ -400,6 +403,8 @@ export function nactiVrstvy(os: Osada, o: Obec, x: unknown): void {
   skupiny(z.veci, n * SLOTS, (k, id) => { if (ma(items, id) && items[id]!.place !== 'edge') o.veci.set(k, id); });
   skupiny(z.ploty, n * 4, (k, id) => { if (ma(items, id) && items[id]!.place === 'edge') o.ploty.set(hrana(os, k >> 2, k & 3), id); });
   skupiny(z.pole, n, (b, id) => { if (ma(crops, id) && !o.domy.has(b) && !o.hradby.has(b)) o.pole.set(b, id); });
+  for (const [b, k] of radky(z.poslap)) if (cele(b, 0, n) && cele(k, 1, 100) && o.pole.has(b)) o.poslap.set(b, Math.min(rules.combat.plunder.passes, k));
+  skupiny(z.popel, n, (b, id) => { if (ma(crops, id)) o.popel.set(b, id); });
   const cesta = (b: number) => rules.roads[o.cesty.get(b) ?? ''];
   for (const [m, l] of radky(z.mozaiky)) if (typeof m === 'object' && m !== null && Array.isArray(l)) { const vzor = mosaicOf(m as Partial<Mosaic>); for (const b of l) if (cele(b, 0, n) && cesta(b)?.look === 'mosaic') o.mozaiky.set(b, vzor); }
   skupiny(z.nabrezi, n, (b, id) => { const h = Number(id); if (cele(h, MIN_LEVEL, MAX_LEVEL + 1) && cesta(b)?.quay) o.nabrezi.set(b, h); });

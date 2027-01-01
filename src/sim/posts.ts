@@ -1,4 +1,5 @@
 import { DIRS } from './constants';
+import { pierAt } from './edges';
 import { armsOn, INNER_MID, innerShift, innerSide } from './innerWalk';
 import { hasWalk, isTower } from './walls';
 import type { World } from './world';
@@ -65,14 +66,16 @@ function rows(w: World, x: number, y: number, floor: Floor): Post[] | null {
   const gap = floor === 0 ? ROWS.ground : ROWS.roof;
   const h = w.ground(x + 0.5, y + 0.5);
   const wet = w.depthAt(x + 0.5, y + 0.5);
+  // Na prknech mola nezáleží na dně pod nimi.
+  const pier = floor === 0 && pierAt(w, x, y) !== null;
   const good = (px: number, py: number): boolean => Math.abs(w.ground(px, py) - h) < 0.45 && w.depthAt(px, py) <= Math.max(0.1, wet)
     && w.trees[t]!.every((o) => Math.hypot(x + 0.5 + o.ox - px, y + 0.5 + o.oy - py) > 0.12);
-  return ORDER.map(([a, b]): Post => ({ x: x + 0.5 + a * gap, y: y + 0.5 + b * gap })).filter((p, i) => i === 0 || floor !== 0 || good(p.x, p.y));
+  return ORDER.map(([a, b]): Post => ({ x: x + 0.5 + a * gap, y: y + 0.5 + b * gap })).filter((p, i) => i === 0 || floor !== 0 || pier || good(p.x, p.y));
 }
 const ORDER = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const;
 
 /** Kolik míst na čtverci zabere jeden člověk; kůň jich potřebuje víc a stroj všechna. */
-export const takes = (u: { mounted?: boolean; engine?: unknown }): number => (u.engine ? 9 : u.mounted ? 2.25 : 1);
+export const takes = (u: { mounted?: boolean; engine?: unknown; ship?: unknown }): number => (u.ship ? 0 : u.engine ? 9 : u.mounted ? 2.25 : 1);
 /** Vejde se do uzlu s daným počtem míst ještě někdo, když už je v něm zabráno used míst? */
 export const fits = (posts: number, used: number, mine: number): boolean => used === 0 ? posts > 0 : used + mine <= posts;
 /** Vybere volné místo: určené, jinak nejbližší. Vyhne se místu, kde by se překrýval se soupeřem, a kůň nebo vedle koně i místu moc blízko. V klidu koně začínají v rozích, aby se jich vešlo víc; v boji (calm = false) každý zůstane co nejblíž tomu, kam došel. */

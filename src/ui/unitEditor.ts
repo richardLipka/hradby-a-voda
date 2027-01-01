@@ -45,7 +45,7 @@ export function unitEditor(dialog: HTMLDialogElement, o: UnitEditorOptions): voi
     const r = u.ranks?.[rank - 1];
     bars.replaceChildren(el('strong', {}, r ? `${rank}. ${r.name}: ${r.gear}` : u.name),
       statBars(units, o.rules.combat, id, rank, true), ...(u.ranks?.[rank] ? [el('small', {}, `Zelený konec přidá ${rank + 1}. úroveň.`)] : []),
-      ...(u.engine ? [] : [el('h3', {}, 'Proti komu'), versusBars(units, o.rules.combat, id, rank), versusNote()]));
+      ...(u.engine || u.ship ? [] : [el('h3', {}, 'Proti komu'), versusBars(units, o.rules.combat, id, rank), versusNote()]));
     preview.show(id, levels(), rank);
   };
   const commit = (): void => { o.change(tuningOf(o.defaults, units)); show(); };

@@ -1,8 +1,12 @@
+import { CENTER, SLOTS } from '../sim/clutter';
+import { terraced } from '../sim/fieldItems';
+import { growing, type Harvest, tally } from '../sim/harvest';
 import { Army, type ArmySave, NO_RIDE, type Order, type SoldierNote } from '../sim/army/army';
 import { coversAt, coversOfSpot, obstacleAt } from '../sim/army/cover';
-import type { At, Battlefield, Cover, Seat } from '../sim/army/field';
+import type { At, Battlefield, Cover, Sea, Seat } from '../sim/army/field';
+import { NO_WATER } from '../sim/army/fleet';
 import { SQUAD } from '../sim/army/squads';
-import { mostNad } from './vrstvy';
+import { mostNad, mostovka } from './vrstvy';
 import { BULWARKS, FALLEN, HANDS, strength } from '../sim/army/siege';
 import { zbor } from './pozar';
 import { holdText, type Place } from '../sim/army/holders';
@@ -21,7 +25,7 @@ import { innerShift } from '../sim/innerWalk';
 import { pace, pathSpot, toll } from '../sim/footing';
 import type { Terraces } from '../sim/terraces';
 import { terasySite } from './terasySite';
-import { hasWalk, isStronghold } from '../sim/walls';
+import { hasWalk, isStronghold, isWaterGate } from '../sim/walls';
 import { INDOORS, MAX_UNITS, STAIRWELL, type Unit, type World } from '../sim/world';
 import { stredBunky, vBunce, vyskaBunky, zlomky } from './krajina';
 import type { Flag } from '../render/flags';
@@ -53,6 +57,8 @@ export interface Clovek {
   post?: number;
   /** Které místo má podle oddílu zabrat, až dojde. */
   sedadlo?: number;
+  /** Loď, nebo člověk na palubě. */
+  plove?: boolean;
 }
 interface Dum { b: number; bunky: number[]; vejde: number; remeslo: string | null; mista: { kind: Spot['kind']; at: Bod3; smer: [number, number]; kryt: Cover[] }[]; vchody: { uzel: number; prah: Bod3 | null }[]; /** Plochá střecha: výška a kroky na vedlejší buňky. */ strecha: Map<number, { h: number; kroky: [number, number][] }>; poklopy: number[] }
 /** Kam se kliklo: buňka a patro, nebo místo v domě. */
@@ -98,8 +104,12 @@ export class Postavy {
   /** Výšky překážek v buňkách pro let šípů a hledání buňky podle místa. */
   private vysky = new Map<number, Float32Array>();
   private volne = new Map<number, boolean>();
+  /** Jak vysoko je nad vodou v buňce most nebo klenba brány; −Infinity = loď neprojede. */
+  private stropy = new Map<number, number>();
   private pole: Map<number, number[]> | null = null;
   private terasy: Terraces | null | undefined = undefined;
+  /** Roste s každým pošlapaným polem; podle toho se město překreslí. */
+  poslapano = 0;
   /** Jak moc prší; rozmáčí volnou půdu. Za mrazu nula. */
   dest = 0;
 
@@ -111,7 +121,7 @@ export class Postavy {
 
   private get N(): number { return this.os.g.quads.length; }
   /** Po každé změně města nebo terénu: cesty se hledají znovu a kdo stojí na místě stavby, uhne. */
-  zapomen(): void { this.verze++; this.prostor = null; this.zapomenCesty(); this.domy.clear(); this.stani.clear(); this.vysky.clear(); this.volne.clear(); this.terasy = undefined; this.overit = true; }
+  zapomen(): void { this.verze++; this.prostor = null; this.zapomenCesty(); this.domy.clear(); this.stani.clear(); this.vysky.clear(); this.volne.clear(); this.stropy.clear(); this.terasy = undefined; this.overit = true; }
   private zapomenCesty(): void { this.hrany.clear(); this.zem.clear(); this.hotove.clear(); this.vodaV = this.cas; this.hloubky = this.zmerVodu(); }
   /** Hloubka v každé buňce, jak ji poznají brody. */
   private zmerVodu(): Int16Array {
@@ -143,6 +153,8 @@ export class Postavy {
     const z = this.zaplataBunky[b]!;
     if (this.hotove.has(z)) return;
     this.hotove.add(z);
+    /** Sousedé, které se při rozvinutí záplaty dostali jinam: ve vrcholu, kde se buněk nepotkávají čtyři, se mapka trhá. */
+    const mimo: [number, number][] = [];
     const m = this.os.mapka(this.os.zaplaty()[z]!, 3)!;
     const w = this.svet(m);
     const { kdo } = this.os.nalozeno!;
@@ -152,12 +164,25 @@ export class Postavy {
       const c = m.vlastni[k]!;
       const [x, y] = xy(t);
       if (w.walkable(x, y, wade)) this.zem.add(c);
+      for (const j of sousedi[c]!) if (j >= 0 && !SIDES.some(([i, l]) => kdo[t + i + l * MAPKA] === j)) mimo.push([c, j]);
       for (const up of [0, 1]) {
         const out: [number, number][] = [];
         if (!up || w.hasUp(x, y)) w.steps(t + up * T, wade, (n, cena) => { const j = kdo[n % T]!; if (j >= 0 && (j === c || sousedi[c]!.includes(j) || this.pres(c, j))) out.push([j + (n >= T ? this.N : 0), cena]); });
         this.hrany.set(c + up * this.N, out);
       }
     });
+    // Každý takový pár má vlastní mapku, na které vedle sebe leží.
+    for (const [c, j] of mimo) {
+      const d = this.os.mapka([c, j], 3)!;
+      const s = this.svet(d);
+      const kde = this.os.nalozeno!.kdo;
+      const t = d.pole[d.vlastni.indexOf(c)]!;
+      const [x, y] = xy(t);
+      for (const up of [0, 1]) if (!up || s.hasUp(x, y)) {
+        const out = this.hrany.get(c + up * this.N)!;
+        s.steps(t + up * T, wade, (n, cena) => { const uzel = j + (n >= T ? this.N : 0); if (kde[n % T] === j && !out.some(([u]) => u === uzel)) out.push([uzel, cena]); });
+      }
+    }
   }
   /** Uzly, kam se dá z uzlu vkročit, a cena kroku. */
   kroky(uzel: number): [number, number][] {
@@ -177,6 +202,7 @@ export class Postavy {
   private jezdec(kind: string): boolean { return rolls(this.os.rules.units[kind]!); }
   /** Smí druh postavy do uzlu? Jezdec jen na zem a na mosty. */
   smi(kind: string, uzel: number): boolean {
+    if (this.os.rules.units[kind]!.ship) return false;
     if (!this.jezdec(kind)) return true;
     // Obléhací věž se nevejde do brány, do průjezdu ani pod most.
     if (uzel < this.N) { const o = this.obec(); return this.os.rules.units[kind]!.engine?.work !== 'tower' || (!o.hradby.has(uzel) && !o.domy.has(uzel) && !mostNad(o, uzel)); }
@@ -461,9 +487,40 @@ export class Postavy {
     }
     return s;
   }
+  /** Dá se v buňce nabrat do kbelíku? Stačí voda hned vedle, která není moc hluboko pod břehem, studna nebo kašna. */
+  private uVody(b: number): boolean {
+    const { voda, rules, g } = this.os;
+    const { veci } = this.obec();
+    const vyska = (c: number): number => this.zeme(c, ...stredBunky(g, c));
+    return [b, ...g.sousedi[b]!].some((c) => {
+      if (c < 0) return false;
+      const d = voda?.hloubka(c) ?? 0;
+      if (d > 0.05 && vyska(b) - vyska(c) - d <= 1.2) return true;
+      for (let k = 0; k < SLOTS; k++) if (rules.fire.bucket.wells.includes(veci.get(c * SLOTS + k) ?? '')) return true;
+      return false;
+    });
+  }
+  /** Druh úrody, která v buňce ještě zbývá; null = není co zničit. */
+  uroda(b: number): string | null {
+    const o = this.obec();
+    const id = o.pole.get(b);
+    return id !== undefined && (o.poslap.get(b) ?? 0) < this.os.rules.combat.plunder.passes && growing(this.os.rules.clutter.crops[id], this.os.svet.climate.season) ? id : null;
+  }
+  /** Kolik úrody na mapě roste a kolik z ní zbývá. */
+  sklizen(): Harvest { const o = this.obec(); return tally(this.os.rules, this.os.svet.climate.season, [...o.pole].map(([b, id]) => [id, o.poslap.get(b) ?? 0] as const), o.popel.values()); }
+  private poslapej(b: number, kolik: number): void {
+    if (this.uroda(b) === null) return;
+    const { poslap } = this.obec();
+    const { passes } = this.os.rules.combat.plunder;
+    const n = Math.min(passes, (poslap.get(b) ?? 0) + kolik);
+    poslap.set(b, n);
+    this.poslapano++;
+    if (n >= passes) this.os.voda?.ohen?.stale();
+  }
   private bojiste(): Battlefield<Clovek> {
     const at = ([x, h, y]: Bod3): At => ({ x, y, h });
     return {
+      sea: this.more(),
       people: () => this.lide,
       place: (u) => this.budova(u),
       at: (u) => (this.vojsko.brawls(u) || (u.doma && this.naMiste(u) === null) ? null : at(u.misto)),
@@ -474,10 +531,16 @@ export class Postavy {
       face: (u, dx, dy) => { const d = Math.hypot(dx, dy); if (d > 0) u.smer = [dx / d, dy / d]; },
       ignite: (x, y) => { const b = this.bunkaV(x, y); if (b >= 0) this.zapal(b); },
       alight: (x, y) => { const o = this.os.voda?.ohen; if (!o || o.burning === 0) return false; const b = this.bunkaV(x, y); return b >= 0 && o.alight(b); },
+      fires: () => this.os.voda?.ohen?.cellsAlight ?? [],
+      douse: (b) => this.os.voda?.ohen?.splash(b) ?? false,
+      wet: (n) => n < this.N && this.uVody(n),
+      crop: (n) => { const kind = n < this.N ? this.uroda(n) : null; return kind === null ? null : { kind, paths: terraced(this.os.rules.clutter.crops[kind]!) }; },
+      trample: (n, kolik) => this.poslapej(n, kolik),
+      nearest: (u, cil) => this.cesta(u, cil),
       rain: () => this.dest,
       node: (u) => this.uzel(u),
       stand: (u) => {
-        if (u.doma || u.job.type === 'gather' || u.job.type === 'enter') return null;
+        if (u.doma || u.plove || u.job.type === 'gather' || u.job.type === 'enter') return null;
         const cil = u.cesta[u.cesta.length - 1];
         return cil === undefined ? { node: this.uzel(u), seat: u.sedadlo ?? (u.post !== undefined && u.post >= 0 ? u.post : undefined) } : { node: cil, seat: u.sedadlo };
       },
@@ -502,6 +565,70 @@ export class Postavy {
       deck: (n) => { const s = this.obec().hradby.get(n % this.N)?.s; return s && !s.ruined && hasWalk(s) ? (n % this.N) + this.N : null; },
       carry: (u, stroj, x, y, smer) => this.vez(u, stroj, x, y, smer),
       wide: (u) => !u.doma && this.siroka(this.uzel(u)) && (u.cesta.length === 0 || this.siroka(u.cesta[0]!)),
+    };
+  }
+  /** Je na buňce molo? */
+  private molo(b: number): boolean { const { veci } = this.obec(); if (veci.size === 0) return false; for (let s = CENTER; s < SLOTS; s++) { const k = veci.get(b * SLOTS + s); if (k) { const r = this.os.rules.clutter.items[k]; return r?.joins === true && r.water === true; } } return false; }
+  private strop(b: number): number {
+    let h = this.stropy.get(b);
+    if (h !== undefined) return h;
+    const o = this.obec();
+    const s = o.hradby.get(b)?.s;
+    const most = mostNad(o, b);
+    h = Infinity;
+    if (o.domy.has(b) || (o.skaly.get(b) ?? 0) > 0 || this.molo(b)) h = -Infinity;
+    else if (s?.type === 'bridge') h = s.size === 1 ? this.stred(b + this.N)[1] : s.open ? this.stred(b)[1] : Infinity;
+    // Vodní branou projede jen malý člun, když je zvednutá mříž.
+    else if (s) h = isWaterGate(s) && s.open ? NaN : -Infinity;
+    if (most) h = Math.min(h, mostovka(this.os, most) - 0.1);
+    this.stropy.set(b, h);
+    return h;
+  }
+  private hladina(x: number, z: number): number { const { voda } = this.os; if (!voda) { const b = this.bunkaV(x, z); return b < 0 ? 0 : this.zeme(b, x, z); } return voda.hladinaV(x, z)?.hladina ?? voda.vyskaMista(x, z); }
+  /** Voda pro lodě. */
+  private more(): Sea<Clovek> {
+    return {
+      cell: (x, z) => this.bunkaV(x, z),
+      count: this.os.g.quads.length,
+      center: (b) => stredBunky(this.os.g, b) as [number, number],
+      around: (b) => this.os.g.sousedi[b]!.filter((n) => n >= 0),
+      depth: (x, z, { tall, beam }) => {
+        const d = this.os.voda?.hloubkaV(x, z) ?? 0;
+        const b = d > 0 ? this.bunkaV(x, z) : -1;
+        if (b < 0) return 0;
+        const h = this.strop(b);
+        return h === Infinity || (Number.isNaN(h) ? tall <= 0.7 && beam <= 0.5 : h - this.hladina(x, z) >= tall) ? d : 0;
+      },
+      level: (x, z) => this.hladina(x, z),
+      land: (b) => { const o = this.obec(); return !o.domy.has(b) && !o.hradby.has(b) && this.schudna(b) && (this.molo(b) || (this.os.voda?.hloubka(b) ?? 0) <= 0.25); },
+      pier: (b) => this.molo(b),
+      float: (u, x, z, h, smer) => {
+        const b = this.bunkaV(x, z);
+        if (b >= 0) u.b = b;
+        u.plove = true;
+        u.up = false;
+        delete u.strecha; delete u.doma; delete u.sedadlo;
+        u.cesta = []; u.post = -1; u.job = { type: 'idle' }; u.pracuje = false;
+        this.useky.delete(u);
+        u.misto = [x, h, z];
+        const d = smer ? Math.hypot(...smer) : 0;
+        if (d > 1e-6) u.smer = [smer![0] / d, smer![1] / d];
+      },
+      ashore: (u, b) => {
+        const cil = this.volno(u, b);
+        if (cil === null) return false;
+        const [p, q] = [stredBunky(this.os.g, b), stredBunky(this.os.g, cil % this.N)];
+        if (Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!) > 2.2) return false;
+        delete u.plove; delete u.post; delete u.sedadlo;
+        u.up = false;
+        u.b = cil % this.N;
+        u.misto = this.stred(cil);
+        this.postavSe(u);
+        const s = this.useky.get(u);
+        if (s) { this.jdi(u, s, Infinity); this.useky.delete(u); }
+        return true;
+      },
+      adrift: (u) => u.plove === true,
     };
   }
   /** Stavba, kterou jde zbořit obléhacím strojem. */
@@ -581,6 +708,15 @@ export class Postavy {
     const hlas = ticho ? (): void => {} : this.hlas;
     if (this.lide.length >= MAX_UNITS) { this.hlas(`Víc než ${MAX_UNITS} lidí na mapě být nemůže.`); return null; }
     const u: Clovek = { id: this.dalsi, kind, b, up: patro > 0, ...(patro === 2 ? { strecha: true } : {}), misto: [0, 0, 0], smer: [0, 1], cesta: [], job: { type: 'idle' }, pracuje: false };
+    const lod = this.os.rules.units[kind]!.ship;
+    if (lod) {
+      this.vojsko.enlist(u, { side, rank });
+      const [x, z] = stredBunky(this.os.g, b);
+      if (!this.vojsko.fleet.launch(u, x!, z!)) { hlas(NO_WATER(lod)); return null; }
+      this.dalsi++;
+      this.lide.push(u);
+      return u;
+    }
     if (spot !== undefined ? this.jezdec(kind) : !this.smi(kind, this.uzel(u))) { hlas(NO_RIDE); return null; }
     this.vojsko.enlist(u, { side, rank });
     if (spot !== undefined) {
@@ -778,7 +914,7 @@ export class Postavy {
   /** Nejbližší uzel stejného patra, kde na člověka zbývá místo; počítají se i ti, kdo tam teprve jdou. */
   private volno(u: Clovek, od: number): number | null {
     const kolik = new Map<number, number>();
-    for (const o of this.lide) if (o !== u && this.vojsko.side(o) === this.vojsko.side(u) && (!o.doma || o.cesta.length > 0) && o.job.type !== 'gather' && o.job.type !== 'enter') { const k = o.cesta[o.cesta.length - 1] ?? this.uzel(o); kolik.set(k, (kolik.get(k) ?? 0) + takes(this.os.rules.units[o.kind]!)); }
+    for (const o of this.lide) if (o !== u && !o.plove && this.vojsko.side(o) === this.vojsko.side(u) && (!o.doma || o.cesta.length > 0) && o.job.type !== 'gather' && o.job.type !== 'enter') { const k = o.cesta[o.cesta.length - 1] ?? this.uzel(o); kolik.set(k, (kolik.get(k) ?? 0) + takes(this.os.rules.units[o.kind]!)); }
     const moje = takes(this.os.rules.units[u.kind]!);
     const fronta = [od];
     const seen = new Set(fronta);
@@ -812,6 +948,7 @@ export class Postavy {
   /** Po změně města: nestojí člověk ve zdi nebo ve vzduchu? */
   private over(u: Clovek): void {
     this.useky.delete(u);
+    if (u.plove) return;
     if (u.doma) { const d = this.dum(u.doma.b); if (d) { u.doma.b = d.b; return; } delete u.doma; }
     if (u.strecha) {
       const h = this.vyskaStrechy(u.b);
@@ -957,7 +1094,7 @@ export class Postavy {
     const l = this.mista(this.uzel(u));
     if (!l) return false;
     const [strana, room] = [this.vojsko.side(u), (kind: string): number => this.os.rules.units[kind]!.room ?? 0];
-    const ostatni = this.lide.filter((o) => o !== u && !o.doma && o.job.type !== 'gather' && o.cesta.length === 0 && this.uzel(o) === this.uzel(u)).map((o) => ({ at: [o.misto[0], o.misto[2]] as const, room: room(o.kind), post: this.vojsko.side(o) === strana ? o.post : null }));
+    const ostatni = this.lide.filter((o) => o !== u && !o.doma && !o.plove && o.job.type !== 'gather' && o.cesta.length === 0 && this.uzel(o) === this.uzel(u)).map((o) => ({ at: [o.misto[0], o.misto[2]] as const, room: room(o.kind), post: this.vojsko.side(o) === strana ? o.post : null }));
     const chce = u.sedadlo;
     delete u.sedadlo;
     const i = choosePost(l.map((s) => [s.at[0], s.at[2]] as const), [u.misto[0], u.misto[2]], room(u.kind), chce, ostatni, this.vojsko.soldier(u).alert <= 0);
@@ -1036,6 +1173,15 @@ export class Postavy {
       const kind = typeof e.kind === 'string' && Object.hasOwn(this.os.rules.units, e.kind) ? e.kind : Object.keys(this.os.rules.units)[0]!;
       const b = e.b!;
       const u: Clovek = { id: cisla[i] ?? this.dalsi++, kind, b, up: false, misto: [0, 0, 0], smer: [0, 1], cesta: [], job: { type: 'idle' }, pracuje: false };
+      // Loď a lidi na palubě rozmístí první krok.
+      if (this.os.rules.units[kind]!.ship || Number.isInteger(e.aboard)) {
+        const at = Array.isArray(e.ship?.at) && e.ship.at.every((v) => Number.isFinite(v)) ? e.ship.at : stredBunky(this.os.g, b);
+        u.plove = true;
+        u.misto = [at[0]!, this.hladina(at[0]!, at[1]!), at[1]!];
+        this.lide.push(u);
+        this.vojsko.enlist(u, e);
+        continue;
+      }
       const d = e.doma ? this.dum(b) : null;
       if (d && this.obyvatele(d).length < d.vejde) { u.b = d.b; const drzi = Number.isInteger(e.spot) && d.mista[e.spot!] !== undefined && !this.obyvatele(d).some((o) => o.doma!.spot === e.spot);
         u.doma = { b: d.b, spot: drzi ? e.spot! : -1, until: this.cas + 1 + this.lide.length % 5, ...(drzi ? { drzi } : {}) };

@@ -4,7 +4,7 @@
   "many": "Lučištníci",
   "about": "Střílí rychle a obloukem přes nízkou zeď. Silný proti kopiníkům, slabý proti jízdě a šermířům.",
   "role": "strelec",
-  "against": {"kopinik": 2.6, "stroj": 0.25},
+  "against": {"kopinik": 2.6, "stroj": 0.25, "lod": 0.2},
   "hp": 50,
   "speed": 2,
   "maxWade": 0.25,

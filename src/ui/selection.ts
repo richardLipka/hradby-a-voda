@@ -141,7 +141,8 @@ function clutterPanel(o: SelectionOptions, t: Extract<Thing, { type: 'clutter' }
     o.again({ type: 'clutter', key: tile * SLOTS + to, kind });
   };
   return [el('h3', {}, rule.name), rows([['Skupina', w.rules.clutter.groups[rule.group]!]]),
-    ...(same.length > 1 ? [select('Vyměnit za', t.kind, same.map(([id, r]) => [id, r.name] as const), (kind) => put(kind, slot))] : []),
+    ...(rule.tent ? [...(rule.tent === 'any' ? [] : [button('Otočit', () => { o.command({ type: 'camp', do: 'turn', tiles: [tile] }); o.again({ type: 'clutter', key: tile * SLOTS + CENTER + ((slot - CENTER + 1) % 4), kind: t.kind }); })]), button('Odstranit i s vybavením kolem', () => { o.command({ type: 'camp', do: 'strike', tiles: [tile] }); o.again(); })] : []),
+    ...(same.length > 1 && !rule.tent ? [select('Vyměnit za', t.kind, same.map(([id, r]) => [id, r.name] as const), (kind) => put(kind, slot))] : []),
     ...(rule.joins ? [] : [Object.assign(button(slot >= CENTER ? 'Otočit' : 'Přestavit k další straně', () => put(t.kind, free!)), { disabled: free === undefined })]),
     ...gone('Odstranit')];
 }

@@ -7,7 +7,8 @@ import { bareField, dressFields } from '../sim/fieldItems';
 import type { Land, Season } from '../sim/rules';
 import { itemSpot, turnSpot } from '../sim/place';
 import { fillGap } from '../sim/stairs';
-import type { TreeState, World } from '../sim/world';
+import type { Command, TreeState, World } from '../sim/world';
+import { pitchProblem, slotFor } from '../sim/camp';
 import { smazHradbu, uklid } from './hradby';
 import { doSides, type Mapka, MAPKA, zeSides } from './mapka';
 import { naSit } from './obecModel';
@@ -102,8 +103,12 @@ function poKusech(os: Osada, o: Obec, bunky: readonly number[], f: Parameters<ty
 export const osej = (os: Osada, o: Obec, bunky: readonly number[], crop: string): string | null => poKusech(os, o, bunky, (_, m) => ({ type: 'field', tiles: m.pole, crop }));
 /** Zaseje a občas přidá strašáka, nářadí nebo stoh; podle čísla buňky, ne políčka mapky. crop = null pole zruší. */
 export function zasej(os: Osada, o: Obec, bunky: readonly number[], crop: string | null, season: Season): string | null {
-  if (crop === null) { const pole = bunky.filter((b) => o.pole.has(b)); for (const b of pole) { o.pole.delete(b); bareField(os.rules, b, o.veci); } return pole.length > 0 ? null : 'Žádné pole tu není.'; }
-  const proc = osej(os, o, bunky, crop);
+  if (crop === null) { const pole = bunky.filter((b) => o.pole.has(b)); for (const b of pole) { o.pole.delete(b); o.poslap.delete(b); bareField(os.rules, b, o.veci); } return pole.length > 0 ? null : 'Žádné pole tu není.'; }
+  // Znovu oseté pole začíná s plnou úrodou.
+  let znovu = false;
+  for (const b of bunky) if (o.pole.get(b) === crop && o.poslap.delete(b)) znovu = true;
+  const osel = osej(os, o, bunky, crop);
+  const proc = znovu ? null : osel;
   if (proc === null) dressFields(os.rules, season, bunky.filter((b) => o.pole.get(b) === crop).map((b) => [b, crop] as const), o.veci);
   return proc;
 }
@@ -147,7 +152,7 @@ export const uklidVybaveni = (os: Osada, o: Obec, bunky: readonly number[], domy
   for (const b of bunky) {
     for (let k = 0; k < SLOTS; k++) if (o.veci.delete(b * SLOTS + k)) n++;
     for (let k = 0; k < 4; k++) if (o.ploty.delete(hrana(os, b, k))) n++;
-    if (o.pole.delete(b)) n++;
+    if (o.pole.delete(b)) { n++; o.poslap.delete(b); }
     o.paty.delete(b);
   }
   return n > 0 ? null : 'Tady žádné vybavení není.';
@@ -159,6 +164,34 @@ export function vybav(os: Osada, o: Obec, bunky: readonly number[], wish: { grou
   poKusech(os, o, bunky, (_, m) => ({ type: 'furnish', x0: m.x0, y0: m.y0, x1: m.x1, y1: m.y1, ...wish }));
   const [veci, ploty, pole] = kolik().map((n, i) => n - pred[i]!);
   return veci === 0 && ploty === 0 && pole === 0 ? 'Tady nebylo co přidat. Vybavení potřebuje poblízku domy, náměstí nebo volnou zem pro pole.' : `Přibylo: věcí ${veci}, dílů plotu ${ploty}, čtverců pole ${pole}.`;
+}
+
+// ---------------------------------------------------------------- tábor
+
+export type TaborPrace = { do: 'pitch'; kind: string; turn: number | null; gear: boolean } | { do: 'strike' | 'tidy' | 'turn' } | { do: 'equip'; land: Land | null };
+/** Stany a jejich vybavení na buňkách; postup je společný s rovnou mapou. */
+export function tabor(os: Osada, o: Obec, bunky: readonly number[], prace: TaborPrace): string | null {
+  const chci = new Set(bunky);
+  const bylo = new Set(o.veci.keys());
+  const stany = prace.do === 'strike' ? bunky.filter((b) => stanNa(os, o, b)) : [];
+  // Jediný klik uklízí i dvě buňky šikmo, tedy čtyři kroky daleko.
+  const p = os.kusy((b) => chci.has(b), () => true).map((k) => prikaz(os, o, k, (_, m): Command => ({ type: 'camp', ...prace, tiles: m.pole }), 4, 6));
+  // U nepravidelného rohu leží na mapce vedle sebe i buňky, které spolu nesousedí; co se tak dostalo daleko od stanů, zmizí.
+  const kolem = (b: number): Set<number> => { const s = new Set([b]); for (let r = 0; r < 2; r++) for (const c of [...s]) for (const j of os.g.sousedi[c]!) if (j >= 0) s.add(j); return s; };
+  const blizko = new Set(stany.flatMap((b) => [...kolem(b)]));
+  for (const [k, kind] of [...o.veci]) { const b = Math.floor(k / SLOTS); if (os.rules.clutter.items[kind]?.camp && (!bylo.has(k) || blizko.has(b)) && ![...kolem(b)].some((c) => stanNa(os, o, c))) o.veci.delete(k); }
+  return p.some((x) => x === null) ? null : p.find((x) => x) ?? 'Tady to nejde.';
+}
+/** Stan na buňce. */
+export const stanNa = (os: Osada, o: Obec, b: number): string | null => { for (let s = CENTER; s < SLOTS; s++) { const k = o.veci.get(b * SLOTS + s); if (k && os.rules.clutter.items[k]?.tent) return k; } return null; };
+/** Kam se z buněk stany vejdou a jak budou natočené, pro náhled. */
+export function smiStany(os: Osada, o: Obec, bunky: readonly number[], kind: string, turn: number | null): { smi: number[]; m: Mapka; items: [number, string][] } | null {
+  const m = os.mapka(bunky, 2);
+  if (!m) return null;
+  const w = os.nahraj(m, o, true);
+  const slot = turn === null ? slotFor(w, m.pole, kind) : CENTER + (os.rules.clutter.items[kind]!.tent === 'any' ? 0 : turn);
+  const pole = m.pole.filter((t) => pitchProblem(w, t, kind, slot) === null);
+  return { smi: pole.map((t) => m.bunka[t]!), m, items: pole.map((t) => [t * SLOTS + slot, kind]) };
 }
 
 // ---------------------------------------------------------------- rostliny a skály

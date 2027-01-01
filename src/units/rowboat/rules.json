@@ -1,0 +1,12 @@
+{
+  "order": 140,
+  "name": "Říční člun",
+  "many": "Říční čluny",
+  "about": "Malá veslice pro dva veslaře a čtyři pasažéry. Hbitá, stačí jí mělká voda a projede i zvednutou vodní branou.",
+  "role": "lod",
+  "hp": 110,
+  "speed": 1.7,
+  "maxWade": 0.1,
+  "melee": 1,
+  "ship": {"length": 1.25, "beam": 0.46, "draft": 0.12, "tall": 0.6, "turn": 1.9, "cargo": 4, "rows": 1, "deck": [0.1, -0.4, 0], "floor": 0.05, "rail": 0.15}
+}

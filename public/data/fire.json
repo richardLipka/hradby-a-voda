@@ -8,6 +8,7 @@
   "soakSeconds": 28,
   "drySeconds": 90,
   "regrowSeconds": 300,
+  "bucket": { "chance": 0.5, "usual": 0.45, "spread": 0.35, "damp": 0.25, "least": 0.2, "most": 0.8, "wet": 20, "wells": ["kasna", "studna", "koryto", "pramen_korytko", "kasna_hvezda", "studna_vahadlo"] },
   "windNames": [["Bezvětří", 0], ["Vánek", 0.25], ["Vítr", 0.5], ["Silný vítr", 0.75], ["Vichřice", 1]],
   "resist": { "ground": 0.45, "trees": 0.55, "building": 0.75, "roof": 0.65 },
   "pass": {
@@ -71,6 +72,10 @@
   },
   "clutter": { "burn": 12, "ignite": 0.7, "heat": 0.9, "embers": 0.3 },
   "clutterKinds": {
+    "drevo_tabor": { "burn": 22, "ignite": 1, "heat": 1.2, "embers": 0.8 },
+    "terc": { "burn": 14, "ignite": 1.8, "heat": 1.1, "embers": 1.2 },
+    "uvaziste": { "burn": 16, "ignite": 1.6, "heat": 1.1, "embers": 1.2 },
+    "stan_jidelna": { "burn": 16, "ignite": 1, "heat": 1.2, "embers": 0.8 },
     "seno": { "burn": 24, "ignite": 2, "heat": 1.6, "embers": 2 },
     "susak_sena": { "burn": 20, "ignite": 2, "heat": 1.4, "embers": 1.8 },
     "susak_strecha": { "burn": 24, "ignite": 1.6, "heat": 1.5, "embers": 1.6 },

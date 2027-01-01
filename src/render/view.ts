@@ -136,7 +136,7 @@ export class View {
   private readonly units = new Map<number, Figure>();
   private readonly clutter: ClutterView;
   private readonly works: Works;
-  private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1, lakes: -1, fire: -1, units: -1 };
+  private readonly seen = { clutter: -1, worn: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1, lakes: -1, fire: -1, units: -1 };
   private arrowTimer = 0;
   private waterTick = -1;
   private waterTime = 0;

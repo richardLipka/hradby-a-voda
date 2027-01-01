@@ -1,0 +1,12 @@
+{
+  "order": 150,
+  "name": "Říční veslice",
+  "many": "Říční veslice",
+  "about": "Osm veslařů a deset vojáků. Proplouvá i mělčí řekou a rychle je vysadí na břehu.",
+  "role": "lod",
+  "hp": 230,
+  "speed": 1.9,
+  "maxWade": 0.1,
+  "melee": 1,
+  "ship": {"length": 2.1, "beam": 0.72, "draft": 0.18, "tall": 0.8, "turn": 1.3, "cargo": 10, "rows": 2, "deck": [0.62, -0.62, 0.17], "floor": 0.07, "rail": 0.2}
+}

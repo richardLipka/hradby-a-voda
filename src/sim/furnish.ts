@@ -236,7 +236,7 @@ export function furnish(w: World, area: Area, wish: FurnishWish): void {
 
   if (!want.has(FIELDS)) return;
   const sown: [number, string][] = [];
-  const sow = (x: number, y: number, crop: string): void => { if (fieldProblem(w, x, y) === null) { w.fields[w.tile(x, y)] = w.cropIds.indexOf(crop) + 1; sown.push([w.tile(x, y), crop]); } };
+  const sow = (x: number, y: number, crop: string): void => { if (fieldProblem(w, x, y) === null) { w.fields[w.tile(x, y)] = w.cropIds.indexOf(crop) + 1; w.worn.delete(w.tile(x, y)); w.ashes.delete(w.tile(x, y)); sown.push([w.tile(x, y), crop]); } };
   const cropsOf = (l: Land): string[] => w.cropIds.filter((id) => crops[id]!.lands.includes(l));
   // Zelinářský záhon v zahradě.
   for (const garden of gardens.values()) for (const [x, y] of garden) {

@@ -251,6 +251,12 @@ export class Krajina {
     const c = j * water.nx + i;
     return water.depth[c]! > 0.004 ? { hladina: water.surface(c), qx: (water.qx[c]! + water.qx[c - 1]!) / 2, qz: (water.qy[c]! + water.qy[c - water.nx]!) / 2, more: water.sea[c] === 1 } : null;
   }
+  /** Hloubka vody v místě sítě. */
+  hloubkaV(x: number, z: number): number {
+    const { water } = this;
+    const [i, j] = [Math.floor((x - this.x0) * SUB), Math.floor((z - this.z0) * SUB)];
+    return i < 1 || j < 1 || i >= water.nx - 1 || j >= water.ny - 1 ? 0 : water.depth[j * water.nx + i]!;
+  }
   jeZed(i: number): boolean { return this.zed[i] === 1; }
 
   /** Průměrná hloubka vody v buňce. */

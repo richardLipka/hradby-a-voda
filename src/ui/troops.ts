@@ -58,7 +58,12 @@ export class TroopBar<U extends Fighter> {
     const people = new Map(host.people().map((u) => [u.id, u]));
     const s = host.s();
     const leads = this.leads();
-    const chosen = leads ? host.chosen().filter((id) => people.has(id) && army.able(people.get(id)!)) : [];
+    const chosen = leads ? host.chosen().filter((id) => people.has(id)) : [];
+    /** Kdo z vybraných může nosit vodu a jestli už ji nosí. */
+    const carriers = chosen.filter((id) => army.chores.carries(people.get(id)!));
+    const dousing = carriers.length > 0 && carriers.every((id) => army.soldier(people.get(id)!).chore?.do === 'douse');
+    const plundering = chosen.some((id) => army.soldier(people.get(id)!).chore?.do === 'plunder');
+    const burning = carriers.length > 0 && army.chores.burning;
     const fighters = chosen.filter((id) => army.fights(people.get(id)!));
     const shooters = chosen.some((id) => army.aims(people.get(id)!));
     this.rings(shooters && (s.unitRange || s.unitSpot) ? chosen : []);
@@ -74,7 +79,9 @@ export class TroopBar<U extends Fighter> {
     const riders = chosen.some((id) => host.units()[people.get(id)!.kind]!.charge);
     const lined = spears.length > 0 && spears.every((id) => has(army.soldier(people.get(id)!), LINE));
     const why = fighters.length > 1 && !now ? army.whyNoTroop(chosen) ?? '' : null;
-    const key = JSON.stringify([cards, chosen, now?.shape, now?.depth, lined, riders, shooters, flight, s.unitSpot, s.unitRange, s.unitCharge, why, leads]);
+    const ships = chosen.filter((id) => army.ship(people.get(id)!));
+    const landing = ships.some((id) => army.fleet.state(people.get(id)!)!.aboard > 0) || chosen.some((id) => army.aboard(people.get(id)!));
+    const key = JSON.stringify([landing, cards, chosen, now?.shape, now?.depth, lined, riders, shooters, flight, s.unitSpot, s.unitRange, s.unitCharge, s.unitPlunder, carriers.length, dousing, plundering, burning, why, leads]);
     if (key === this.key_ || this.box.matches(':has(button:active)')) return;
     this.key_ = key;
     this.box.hidden = cards.length === 0 && chosen.length === 0;
@@ -86,7 +93,7 @@ export class TroopBar<U extends Fighter> {
       return b;
     };
     /** Povel, který čeká na klik do mapy. */
-    const aim = (what: 'unitSpot' | 'unitCharge'): void => { const on = !s[what]; s.unitSpot = s.unitCharge = false; s[what] = on; host.again(); this.refresh(); };
+    const aim = (what: 'unitSpot' | 'unitCharge' | 'unitPlunder'): void => { const on = !s[what]; s.unitSpot = s.unitCharge = s.unitPlunder = false; s[what] = on; host.again(); this.refresh(); };
     const group = (label: string, ...l: HTMLElement[]): HTMLElement => el('div', { role: 'group', ariaLabel: label }, ...l);
     const orders = chosen.length === 0 ? [] : [el('div', { className: 'orders' },
       ...(now ? [group('Formace', ...(Object.entries(FORMATIONS) as [Formation, string][]).map(([f, name]) => button(name, `formace.${f}`, `Formace ${name.toLowerCase()}`, () => this.give(chosen, { do: 'formation', formation: f }), now.shape === f)))] : []),
@@ -98,6 +105,9 @@ export class TroopBar<U extends Fighter> {
       ...(fighters.length > 0 ? [
         button('Ústup', 'akce.ustup', 'Pomalu couvají od nepřítele, střelci mimo ohrožení kryjí ostatní. Klik na mapu určí kam, další stisk je zastaví.', () => this.give(chosen, { do: flight === 'withdraw' ? 'halt' : 'withdraw' }), flight === 'withdraw'),
         button('Úprk', 'akce.uprk', 'Utíkají, co jim nohy stačí, a nebrání se. Klik na mapu určí kam, další stisk je zastaví.', () => this.give(chosen, { do: flight === 'flee' ? 'halt' : 'flee' }), flight === 'flee')] : []),
+      ...(fighters.length > 0 ? [button('Drancovat', 'akce.drancovat', plundering ? 'Drancují pole, další stisk je zastaví' : 'Klikni pak na pole s úrodou. Vojáci ho políčko po políčku zničí celé.', () => { if (plundering) this.give(chosen, { do: 'halt' }); else aim('unitPlunder'); }, plundering || s.unitPlunder)] : []),
+      ...(burning || dousing ? [button('Hasit', 'akce.hasit', dousing ? 'Nosí vodu a hasí, další stisk je zastaví' : 'Pěší poběží s kbelíky k nejbližší vodě a budou hasit, dokud hoří', () => this.give(carriers, { do: dousing ? 'halt' : 'douse' }), dousing)] : []),
+      ...(landing ? [button('Vylodit', 'akce.vylodit', 'Loď dojede k nejbližšímu molu nebo břehu a vojáci vystoupí', () => this.give(chosen, { do: 'unload' }))] : []),
       button('Stát', 'akce.stat', 'Všichni se zastaví, kde jsou', () => this.give(chosen, { do: 'halt' }))),
       ...(now || (chosen.length > 1 && army.squadOf(chosen[0]!)) ? [group('Čelo',
         button('Doleva', 'akce.vlevo', 'Otočit čelo doleva', () => this.give(chosen, { do: 'turn', by: -45 })),

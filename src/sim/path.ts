@@ -1,5 +1,6 @@
 /**
  * A* po uzlech. Uzel je čtverec v přízemí (index), na ochozu (index + počet čtverců), nebo na ploché střeše (index + dvakrát počet čtverců).
+ * S gx = −1 se k ničemu nemíří a najde se nejbližší uzel, který splní isGoal.
  * Vrací uzly bez startu, [] když už jsme v cíli, null když cesta není.
  */
 export function findPath(

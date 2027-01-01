@@ -23,7 +23,7 @@ export function tileFire(w: World, burnt: (cells: { cell: number; layer: number 
     ground: (i) => { const [x, y] = [i % w.w, Math.floor(i / w.w)]; return w.ground(x + 0.5, y + 0.5); },
     depth: (i) => w.depthAt((i % w.w) + 0.5, Math.floor(i / w.w) + 0.5),
     soil: (i) => { const [x, y] = [(i % w.w) * SUB, Math.floor(i / w.w) * SUB]; let [m, c] = [0, 0]; for (let j = 0; j < SUB; j++) for (let k = 0; k < SUB; k++) { const n = (y + j) * w.water.nx + x + k; m += w.water.moisture[n]!; c += w.water.capacity[n]!; } return c > 0 ? Math.min(1, m / c) : 0; },
-    version: () => { const { rev } = w; return `${rev.structures},${rev.trees},${rev.clutter},${rev.roads},${rev.soils},${rev.rocks},${rev.terrain},${w.climate.season}`; },
+    version: () => { const { rev } = w; return `${rev.structures},${rev.trees},${rev.clutter},${rev.worn},${rev.roads},${rev.soils},${rev.rocks},${rev.terrain},${w.climate.season}`; },
     burnt,
   }, w.rules.fire, w.map.seed);
 }
@@ -35,7 +35,7 @@ export function tileView(w: World, t: number): CellView {
   for (let s = 0; s < SLOTS; s++) { const k = w.clutter.get(t * SLOTS + s); if (k) items.push(k); }
   const crop = w.fields[t]!;
   return {
-    soil: w.soilIds[w.soils[t]!]!, road: w.roads[t]! > 0 ? w.roadIds[w.roads[t]! - 1]! : null, crop: crop > 0 ? w.cropIds[crop - 1]! : null, items,
+    soil: w.soilIds[w.soils[t]!]!, road: w.roads[t]! > 0 ? w.roadIds[w.roads[t]! - 1]! : null, crop: crop > 0 ? w.cropIds[crop - 1]! : null, bare: (w.worn.get(t) ?? 0) >= w.rules.combat.plunder.passes, items,
     fences: [0, 1, 2, 3].flatMap((d) => { const k = w.fences.get(edgeKey(w, x, y, d)); return k ? [k] : []; }),
     trees: w.trees[t]!, rock: w.rocks[t]! > 0, structure: w.structures[t]!,
     span: span ? { kind: span.kind, deck: Math.max(LEVEL_H / 2, deckMiddle(span, x, y) - w.ground(x + 0.5, y + 0.5)) } : null,

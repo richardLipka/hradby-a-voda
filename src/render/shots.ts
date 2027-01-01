@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Blaze, Cloud, Crash, Missile, Shot } from '../sim/army/battle';
+import type { Splash } from '../sim/army/chores';
 import type { At } from '../sim/army/field';
 import { flight } from '../sim/army/shooting';
 import { MeshBuilder } from './meshBuilder';
@@ -30,7 +31,10 @@ export class Shots {
   private readonly blaze: THREE.InstancedMesh;
   private readonly smoke: THREE.InstancedMesh;
   private readonly stink: THREE.InstancedMesh;
+  private readonly water: THREE.InstancedMesh;
+  private readonly steam: THREE.InstancedMesh;
   readonly rings: RangeRings;
+  private readonly ropes: THREE.InstancedMesh;
   private clock = 0;
   private readonly places: THREE.InstancedMesh;
   private readonly m = new THREE.Matrix4();
@@ -45,8 +49,11 @@ export class Shots {
     const puff = (color: string, opacity: number, n: number): THREE.InstancedMesh => make(new THREE.IcosahedronGeometry(1, 1), prepare(new THREE.MeshLambertMaterial({ color, transparent: true, opacity, depthWrite: false })), n);
     this.blaze = make(new THREE.ConeGeometry(0.3, 1, 7).translate(0, 0.5, 0), prepare(new THREE.MeshBasicMaterial({ color: '#ffffff' })), MOST);
     this.smoke = puff('#5b5653', 0.4, MOST);
+    this.water = puff('#8ccdf0', 0.85, MOST);
+    this.steam = puff('#f4f6f7', 0.45, MOST);
     this.stink = puff('#d3dc4e', 0.17, 900);
     this.rings = new RangeRings(prepare);
+    this.ropes = make(new THREE.CylinderGeometry(0.012, 0.012, 1, 5).translate(0, 0.5, 0), prepare(new THREE.MeshLambertMaterial({ color: '#d8c397' })), 160);
     this.group.add(this.rings.mesh);
     this.flames = make(new THREE.ConeGeometry(0.035, 0.12, 6).rotateZ(Math.PI / 2).translate(-0.05, 0, 0), prepare(new THREE.MeshBasicMaterial({ color: '#ff9a2e' })), MOST);
     this.dust = make(new THREE.IcosahedronGeometry(0.07, 1), prepare(new THREE.MeshLambertMaterial({ color: '#ece0c4', transparent: true, opacity: 0.42, depthWrite: false })), MOST);
@@ -60,13 +67,15 @@ export class Shots {
   }
 
   /** Vrátí true, dokud je na co se dívat. */
-  update({ shots, crashes, blazes, clouds, ill, clock }: { shots: readonly Shot[]; crashes: readonly Crash[]; blazes: readonly Blaze[]; clouds: readonly Cloud[]; ill: readonly At[]; clock: number }): boolean {
-    const much = shots.length + crashes.length + blazes.length + clouds.length + ill.length;
+  update({ ropes, shots, crashes, blazes, clouds, ill, splashes, clock }: { ropes: readonly (readonly [At, At])[]; shots: readonly Shot[]; crashes: readonly Crash[]; blazes: readonly Blaze[]; clouds: readonly Cloud[]; ill: readonly At[]; splashes: readonly Splash[]; clock: number }): boolean {
+    const much = shots.length + crashes.length + blazes.length + clouds.length + ill.length + splashes.length;
     if (much === 0 && !this.any) return false;
     this.any = much > 0;
     this.clock = clock;
     this.fires(blazes);
+    this.tie(ropes);
     this.reek(clouds, ill);
+    this.pour(splashes);
     // Prach a drny kolem místa nárazu.
     this.dust.count = 0;
     for (const { at, age } of crashes) for (let i = 0; i < 7 && this.dust.count < MOST; i++) {
@@ -99,6 +108,18 @@ export class Shots {
 
   private put(o: THREE.InstancedMesh, x: number, y: number, z: number, sx: number, sy = sx): void { if (o.count < o.instanceMatrix.count && sx > 0) o.setMatrixAt(o.count++, this.m.compose(this.away.set(x, y, z), this.q.identity(), new THREE.Vector3(sx, sy, sx))); }
   /** Plameny a kouř na hořících strojích. */
+  /** Lana od lodí k molu nebo ke břehu. */
+  private tie(ropes: readonly (readonly [At, At])[]): void {
+    const o = this.ropes;
+    o.count = Math.min(o.instanceMatrix.count, ropes.length);
+    for (let i = 0; i < o.count; i++) {
+      const [a, b] = ropes[i]!;
+      const d = new THREE.Vector3(b.x - a.x, b.h - a.h, b.y - a.y);
+      const l = Math.max(0.01, d.length());
+      o.setMatrixAt(i, this.m.compose(this.away.set(a.x, a.h, a.y), this.q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(l)), new THREE.Vector3(1, l, 1)));
+    }
+    o.instanceMatrix.needsUpdate = true;
+  }
   private fires(blazes: readonly Blaze[]): void {
     this.blaze.count = this.smoke.count = 0;
     for (const { id, at, tall, level } of blazes) {
@@ -114,6 +135,18 @@ export class Shots {
     }
     this.blaze.instanceMatrix.needsUpdate = this.smoke.instanceMatrix.needsUpdate = true;
     if (this.blaze.instanceColor) this.blaze.instanceColor.needsUpdate = true;
+  }
+  /** Voda letí z kbelíku obloukem; kde uhasila, zvedne se pára. */
+  private pour(splashes: readonly Splash[]): void {
+    this.water.count = this.steam.count = 0;
+    for (const { from, to, age, hit } of splashes) for (let i = 0; i < 9; i++) {
+      const t = age / 0.35 - (i % 4) * 0.12;
+      const [dx, dy] = [Math.cos(i * 2.4) * 0.14, Math.sin(i * 2.4) * 0.14];
+      if (t > 0 && t < 1) this.put(this.water, from.x + (to.x - from.x) * t + dx * t, from.h + 0.3 + (to.h + 0.1 - from.h - 0.3) * t + 0.7 * t * (1 - t), from.y + (to.y - from.y) * t + dy * t, 0.022 + 0.014 * (i % 3));
+      const s = (age - 0.35) / 0.45;
+      if (hit && s > 0) this.put(this.steam, to.x + dx * (1 + 2 * s), to.h + 0.15 + 0.6 * s + 0.05 * (i % 3), to.y + dy * (1 + 2 * s), (0.08 + 0.14 * s) * (1 - s));
+    }
+    this.water.instanceMatrix.needsUpdate = this.steam.instanceMatrix.needsUpdate = true;
   }
   /** Zelený smrad kolem mrtvé krávy a obláčky nad hlavami otrávených. */
   private reek(clouds: readonly Cloud[], ill: readonly At[]): void {

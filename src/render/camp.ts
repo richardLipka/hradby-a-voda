@@ -3,6 +3,7 @@ import { alt, c, disc, type Draw, IRON, type Pool, RUGS, WOOD } from './clutterP
 import { DARK, STONE, TIMBER, tint } from './houseParts';
 import { hash, type MeshBuilder, type V3 } from './meshBuilder';
 import { FLAME } from './snow';
+import { cloth, GEAR, gore, LINE_TENTS } from './campModels';
 
 /** Tábor: ohně, vojenské stany a šlechtické stany, které se se sousedními spojí do jednoho. */
 
@@ -13,7 +14,7 @@ const FELT = c('#e3d6ba');
 
 /** Kde v modelu hoří a jak velkým plamenem; plameny se kreslí zvlášť, aby se mihotaly. */
 export const FIRES: Record<string, [number, number, number, number][]> = {
-  ohniste: [[0, 0.07, 0, 0.85]], ohen_kotlik: [[0, 0.06, 0, 0.6]], vatra: [[0, 0.3, 0, 2.1]], kos_ohen: [[0, 0.46, 0.17, 0.75]], pochoden: [[0, 0.62, 0.1, 0.45]],
+  ohniste: [[0, 0.07, 0, 0.85]], ohen_kotlik: [[0, 0.06, 0, 0.6]], vatra: [[0, 0.3, 0, 2.1]], kos_ohen: [[0, 0.46, 0.17, 0.75]], rozen: [[0, 0.04, 0, 0.7]], pochoden: [[0, 0.62, 0.1, 0.45]],
   pochoden_hradba: [[0, 0.47, 0.015, 0.5]], kos_hradba: [[0, 0.3, 0.055, 0.95]],
 };
 /** Jazyky plamene od bodu nahoru; k = velikost. */
@@ -34,9 +35,6 @@ function hearth(m: MeshBuilder, r: number, seed: number): void {
 /** Bod na straně d (pořadí SIDES): o od středu ven, u podél. */
 const at = (d: number, o: number, u: number, y: number): V3 => (d === 0 ? [o, y, u] : d === 1 ? [-u, y, o] : d === 2 ? [-o, y, -u] : [u, y, -o]);
 const ALONE: Pool = { joins: [false, false, false, false], corners: [false, false, false, false], center: { x: 0, z: 0, size: 1 }, door: 1 };
-/** Plátno je vidět z obou stran. */
-const cloth = (m: MeshBuilder, a: V3, b: V3, e: V3, f: V3, col: THREE.Color): void => { m.quad(a, b, e, f, col); m.quad(f, e, b, a, tint(col, 0.72)); };
-const gore = (m: MeshBuilder, a: V3, b: V3, e: V3, col: THREE.Color): void => { m.tri(a, b, e, col); m.tri(e, b, a, tint(col, 0.72)); };
 
 interface Tent { eave: number; peak: number; saddle: number; colors: [THREE.Color, THREE.Color]; trim: THREE.Color; ropes: boolean; entry(d: number): void; top(x: number, z: number, y: number, big: number): void }
 /**
@@ -139,7 +137,8 @@ function yurt(m: MeshBuilder, x: number, z: number, seed: number): void {
 }
 
 /** Látkový pavilon přes devět čtverců: střecha na sloupech, stěny jen ze svázaných závěsů, uvnitř koberec a prostřený stůl. */
-function pavilion(m: MeshBuilder, x: number, z: number, col: THREE.Color, seed: number): void {
+function pavilion(m: MeshBuilder, x: number, z: number, col: THREE.Color, seed: number, desert = false): void {
+  const pale = desert ? c('#dcc08c') : IVORY;
   const R = 1.4;
   const SIDE = 6;
   const N = SIDE * 4;
@@ -151,40 +150,42 @@ function pavilion(m: MeshBuilder, x: number, z: number, col: THREE.Color, seed: 
     const round = 1 + ((R * 1.12) / l - 1) * (1 - k);
     return [x + q[0] * k * round, y, z + q[2] * k * round];
   };
-  const rings: [number, number][] = [[1, 0.82], [0.7, 0.98], [0.42, 1.22], [0.2, 1.52], [0.04, 1.9]];
+  // Gotický pavilon je špičatý, sultánův stan má nižší střechu s boulí jako cibule.
+  const rings: [number, number][] = desert ? [[1, 0.72], [0.74, 0.84], [0.5, 0.96], [0.4, 1.2], [0.3, 1.42], [0.14, 1.62], [0.03, 1.9]] : [[1, 0.82], [0.7, 0.98], [0.42, 1.22], [0.2, 1.52], [0.04, 1.9]];
+  const drop = desert ? 0.1 : 0;
   for (let r = 0; r + 1 < rings.length; r++) for (let i = 0; i < N; i++) {
     const [[k0, y0], [k1, y1]] = [rings[r]!, rings[r + 1]!];
-    cloth(m, p(i, k0, y0), p(i, k1, y1), p(i + 1, k1, y1), p(i + 1, k0, y0), i % 2 ? col : IVORY);
+    cloth(m, p(i, k0, y0), p(i, k1, y1), p(i + 1, k1, y1), p(i + 1, k0, y0), i % 2 ? col : pale);
   }
   // Zlatý lem na zlomu střechy a volán se zoubky kolem dokola.
-  for (let i = 0; i < N; i++) m.branch(p(i, 0.7, 0.985), p(i + 1, 0.7, 0.985), 0.011, 0.011, GOLD, 4);
+  for (let i = 0; i < N; i++) m.branch(p(i, 0.7, desert ? 0.868 : 0.985), p(i + 1, 0.7, desert ? 0.868 : 0.985), 0.011, 0.011, GOLD, 4);
   for (let i = 0; i < N * 2; i++) {
     const half = (j: number, k: number, y: number): V3 => { const [a, b] = [p(Math.floor(j / 2), k, y), p(Math.floor(j / 2) + 1, k, y)]; return j % 2 ? [(a[0] + b[0]) / 2, y, (a[2] + b[2]) / 2] : a; };
-    const [a, b, a1, b1] = [half(i, 1.005, 0.83), half(i + 1, 1.005, 0.83), half(i, 1.018, 0.72), half(i + 1, 1.018, 0.72)];
+    const [a, b, a1, b1] = [half(i, 1.005, 0.83 - drop), half(i + 1, 1.005, 0.83 - drop), half(i, 1.018, 0.72 - drop), half(i + 1, 1.018, 0.72 - drop)];
     const c2 = i % 2 ? GOLD : col;
     cloth(m, a1, a, b, b1, c2);
-    gore(m, [(a1[0] + b1[0]) / 2, 0.66, (a1[2] + b1[2]) / 2], a1, b1, c2);
+    gore(m, [(a1[0] + b1[0]) / 2, 0.66 - drop, (a1[2] + b1[2]) / 2], a1, b1, c2);
   }
   // Sloupy: po třetinách stran, v rozích silnější s praporcem, a stožár uprostřed.
   for (let d = 0; d < 4; d++) for (let j = 0; j < 3; j++) {
     const q = at(d, R - 0.03, -R + 0.03 + (j * (2 * R - 0.06)) / 3, 0);
     const [px, pz] = [x + q[0], z + q[2]];
     const big = j === 0;
-    m.branch([px, -0.06, pz], [px, 0.83, pz], big ? 0.028 : 0.02, big ? 0.024 : 0.018, TIMBER, 6);
+    m.branch([px, -0.06, pz], [px, 0.83 - drop, pz], big ? 0.028 : 0.02, big ? 0.024 : 0.018, TIMBER, 6);
     m.prism(px, pz, 6, 0.036, 0.036, 0.5, 0.53, () => GOLD);
     // Závěs svázaný ke sloupu: nahoře široký, v pase stažený.
     const next = at((d + 1) % 4, 1, 0, 0);
     for (const s of big ? [1] : [1, -1]) {
       const [ux, uz] = [next[0] * s, next[2] * s];
-      const [top, waist, foot]: V3[] = [[px + ux * 0.26, 0.8, pz + uz * 0.26], [px + ux * 0.05, 0.42, pz + uz * 0.05], [px + ux * 0.13, 0.03, pz + uz * 0.13]] as V3[];
-      cloth(m, [px, 0.42, pz], [px, 0.8, pz], top!, waist!, j % 2 ? col : IVORY);
-      cloth(m, [px, 0.03, pz], [px, 0.42, pz], waist!, foot!, j % 2 ? col : IVORY);
+      const [top, waist, foot]: V3[] = [[px + ux * 0.26, 0.8 - drop, pz + uz * 0.26], [px + ux * 0.05, 0.42, pz + uz * 0.05], [px + ux * 0.13, 0.03, pz + uz * 0.13]] as V3[];
+      cloth(m, [px, 0.42, pz], [px, 0.8 - drop, pz], top!, waist!, j % 2 ? col : pale);
+      cloth(m, [px, 0.03, pz], [px, 0.42, pz], waist!, foot!, j % 2 ? col : pale);
     }
     if (big) {
       const out: V3 = [px + Math.sign(q[0]) * 0.08, 0, pz + Math.sign(q[2]) * 0.08];
-      m.branch([px, 0.82, pz], [out[0], 0, out[2]], 0.005, 0.005, c('#c9b083'), 3);
+      m.branch([px, 0.82 - drop, pz], [out[0], 0, out[2]], 0.005, 0.005, c('#c9b083'), 3);
       m.box(out[0], out[2], 0.025, 0.025, -0.05, 0.06, TIMBER);
-      pennant(m, px, pz, 0.84, 0, col);
+      pennant(m, px, pz, 0.84 - drop, 0, col);
     }
   }
   m.branch([x, -0.05, z], [x, 1.94, z], 0.034, 0.024, TIMBER, 8);
@@ -203,6 +204,29 @@ function pavilion(m: MeshBuilder, x: number, z: number, col: THREE.Color, seed: 
   m.box(x + 0.86, z - 0.8, 0.36, 0.2, 0, 0.17, WOOD); m.box(x + 0.86, z - 0.8, 0.38, 0.22, 0.17, 0.2, tint(WOOD, 0.75)); m.box(x + 0.86, z - 0.69, 0.05, 0.02, 0.1, 0.18, GOLD);
 }
 
+/** Velký kulatý stan přes čtyři čtverce: svislé stěny v pruzích, volán a vysoká špičatá střecha. */
+function marquee(m: MeshBuilder, x: number, z: number, col: THREE.Color): void {
+  const [n, r, wall] = [24, 0.9, 0.56];
+  const p = (i: number, q: number, y: number): V3 => { const f = (i / n) * Math.PI * 2; return [x + Math.cos(f) * q, y, z + Math.sin(f) * q]; };
+  const stripe = (i: number): THREE.Color => (Math.floor(i / 2) % 2 ? col : IVORY);
+  // Dva dílky na jih jsou rozhrnutý vchod.
+  const door = (i: number): boolean => i === n / 4 - 1 || i === n / 4;
+  const rings: [number, number][] = [[r + 0.03, wall], [r * 0.66, wall + 0.3], [r * 0.34, wall + 0.68], [r * 0.12, wall + 1.06], [0.02, wall + 1.3]];
+  for (let i = 0; i < n; i++) {
+    if (!door(i)) cloth(m, p(i + 1, r, -0.06), p(i, r, -0.06), p(i, r, wall), p(i + 1, r, wall), stripe(i)); else m.quad(p(i + 1, r - 0.03, -0.05), p(i, r - 0.03, -0.05), p(i, r - 0.03, wall), p(i + 1, r - 0.03, wall), DARK);
+    for (let k = 0; k + 1 < rings.length; k++) { const [[a, ya], [b, yb]] = [rings[k]!, rings[k + 1]!]; cloth(m, p(i + 1, a, ya), p(i, a, ya), p(i, b, yb), p(i + 1, b, yb), stripe(i)); }
+    const t = i % 2 ? GOLD : col;
+    cloth(m, p(i + 1, r + 0.045, wall - 0.08), p(i, r + 0.045, wall - 0.08), p(i, r + 0.03, wall + 0.01), p(i + 1, r + 0.03, wall + 0.01), t);
+    gore(m, p(i + 0.5, r + 0.047, wall - 0.13), p(i, r + 0.045, wall - 0.08), p(i + 1, r + 0.045, wall - 0.08), t);
+    m.branch(p(i, r * 0.66, wall + 0.305), p(i + 1, r * 0.66, wall + 0.305), 0.009, 0.009, GOLD, 3);
+    if (i % 3 === 0) { const [a, b] = [p(i, r + 0.02, wall), p(i, r + 0.09, 0)]; m.branch(a, b, 0.004, 0.004, c('#c9b083'), 3); m.box(b[0], b[2], 0.022, 0.022, -0.05, 0.05, TIMBER); }
+  }
+  for (const k of [-1, 1]) { const u = x + k * 0.235; const q = z + r + 0.005; cloth(m, [u - k * 0.02, 0, q], [u - k * 0.02, wall, q], [u - k * 0.2, wall, q + 0.01], [u - k * 0.05, 0.25, q + 0.03], tint(col, 1.08)); m.branch([u, -0.05, q + 0.02], [u, wall + 0.02, q + 0.02], 0.016, 0.014, GOLD, 5); }
+  m.box(x, z + r + 0.08, 0.36, 0.2, -0.02, 0.012, RUGS[0]!);
+  m.branch([x, wall + 1, z], [x, wall + 1.34, z], 0.02, 0.016, TIMBER, 6);
+  pennant(m, x, z, wall + 1.32, 1.8, col);
+}
+
 /** Šíp opřený o kraj vědra; pakl s dehtem na špičce. */
 function fireArrow(m: MeshBuilder, x: number, z: number, y: number, f: number, h: number): void {
   const tip: V3 = [x + Math.cos(f) * 0.045, y + h, z + Math.sin(f) * 0.045];
@@ -211,6 +235,9 @@ function fireArrow(m: MeshBuilder, x: number, z: number, y: number, f: number, h
 }
 
 export const CAMP: Record<string, Draw> = {
+  ...LINE_TENTS,
+  ...GEAR,
+  rozen(m, o) { GEAR.rozen!(m, o); if (!o.cold) flames(m, ...FIRES.rozen![0]!, o.seed); },
   pochoden_hradba(m, o) {
     // Železná objímka u zábradlí a v ní smolná louč nakloněná ven.
     m.branch([0, -0.03, 0.04], [0, 0.42, 0.015], 0.013, 0.017, TIMBER, 6);
@@ -278,6 +305,7 @@ export const CAMP: Record<string, Draw> = {
     const p = o.pool ?? ALONE;
     const col = [c('#a8322f'), c('#2f5a94'), c('#2f6d4a')][(p.tone ?? o.seed) % 3]!;
     if (p.pavilion) { if (p.center) pavilion(m, p.center.x, p.center.z, col, p.tone ?? o.seed); return; }
+    if (p.round) { if (p.center) marquee(m, p.center.x, p.center.z, col); return; }
     tent(m, p, {
       eave: 0.42, peak: 0.92, saddle: 0.74, colors: [IVORY, col], trim: GOLD, ropes: true,
       entry(d) {
@@ -292,6 +320,7 @@ export const CAMP: Record<string, Draw> = {
     const p = o.pool ?? ALONE;
     if (p.round) { if (p.center) yurt(m, p.center.x, p.center.z, p.tone ?? o.seed); return; }
     const col = [c('#8f3a2c'), c('#2f7d78'), c('#b5762c')][(p.tone ?? o.seed) % 3]!;
+    if (p.pavilion) { if (p.center) pavilion(m, p.center.x, p.center.z, col, p.tone ?? o.seed, true); return; }
     tent(m, p, {
       eave: 0.34, peak: 0.72, saddle: 0.6, colors: [c('#d9bf8f'), col], trim: c('#3a2c28'), ropes: true,
       entry(d) {
@@ -306,38 +335,6 @@ export const CAMP: Record<string, Draw> = {
         for (let i = 0; i < 6; i++) { const g = (k: number): V3 => { const f = Math.PI * (0.75 + (k / 6) * 1.5); return [x + Math.cos(f) * 0.035, h + Math.sin(f) * 0.035, z]; }; m.branch(g(i), g(i + 1), 0.008, 0.008, GOLD, 4); }
       },
     });
-  },
-  stan_acko(m, o) {
-    const col = [c('#d8cdb0'), c('#c4b48c'), c('#b9b39c')][o.seed % 3]!;
-    const [W, H, L] = [0.27, 0.46, 0.38];
-    for (const k of [-1, 1]) {
-      cloth(m, k > 0 ? [W, -0.03, L] : [-W, -0.03, -L], k > 0 ? [W, -0.03, -L] : [-W, -0.03, L], k > 0 ? [0, H, -L] : [0, H, L], k > 0 ? [0, H, L] : [0, H, -L], k > 0 ? col : tint(col, 0.92));
-      // Záplaty a kolíky s provázky.
-      for (const z of [-0.33, 0, 0.33]) { m.branch([k * W, 0.02, z], [k * (W + 0.1), -0.01, z], 0.004, 0.004, c('#c9b083'), 3); m.box(k * (W + 0.1), z, 0.018, 0.018, -0.05, 0.04, TIMBER); }
-    }
-    gore(m, [W, -0.03, -L], [-W, -0.03, -L], [0, H, -L], tint(col, 0.85));
-    // Vepředu odhrnuté cípy a tma uvnitř.
-    m.tri([-W, -0.02, L - 0.03], [W, -0.02, L - 0.03], [0, H - 0.02, L - 0.03], DARK);
-    gore(m, [-W, -0.03, L], [-0.09, 0.0, L + 0.05], [0, H, L], tint(col, 1.06));
-    gore(m, [0.12, 0.0, L + 0.04], [W, -0.03, L], [0, H, L], tint(col, 1.06));
-    for (const z of [-L - 0.01, L + 0.01]) m.branch([0, -0.05, z], [0, H + 0.07, z], 0.013, 0.011, TIMBER);
-    m.branch([0, H, -L - 0.03], [0, H, L + 0.03], 0.012, 0.012, TIMBER);
-    if (hash(o.seed, 3) < 0.5) { m.branch([0.24, -0.02, L + 0.06], [0.2, 0.62, L - 0.02], 0.008, 0.007, WOOD); m.prism(0.2, L - 0.02, 4, 0.016, 0, 0.62, 0.71, () => IRON); }
-  },
-  stan_maly_arab(m, o) {
-    // Nízký pouštní stan: široké plátno na třech tyčích, vpředu otevřené.
-    const col = [c('#4a3a32'), c('#8a6a45'), c('#c4a878')][o.seed % 3]!;
-    const xs = [-0.44, -0.16, 0.16, 0.44];
-    const [front, ridge] = [[0.2, 0.31, 0.31, 0.2], [0.3, 0.45, 0.45, 0.3]];
-    for (let i = 0; i < 3; i++) {
-      const k = i % 2 ? RUGS[o.seed % RUGS.length]! : col;
-      cloth(m, [xs[i]!, front[i]!, 0.36], [xs[i + 1]!, front[i + 1]!, 0.36], [xs[i + 1]!, ridge[i + 1]!, 0.02], [xs[i]!, ridge[i]!, 0.02], k);
-      cloth(m, [xs[i + 1]!, -0.03, -0.34], [xs[i]!, -0.03, -0.34], [xs[i]!, ridge[i]!, 0.02], [xs[i + 1]!, ridge[i + 1]!, 0.02], tint(k, 0.92));
-    }
-    for (const x of xs.slice(1, 3)) { m.branch([x, -0.05, 0.02], [x, 0.47, 0.02], 0.012, 0.012, TIMBER); m.branch([x, -0.05, 0.35], [x, 0.31, 0.35], 0.01, 0.01, TIMBER); }
-    for (const x of [-0.44, 0.44]) { m.branch([x, 0.2, 0.36], [x * 1.13, 0, 0.44], 0.004, 0.004, c('#c9b083'), 3); m.branch([x, -0.04, 0.02], [x, 0.3, 0.02], 0.01, 0.01, TIMBER); }
-    m.box(0, 0.08, 0.5, 0.3, 0, 0.014, RUGS[(o.seed + 1) % RUGS.length]!);
-    for (const x of [-0.15, 0.13]) m.box(x, -0.06, 0.13, 0.09, 0.014, 0.065, RUGS[(o.seed + 3) % RUGS.length]!);
   },
   pokryvky(m, o) {
     // Dvě až tři lůžka z dek, u hlavy ranec, vedle nich výstroj.

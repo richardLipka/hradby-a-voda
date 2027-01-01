@@ -1,4 +1,5 @@
-import type { CoverKind } from '../rules';
+import type { CoverKind, ShipRule } from '../rules';
+import type { Chore } from './chores';
 import type { Place } from './holders';
 
 /** Co musí mapa o postavách prozradit, aby se s nimi dalo velet a bojovat. Rovná mapa i křivá síť mají každá své vlastní provedení. */
@@ -10,7 +11,33 @@ export interface Seat extends At { look?: [number, number] }
 /** Zábrana u postavy; dir ukazuje od postavy k ní, bez něj kryje dokola. gap = skutečný odstup, když není obvyklý. */
 export interface Cover { kind: CoverKind; dir?: [number, number]; gap?: number; /** Nejvyšší kryt, když není obvyklý. */ most?: number }
 
+/** Voda pod loděmi. Buňka = čtverec nebo buňka sítě na zemi; její číslo je zároveň uzel cesty v přízemí. */
+export interface Sea<U> {
+  /** Buňka pod místem, −1 = mimo mapu. */
+  cell(x: number, y: number): number;
+  /** Počet buněk; uzel cesty v patře je buňka + patro × count. */
+  count: number;
+  center(cell: number): [number, number];
+  /** Buňky, které přiléhají stranou, ať je na nich cokoli. */
+  around(cell: number): readonly number[];
+  /** Hloubka vody, ve které loď propluje; 0 na souši, u stavby, u mola a pod mostem, pod který se nevejde. */
+  depth(x: number, y: number, ship: Pick<ShipRule, 'tall' | 'beam'>): number;
+  /** Výška hladiny, na souši výška země. */
+  level(x: number, y: number): number;
+  /** Dá se tu vystoupit? */
+  land(cell: number): boolean;
+  pier(cell: number): boolean;
+  /** Položí loď na hladinu nebo člověka na palubu; look null = dívá se dál, kam chce. */
+  float(u: U, x: number, y: number, h: number, look: readonly [number, number] | null): void;
+  /** Vysadí člověka z paluby na buňku; false = nemá tam místo. */
+  ashore(u: U, cell: number): boolean;
+  /** Visí ještě nad vodou, i když už na žádné lodi není? */
+  adrift(u: U): boolean;
+}
+
 export interface Battlefield<U extends Fighter> {
+  /** Bez ní se na mapě neplaví. */
+  sea?: Sea<U>;
   people(): readonly U[];
   /** Budova, ve které nebo na které postava je; null = venku nebo jen prochází. */
   place(u: U): Place | null;
@@ -29,6 +56,18 @@ export interface Battlefield<U extends Fighter> {
   ignite(x: number, y: number): void;
   /** Hoří v místě něco? */
   alight?(x: number, y: number): boolean;
+  /** Hořící buňky. */
+  fires?(): number[];
+  /** Vychrstne na buňku kbelík vody; true = uhasil ji. */
+  douse?(cell: number): boolean;
+  /** Dá se v uzlu nabrat voda: z řeky nebo jezera vedle, ze studny či kašny? */
+  wet?(node: number): boolean;
+  /** Co v uzlu na zemi roste a jestli se tam dá jít po pěšinách; null = nic, co by šlo zničit. */
+  crop?(node: number): { kind: string; paths: boolean } | null;
+  /** Pošlape úrodu v uzlu o tolik průchodů. */
+  trample?(node: number, passes: number): void;
+  /** Cesta k nejbližšímu uzlu, který splní goal; null = nevede. */
+  nearest?(u: U, goal: (node: number) => boolean): number[] | null;
   /** Jak silně prší. */
   rain?(): number;
 
@@ -89,8 +128,12 @@ export interface Soldier {
   /** Ustupuje čelem k soupeři, nebo utíká; cover = zastavil se a kryje ostatní. */ retreat?: 'withdraw' | 'flee'; cover?: boolean;
   /** Místo, na které má střílet, ať tam někdo je, nebo ne. */ spot?: At;
   /** Který stroj obsluhuje a jestli už u něj je. */ crew?: number; manning?: boolean;
+  /** Na které lodi je, na kterém místě paluby stojí a jak dlouho už naskakuje. */ aboard?: number; deck?: number; hop?: number;
+  /** Na kterou loď jde. */ boards?: number;
   /** Kde byl minule, kam se hýbe a kolik čtverců už ujel bez zastavení. */ last?: At; way?: [number, number]; dash?: number;
   /** Kolik sekund je ještě otrávený a kolik životů za sekundu ho to stojí. */ sick?: number; harm?: number;
+  /** Co má na práci: hasí, nebo drancuje. */ chore?: Chore;
+  /** Uzel, ve kterém byl v minulém kroku; podle něj se pozná průchod polem. */ cell?: number;
   /** Kdy zase hledá cíl. */ next: number;
 }
 export const recruit = (side: number, hp: number): Soldier => ({ side, hp, rank: 1, xp: 0, orders: 0, phase: 'load', wait: 0, alert: 0, still: 0, next: 0 });

@@ -1,4 +1,7 @@
+import { terraced } from '../fieldItems';
 import { climbSpot } from '../climbs';
+import { SIDES } from '../houses';
+import { pierAt } from '../edges';
 import { spotOf } from '../homes';
 import { type Floor, postsAt } from '../posts';
 import type { Unit, World } from '../world';
@@ -13,8 +16,21 @@ export function worldField(w: World): Battlefield<Unit> {
   const height = (floor: Floor, x: number, y: number): number => w.unitHeight({ up: floor > 0, roof: floor === 2, path: [], post: 0 } as unknown as Unit, x, y);
   let known: { key: string; seats: Map<number, Seat[] | null>; covers: Map<string, Cover[]> } | null = null;
   /** Místa a zábrany se mění jen se stavbami a terénem. */
-  const memory = (): NonNullable<typeof known> => { const key = `${w.rev.structures},${w.rev.terrain},${w.rev.trees}`; return known?.key === key ? known : (known = { key, seats: new Map(), covers: new Map() }); };
+  const memory = (): NonNullable<typeof known> => { const key = `${w.rev.structures},${w.rev.terrain},${w.rev.trees},${w.rev.clutter}`; return known?.key === key ? known : (known = { key, seats: new Map(), covers: new Map() }); };
   return {
+    sea: {
+      cell: (x, y) => (w.isLand(Math.floor(x), Math.floor(y)) ? w.tile(Math.floor(x), Math.floor(y)) : -1),
+      get count() { return w.w * w.h; },
+      center: (t) => [(t % w.w) + 0.5, Math.floor(t / w.w) + 0.5],
+      around: (t) => { const [x, y] = [t % w.w, Math.floor(t / w.w)]; return SIDES.flatMap(([dx, dy]) => (w.isLand(x + dx, y + dy) ? [w.tile(x + dx, y + dy)] : [])); },
+      depth: (x, y, ship) => w.sailDepth(x, y, ship),
+      level: (x, y) => w.ground(x, y) + w.depthAt(x, y),
+      land: (t) => !w.structures[t] && w.walkable(t % w.w, Math.floor(t / w.w), 0.25),
+      pier: (t) => pierAt(w, t % w.w, Math.floor(t / w.w)) !== null,
+      float: (u, x, y, h, look) => w.float(u, x, y, h, look),
+      ashore: (u, t) => w.ashore(u, t),
+      adrift: (u) => u.afloat !== undefined,
+    },
     people: () => w.units,
     place: (u) => placeOf(w, u),
     at(u) {
@@ -36,10 +52,16 @@ export function worldField(w: World): Battlefield<Unit> {
     face(u, dx, dy) { const d = Math.hypot(dx, dy); if (d > 0) u.heading = [dx / d, dy / d]; },
     ignite: (x, y) => w.catchFire(x, y),
     alight: (x, y) => w.fire !== null && w.fire.burning > 0 && w.fire.alight(w.tile(Math.floor(x), Math.floor(y))),
+    fires: () => w.fire?.cellsAlight ?? [],
+    douse: (t) => w.splash(t),
+    wet: (node) => { const [x, y, f] = split(node); return f === 0 && w.wetAt(x, y); },
+    crop: (node) => { const kind = node < w.w * w.h ? w.cropLeft(node) : null; return kind === null ? null : { kind, paths: terraced(w.rules.clutter.crops[kind]!) }; },
+    trample: (node, n) => w.trample(node, n),
+    nearest: (u, goal) => w.route(u, goal, -1, -1),
     rain: () => w.wetness,
     node: (u) => w.nodeOf(u),
     stand(u) {
-      if (u.home || u.job.type === 'gather' || u.job.type === 'enter') return null;
+      if (u.home || u.afloat !== undefined || u.job.type === 'gather' || u.job.type === 'enter') return null;
       const end = u.path[u.path.length - 1];
       return end === undefined ? { node: w.nodeOf(u), seat: u.seat ?? (u.post !== undefined && u.post >= 0 ? u.post : undefined) } : { node: end, seat: u.seat };
     },

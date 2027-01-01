@@ -1,6 +1,7 @@
-import type { CombatRules, LoadRule, RankRule, Rules } from '../rules';
+import { type CombatRules, type LoadRule, type RankRule, type Rules, timber } from '../rules';
 import { behaviorOf } from '../../units';
 import { hash } from '../hash';
+import type { Splash } from './chores';
 import { type At, type Battlefield, type Cover, type Fighter, FLAME, has, HOLD_FIRE, LINE, type Soldier, STAY } from './field';
 import type { Place } from './holders';
 import { bend, beneath, chance, CHEST, cover, clear, EYE, inView, type Reach, within, wound } from './shooting';
@@ -33,6 +34,8 @@ const BACKING = 0.6;
 const SALVO = 8;
 /** Obsluha stroje se jen brání. */
 const MANNING: readonly Act[] = [(b, m, dt) => fight(b, m, dt)];
+/** Z paluby se nikam nevybíhá. */
+const ABOARD: readonly Act[] = [(b, m, dt) => fight(b, m, dt), (b, m, dt) => shoot(b, m, dt)];
 /** Jak daleko od stroje ještě zápalný šíp chytne a o kolik radši na něj lučištník se zápalnými šípy míří. */
 const [SINGE, LURE] = [0.4, 4];
 /** O kolik výš sedí jezdec. */
@@ -43,6 +46,8 @@ const CROWD = 2;
 /** Náraz nájezdu, aby ho šlo nakreslit. */
 export interface Crash { at: At; age: number; /** Zarazila ho řada kopí. */ stopped: boolean }
 const DUST = 0.6;
+/** Jak dlouho letí a stříká voda z kbelíku. */
+const SPLASH = 0.8;
 /** Smradlavý mrak nad mrtvou krávou. */
 export interface Cloud { at: At; age: number; foul: NonNullable<LoadRule['foul']> }
 /** Hořící stroj, aby ho šlo nakreslit; level je síla ohně od 0 do 1. */
@@ -90,6 +95,8 @@ export class Battle<U extends Fighter> {
     const range = rank.range * k.range;
     return { ...rank, range, far: range * (shot.far ?? 1), least: shot.least ?? 0, reload: rank.reload * k.reload };
   }
+  /** Voda vychrstnutá z kbelíků. */
+  splashes: Splash[] = [];
   get combat(): CombatRules { return this.rules().combat; }
   /** Má před sebou postavenou pavézu? */
   shielded(u: U): boolean { const m = this.men.get(u.id); return m !== undefined && this.pavise(m); }
@@ -98,7 +105,11 @@ export class Battle<U extends Fighter> {
   /** Krčí se za zubem nebo zídkou, než nabije. */
   crouched(u: U): boolean { const m = this.men.get(u.id); return m !== undefined && m.still && m.at !== null && m.s.alert > 0 && !m.s.stab && m.s.phase === 'load' && (this.wall(m).length > 0 || this.pavise(m)); }
   private pavise(m: Man<U>): boolean { return m.still && m.s.still > 1.5 && m.s.alert > 0 && m.s.look !== undefined && this.can(m, 'paveza') && this.wall(m).length === 0 && this.field.place(m.u) === null; }
-  private wall(m: Man<U>): readonly Cover[] { return m.covers ??= this.field.covers(m.u); }
+  /** Jak dobře kryje bok lodi; řekne fleet.ts. */
+  rail: (u: U) => number = () => 0;
+  /** Lana uvázaných lodí, aby je šlo nakreslit. */
+  ropes: [At, At][] = [];
+  private wall(m: Man<U>): readonly Cover[] { return m.covers ??= m.s.aboard === undefined ? this.field.covers(m.u) : [{ kind: 'zabradli', most: this.rail(m.u) }]; }
   private coversOf(m: Man<U>): readonly Cover[] {
     if (this.pavise(m)) return [{ kind: 'paveza', dir: m.s.look! }];
     const own = m.rank?.shield;
@@ -128,7 +139,9 @@ export class Battle<U extends Fighter> {
     /** Na určené místo se střílí, i když na mapě žádný soupeř není. */
     const busy = sides.size > 1 || [...men.values()].some(({ s }) => s.spot !== undefined);
     if (busy) for (const m of men.values()) { m.at = this.field.at(m.u); this.ride(m); }
-    this.active = this.shots.length > 0 || this.crashes.length > 0;
+    for (const o of this.splashes) o.age += dt;
+    this.splashes = this.splashes.filter((o) => o.age < SPLASH);
+    this.active = this.shots.length > 0 || this.crashes.length > 0 || this.splashes.length > 0;
     for (const c of this.crashes) c.age += dt;
     this.crashes = this.crashes.filter((c) => c.age < DUST);
     this.fly(dt);
@@ -144,7 +157,7 @@ export class Battle<U extends Fighter> {
     for (const m of list) {
       if (m.s.hp <= 0) continue;
       if (m.s.target !== undefined && !men.has(m.s.target)) delete m.s.target;
-      for (const act of m.s.crew !== undefined ? MANNING : m.s.retreat ? this.backing(m) : m.behavior.acts) if (act(this, m, dt)) break;
+      for (const act of m.s.crew !== undefined ? MANNING : m.s.aboard !== undefined ? ABOARD : m.s.chore ? [fight] : m.s.retreat ? this.backing(m) : m.behavior.acts) if (act(this, m, dt)) break;
     }
     for (const { s } of list) if (s.phase !== 'load' || s.stab || s.own) this.active = true;
     if (this.brawlers.size > 0) this.active = true;
@@ -157,7 +170,7 @@ export class Battle<U extends Fighter> {
     this.clouds = this.clouds.filter((c) => c.age < c.foul.last);
     for (const m of this.men.values()) {
       const { s } = m;
-      if (m.rule.engine || s.hp <= 0 || (this.clouds.length === 0 && s.sick === undefined)) continue;
+      if (m.rule.engine || m.rule.ship || s.hp <= 0 || (this.clouds.length === 0 && s.sick === undefined)) continue;
       const at = this.field.at(m.u);
       const c = at && this.clouds.find((o) => Math.abs(o.at.h - at.h) < 1 && Math.hypot(o.at.x - at.x, o.at.y - at.y) <= o.foul.radius);
       if (c) { s.sick = c.foul.sick; s.harm = c.foul.harm; }
@@ -404,7 +417,7 @@ export class Battle<U extends Fighter> {
       const d = Math.hypot(foe.at!.x - m.at!.x, foe.at!.y - m.at!.y);
       if (!within(rank, m.at!, foe.at!) || (d > near && foe.u.id !== m.s.target) || beneath(combat, m.at!, foe.at!) || !inView(combat, own, m.at!, foe.at!)) continue;
       const p = chance(combat, rank, m.at!, foe.at!, this.coversOf(foe), foe.s.phase === 'aim', { lead });
-      const hit = wound(combat, rank.damage, rank.pierce, foe.rank?.armor ?? 0) * (m.rule.against?.[foe.rule.role] ?? 1) * (flame && foe.rule.engine && !this.ablaze(foe.u) ? LURE : 1);
+      const hit = wound(combat, rank.damage, rank.pierce, foe.rank?.armor ?? 0) * (m.rule.against?.[foe.rule.role] ?? 1) * (flame && timber(foe.rule) && !this.ablaze(foe.u) ? LURE : 1);
       const done = (planned.get(foe.u.id) ?? 0) >= foe.s.hp;
       goals.push({ foe, score: foe.u.id === m.s.target ? 1e6 : p * Math.min(hit, foe.s.hp) * (hit >= foe.s.hp ? 1.5 : 1) * (done ? 0.2 : 1) });
     }
@@ -529,8 +542,8 @@ export class Battle<U extends Fighter> {
     const { shooting, blaze } = this.combat;
     if (hash(o.id, o.by, 7) < (o.fire ?? shooting.kindle * o.flame)) this.field.ignite(o.to.x, o.to.y);
     const hit = o.hit === null ? undefined : this.men.get(o.hit);
-    const m = hit ?? [...this.men.values()].find((e) => e.rule.engine && e.at && Math.hypot(e.at.x - o.to.x, e.at.y - o.to.y) < (o.splash ?? SINGE) && o.to.h - e.at.h < e.rule.engine.tall);
-    if (m?.rule.engine && m.s.hp > 0) this.singe(m.u, hash(o.id, o.by, 8), o.fire === undefined ? blaze.hit * o.flame : o.fire * 0.4);
+    const m = hit ?? [...this.men.values()].find((e) => e.at && Math.hypot(e.at.x - o.to.x, e.at.y - o.to.y) < (o.splash ?? SINGE) + (e.rule.ship?.beam ?? 0) / 2 && o.to.h - e.at.h < (timber(e.rule) ?? -1));
+    if (m && timber(m.rule) && m.s.hp > 0) this.singe(m.u, hash(o.id, o.by, 8), o.fire === undefined ? blaze.hit * o.flame : o.fire * 0.4);
   }
   /** Šipka projde a zasáhne ještě toho, kdo stojí těsně za prvním. */
   private behind(o: Shot, first: Man<U>, by: Fighter | null): void {

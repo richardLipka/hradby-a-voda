@@ -88,6 +88,10 @@ Současnou vlhkost trávy ukazuje nástroj Oheň v části Tipy a pravidla.
 
 Do kopce se oheň šíří rychleji, z kopce pomaleji. Voda na buňce ho uhasí hned.
 
+## Kbelík vody
+
+Jeden kbelík uhasí celou buňku se šancí `chance − spread · (hořlavost − usual) + damp · déšť`, nejméně `least` a nejvýš `most` (`bucket` ve `fire.json`). Hořlavost je `ignite` nejhořlavější věci, která v buňce zrovna hoří. Obyčejná tráva tak vychází na 50 %, sláma a suché dřevo hůř, kámen a déšť líp. Uhašená buňka `wet` sekund znovu nechytne. `wells` jsou věci, ze kterých se dá nabrat.
+
 ## Následky
 
 | Co hořelo | Co zbude |
@@ -148,6 +152,7 @@ Soused v tabulkách hoří od začátku celý, tedy vnitřek i střecha.
 | aby oheň snáz přeskočil ulici | zvyš `embers.chance` nebo `roofs.tiles.embers` |
 | aby lesy hořely míň | sniž `plants.conifer.ignite` a `pass.trees.trees` |
 | delší požáry domů | zvyš `burn` u `roofs`, `interior` a `ruin` |
+| účinnější kbelíky | zvyš `bucket.chance` nebo `bucket.wet` |
 | účinnější déšť | sniž `resist` nebo `soakSeconds` |
 | všechno pomalejší | sniž `spread`, ale jen po malých krocích, slabší ohně by zhasly |
 

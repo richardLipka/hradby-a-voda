@@ -95,7 +95,7 @@ export function enlarge(m: MapFile, { west, north, east, south }: Margins): MapF
     ...m, width, height, levels, ...(m.fire ? { fire: remapFire(m.fire, tile) } : {}),
     ...without({
       soils: rows(m.soils, null), roads: rows(m.roads, '.'), fields: rows(m.fields, '.'), mosaics: m.mosaics?.map((o) => ({ ...o, tiles: o.tiles.map(tile) })),
-      quays: m.quays && triples(m.quays), stairs: m.stairs && triples(m.stairs), clutter: kinds(m.clutter), fences: kinds(m.fences),
+      quays: m.quays && triples(m.quays), stairs: m.stairs && triples(m.stairs), worn: m.worn && triples(m.worn), ashes: kinds(m.ashes), clutter: kinds(m.clutter), fences: kinds(m.fences),
       furnish: m.furnish?.map((f) => ({ ...f, x0: f.x0 + west, x1: f.x1 + west, y0: f.y0 + north, y1: f.y1 + north })), water: move(m.water), waterDepth,
       fires: move(m.fires), sources: move(m.sources), lakes: move(m.lakes), structures: move(m.structures), bridges: move(m.bridges), forest: move(m.forest), trees: move(m.trees), rocks: move(m.rocks), units: move(m.units),
     }),

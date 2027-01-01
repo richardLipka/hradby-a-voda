@@ -4,6 +4,7 @@ import { type Edge, edgeAbove, edgeOf, footOf, PIER_HALF, pierAt } from '../sim/
 import { rampartProblem, rampartSpot } from '../sim/ramparts';
 import { roadAt } from '../sim/roads';
 import { courtyards, houseStyle, SIDES } from '../sim/houses';
+import { runOf, tentsMeet } from '../sim/camp';
 import { type Stair, stairOf } from '../sim/stairs';
 import { climbOf } from '../sim/climbs';
 import { climbModel } from './climbModel';
@@ -93,6 +94,8 @@ export class ClutterView {
   /** Trojúhelníky, od kterých se odráží hráč na procházce; pole mezi ně nepatří. */
   get solid(): Float32Array[] { return [...this.chunks.values()].map((c) => c.solid.position); }
 
+  private wornSeen = 0;
+  private wornAt = -9;
   update(time = 0): void {
     const { world: w } = this;
     const { clutter, terrain, structures, roads } = w.rev;
@@ -100,7 +103,10 @@ export class ClutterView {
     this.flicker(time);
     this.jets.update(time);
     const key = [clutter, terrain, structures, roads, this.levelRev, w.climate.season].join();
-    if (key === this.seen) return;
+    // Pošlapaná pole se překreslují nejvýš dvakrát za vteřinu, za pochodu se mění pořád.
+    if (key === this.seen && (w.rev.worn === this.wornSeen || Math.abs(time - this.wornAt) < 0.5)) return;
+    this.wornSeen = w.rev.worn;
+    this.wornAt = time;
     this.seen = key;
     this.kindle();
     // Co je v kterém kusu; podle toho se pozná, jestli se v něm něco změnilo.
@@ -126,7 +132,7 @@ export class ClutterView {
         const s = w.structureAt(x, y);
         near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof, s.gallery, s.inner].join()) : '');
       }
-      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (w.rules.clutter.items[kind]?.cut ? JSON.stringify(w.stairs.get(Math.floor(i / SLOTS))) : pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}${terraces.sign(t)}`).join()}`;
+      const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (w.rules.clutter.items[kind]?.cut ? JSON.stringify(w.stairs.get(Math.floor(i / SLOTS))) : pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}~${w.worn.get(t) ?? 0}${terraces.sign(t)}`).join()}`;
       const old = this.chunks.get(k);
       if (old?.key === sign) continue;
       const solid = new MeshBuilder();
@@ -135,10 +141,10 @@ export class ClutterView {
       for (const [e, kind] of l.fences) placeFence(solid, w, e, kind);
       for (const t of l.fields) {
         const [x, y] = [t % w.w, Math.floor(t / w.w)];
-        const crop = w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!;
+        const crop = w.cropAt(t);
         if (terraced(crop) || plotOf(w, x, y).slope) { plantVineyard(soft, w, x, y, crop, w.climate.season, t); continue; }
         const one = new MeshBuilder();
-        cropModel(one, w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!, w.climate.season, t);
+        cropModel(one, w.cropAt(t), w.climate.season, t);
         soft.stamp(one, x + 0.5, 0, y + 0.5, plotOf(w, x, y).axis ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
       }
       const part = solid.part();
@@ -173,10 +179,10 @@ function pieces(w: World, o: { items: readonly [number, string][]; fences: reado
   for (const [k, kind] of o.items) if (!w.rules.clutter.items[kind]?.roof) placeItem(solid, w, k, kind, pools.get(k), levelOf(Math.floor(k / SLOTS)), true);
   for (const [e, kind] of o.fences) placeFence(solid, w, e, kind);
   for (const t of o.fields) {
-    const crop = w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!;
+    const crop = w.cropAt(t);
     if (terraced(crop) || plotOf(w, t % w.w, Math.floor(t / w.w)).slope) { plantVineyard(soft, w, t % w.w, Math.floor(t / w.w), crop, w.climate.season, t); continue; }
     const one = new MeshBuilder();
-    cropModel(one, w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!, w.climate.season, t);
+    cropModel(one, w.cropAt(t), w.climate.season, t);
     soft.stamp(one, (t % w.w) + 0.5, 0, Math.floor(t / w.w) + 0.5, (plotOf(w, t % w.w, Math.floor(t / w.w)).axis + (o.terraces?.cell(t).rot ?? 0)) % 2 ? Math.PI / 2 : 0, 1, (px, pz) => w.ground(px, pz));
   }
   return { solid, soft, fires: o.items.flatMap(([k, kind]) => firesOf(w, k, kind, levels.get(Math.floor(k / SLOTS)))) };
@@ -219,7 +225,9 @@ export function poolsOf(w: World, clutter: ReadonlyMap<number, string>, level: (
   for (const [key, kind] of clutter) if (key % SLOTS >= CENTER && w.rules.clutter.items[kind]?.joins) kinds.set(Math.floor(key / SLOTS), { key, kind });
   const high = (x: number, y: number): number => w.ground(x + 0.5, y + 0.5);
   const arbor = (t: number): boolean => w.rules.clutter.items[kinds.get(t)?.kind ?? '']?.arbor === true;
-  const same = (x: number, y: number, i: number, j: number): boolean => w.isLand(i, j) && arbor(w.tile(x, y)) ? arbor(w.tile(i, j)) && Math.abs(high(i, j) - high(x, y)) < 0.7 : w.isLand(i, j) && kinds.get(w.tile(i, j))?.kind === kinds.get(w.tile(x, y))!.kind && (w.rules.clutter.items[kinds.get(w.tile(x, y))!.kind]!.water ? Math.abs(level(w.tile(i, j)) - level(w.tile(x, y))) < 0.2 : Math.abs(high(i, j) - high(x, y)) < 0.02);
+  const tent = (x: number, y: number, i: number, j: number): boolean => { const [a, b] = [kinds.get(w.tile(x, y))!, kinds.get(w.tile(i, j))]; const r = w.rules.clutter.items[a.kind]!; return !r.tent || r.tent === 'any' || (b !== undefined && tentsMeet(r, a.key % SLOTS, b.key % SLOTS, i !== x ? 0 : 1)); };
+  const same = (x: number, y: number, i: number, j: number): boolean => level_(x, y, i, j) && tent(x, y, i, j);
+  const level_ = (x: number, y: number, i: number, j: number): boolean => w.isLand(i, j) && arbor(w.tile(x, y)) ? arbor(w.tile(i, j)) && Math.abs(high(i, j) - high(x, y)) < 0.7 : w.isLand(i, j) && kinds.get(w.tile(i, j))?.kind === kinds.get(w.tile(x, y))!.kind && (w.rules.clutter.items[kinds.get(w.tile(x, y))!.kind]!.water ? Math.abs(level(w.tile(i, j)) - level(w.tile(x, y))) < 0.2 : Math.abs(high(i, j) - high(x, y)) < 0.02);
   const seen = new Set<number>();
   for (const start of [...kinds.keys()].sort((a, b) => a - b)) {
     if (seen.has(start)) continue;
@@ -249,6 +257,8 @@ export function poolsOf(w: World, clutter: ReadonlyMap<number, string>, level: (
       // Na břeh vede jediná lávka, nejraději k cestě.
       const lead = sides.filter((s) => !w.structureAt(s.i, s.j) && w.depthAt(s.i + 0.5, s.j + 0.5) < 0.06 && Math.abs(high(s.i, s.j) - level(start)) < 0.7).sort((s, o) => Number(roadAt(w, o.i, o.j)) - Number(roadAt(w, s.i, s.j)))[0];
       if (lead) lead.p.bank = lead.d;
+    } else if (w.rules.clutter.items[first.kind]!.tent && w.rules.clutter.items[first.kind]!.tent !== 'any') {
+      for (const [x, y] of part) { const { key, kind } = kinds.get(w.tile(x, y))!; const d = runOf(w.rules.clutter.items[kind]!, key % SLOTS); const p = out.get(key)!; p.run = { ahead: p.joins[d]!, behind: p.joins[(d + 2) % 4]! }; }
     } else {
       // Vchod do stanu míří k cestě, jinak na jih, a co nejblíž ke středu.
       const cost = (s: (typeof sides)[number]): number => Math.hypot(s.x + 0.5 - x0 - a / 2, s.y + 0.5 - y0 - b / 2) - (roadAt(w, s.i, s.j) ? 6 : 0) - (s.d === 1 ? 2 : 0) + (w.structureAt(s.i, s.j) ? 9 : 0);
@@ -306,7 +316,7 @@ function placeItem(m: MeshBuilder, w: World, key: number, kind: string, pool: Po
   }
   const quay = !edge ? undefined : edge.pier === 'molo_prkna' ? 'wood' as const : edge.pier || landAt(w, edge.x, edge.y) === 'poust' ? 'sand' as const : 'stone' as const;
   const one = modelOf(kind, { seed: key % 9973, season: w.climate.season, pool, cold, ...(edge ? { quay, foot: (foot ?? footOf(w, edge)) - edge.deck, room: edge.pier ? 2 * PIER_HALF : 0.92 } : {}) });
-  m.stamp(one, at[0], w.rules.clutter.items[kind]?.water ? pool?.level ?? level : at[1], at[2], pool ? 0 : turn);
+  m.stamp(one, at[0], w.rules.clutter.items[kind]?.water ? pool?.level ?? level : at[1], at[2], pool && !pool.run ? 0 : turn);
 }
 const fenced = (w: World, x: number, y: number, d: number): boolean => w.fences.has(w.tile(x + Math.min(0, SIDES[d]![0]), y + Math.min(0, SIDES[d]![1])) * 2 + (d % 2));
 

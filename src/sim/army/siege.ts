@@ -113,7 +113,7 @@ export class Siege<U extends Fighter> {
     const side = this.soldier(u).side;
     const able = this.field.people().flatMap((o) => {
       const [s, rule] = [this.soldier(o), this.rule(o)];
-      if (!rule.ranks || rule.mounted || s.side !== side || s.hp <= 0 || s.crew !== undefined || this.battle.brawlers.has(o.id)) return [];
+      if (!rule.ranks || rule.mounted || s.side !== side || s.hp <= 0 || s.crew !== undefined || s.aboard !== undefined || this.battle.brawlers.has(o.id)) return [];
       const d = gap(this.where(o), me);
       if (!first.has(o.id) && (d > CALL || s.alert > 3 || this.field.stand(o) === null)) return [];
       return [{ o, d: d - (first.has(o.id) ? 99 : 0) + (rule.shot ? 4 : 0) }];
@@ -351,6 +351,9 @@ export class Siege<U extends Fighter> {
 
   note(u: Fighter): { rig: RigNote } | { crew: number } | null {
     if (this.engine(u)) { const r = this.rigs.get(u.id); const d = r?.dock; return { rig: { tag: u.id, ...(d ? { dock: [d.from, d.to] } : {}), ...(r && r.wait > 0.05 ? { wait: Math.round(r.wait * 10) / 10 } : {}), ...(r?.load ? { load: r.load } : {}), ...(r?.fire ? { fire: Math.round(r.fire * 100) / 100 } : {}) } }; }
+    // Než se udělá první krok, platí, co stálo v souboru.
+    const hold = this.waiting.find(([id]) => id === u.id);
+    if (hold) return { crew: this.tags.get(hold[1]) ?? hold[1] };
     const { crew } = this.soldier(u);
     return crew === undefined ? null : { crew };
   }

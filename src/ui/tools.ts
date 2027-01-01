@@ -1,3 +1,4 @@
+import type { Camp } from '../sim/camp';
 import type { Mosaic } from '../sim/mosaic';
 import type { Merlon } from '../sim/walls';
 import type { CutExtra, CutLook, DoorKind, VineKind } from '../sim/houses';
@@ -13,8 +14,8 @@ export interface ToolInfo { id: ToolId; name: string; key: string; hint: string;
 
 export const TOOLS: ToolInfo[] = [
   { id: 'inspect', name: 'Vybrat', key: 'I', hint: 'Klikni na cokoli na mapě: dům, věž, hradbu, most, pramen, strom, lavičku nebo nábřeží. Ukáže se, co to je, a co na tom jde změnit.', more: 'Klávesa Delete vybranou věc smaže, Esc výběr zruší. Pravé tlačítko dál posílá dělníka.' },
-  { id: 'unit', name: 'Postavy', key: '1', hint: 'Dělníci, střelci, šermíři, kopiníci, jízda a obléhací stroje. Klikni na zem, plochou střechu nebo ochoz a postava tam dojde, klikni na strom nebo skálu a dělník začne těžit, klikni na dům a vejde dovnitř. V panelu přepneš na rozmisťování nových. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.', more: 'Klik na postavu vybere celý její pluk nebo oddíl, Shift a tažení všechny v obdélníku. Lišta dole z nich udělá pluk, nastaví formaci a dává povely. Tažením myši určíš, kam se oddíl postaví čelem, klik na soupeře znamená útok. Znepřátelené strany na sebe zblízka útočí samy. Jízda poráží střelce a šermíře, kopiníci jízdu, šermíři střelce a střelci kopiníky.' },
-  { id: 'house', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením postavíš nebo zvedneš celý obdélník, pravé tlačítko domy bourá.', more: 'Tah začatý na volném místě jen staví, tah začatý na domě jen přidává podlaží. Pravý klik smaže to, co je pod myší, pravý tah strhne v obdélníku jedno podlaží. Mapa se posouvá klávesami W A S D nebo pravým tlačítkem se Shiftem. Esc tah zruší.' },
+  { id: 'unit', name: 'Postavy', key: '1', hint: 'Dělníci, střelci, šermíři, kopiníci, jízda, obléhací stroje a lodě. Klikni na zem, plochou střechu nebo ochoz a postava tam dojde, klikni na strom nebo skálu a dělník začne těžit, klikni na dům a vejde dovnitř. V panelu přepneš na rozmisťování nových. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.', more: 'Klik na postavu vybere celý její pluk nebo oddíl, Shift a tažení všechny v obdélníku. Lišta dole z nich udělá pluk, nastaví formaci a dává povely. Tažením myši určíš, kam se oddíl postaví čelem, klik na soupeře znamená útok. Znepřátelené strany na sebe zblízka útočí samy. Jízda poráží střelce a šermíře, kopiníci jízdu, šermíři střelce a střelci kopiníky.' },
+  { id: 'house', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením postavíš nebo zvedneš celý obdélník, pravé tlačítko domy bourá. Mezi zástavbou je i gotický a islámský tábor.', more: 'Tah začatý na volném místě jen staví, tah začatý na domě jen přidává podlaží. Pravý klik smaže to, co je pod myší, pravý tah strhne v obdélníku jedno podlaží. Mapa se posouvá klávesami W A S D nebo pravým tlačítkem se Shiftem. Esc tah zruší.' },
   { id: 'door', name: 'Dveře a okna', key: 'O', hint: 'Klikni na zeď domu a dostane tam dveře nebo okna, i v patře. Další klik na stejné místo vystřídá tvar, Alt + klik je zruší. Dům, který má dveře od tebe, si sám žádné další nepřidá. Zazdít se dají i okna.' },
   { id: 'loggia', name: 'Lodžie', key: 'N', hint: 'Klikni na blok domu, nad kterým je patro. Zeď zmizí a vznikne balkon dovnitř.', more: 'Patro nad lodžií ponesou podpěry. Dalším kliknutím se zase zazdí, nebo dostane jiný tvar, když jsi ho mezitím změnil.' },
   { id: 'tower', name: 'Věž', key: '3', hint: 'Věž postavená na hradbě ji pohltí. Pravým tlačítkem na hotové věži změníš materiál, tvar, střechu i vchod.', more: 'K ochozu dostane dveře, na zemi má vchod z volné strany.', netHint: 'Věž může stát v hradbě, na jejím konci i sama. Největší 2 × 2 potřebuje čtyři buňky kolem jednoho pravidelného rohu.' },
@@ -101,6 +102,14 @@ export interface ToolSettings {
   ruined: boolean;
   /** Zástavba a materiál podlaží ze souboru houses.json. */
   houseStyle: string;
+  /** Místo domů stany jednoho z táborů. */
+  camp: Camp | null;
+  campTent: string;
+  campMode: 'pitch' | 'equip' | 'tidy';
+  /** Natočení stanu po čtvrtinách, null = samo. */
+  campTurn: number | null;
+  /** Přidá kolem nových stanů i vybavení. */
+  campGear: boolean;
   houseMaterial: string;
   /** Vybavení: jedna věc, náhodně celá oblast, nebo oblast vyklidit. */
   clutterMode: 'one' | 'area' | 'clear';
@@ -156,6 +165,8 @@ export interface ToolSettings {
   unitRange: boolean;
   /** Další klik je cíl nájezdu jezdců. */
   unitCharge: boolean;
+  /** Další klik je pole, které mají vojáci vydrancovat. */
+  unitPlunder: boolean;
   /** Výběr mění celý úsek hradby, nábřeží nebo pole, ne jen jeden čtverec. */
   wholePart: boolean;
   /** Kde z dlažby vznikne nábřeží, a jeho úroveň; null = podle břehu. */

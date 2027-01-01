@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import type { Army, Fighter } from '../sim/army/army';
+import type { Chore } from '../sim/army/chores';
 import { has, LINE } from '../sim/army/field';
 import type { SideRule } from '../sim/rules';
 import { modelOf } from '../units/models';
-import { HIP, HOOVES, type Pose, SADDLE, UNIT_SCALE, type UnitShape } from './unitParts';
+import { MeshBuilder } from './meshBuilder';
+import { all, hex, HIP, HOOVES, type Pose, SADDLE, UNIT_SCALE, type UnitShape } from './unitParts';
 
 /** Figurka postavy: tělo v barvě strany, zbraň, kroužek vybraného, proužek životů a znak úrovně. */
-export interface Figure { root: THREE.Group; /** Tělo a zbraně; jezdec se v sedle otáčí a houpe. */ upper: THREE.Group; legs: THREE.Mesh[]; horse?: THREE.Mesh; gallop: number; /** Kolik toho kůň nakráčel. */ stride?: number; ring: THREE.Mesh; tool: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh; sign: THREE.Group; kind: string; side: number; rank: number; phase: number; floor: number; shape: UnitShape; torso: THREE.Mesh; nock?: THREE.Mesh; dagger?: THREE.Mesh; shield?: THREE.Mesh; pose: [number, number, number, number]; low: number }
+export interface Figure { root: THREE.Group; /** Tělo a zbraně; jezdec se v sedle otáčí a houpe. */ upper: THREE.Group; legs: THREE.Mesh[]; horse?: THREE.Mesh; gallop: number; /** Kolik toho kůň nakráčel. */ stride?: number; ring: THREE.Mesh; tool: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh; sign: THREE.Group; kind: string; side: number; rank: number; phase: number; floor: number; shape: UnitShape; torso: THREE.Mesh; nock?: THREE.Mesh; dagger?: THREE.Mesh; shield?: THREE.Mesh; /** Kbelík a v něm voda. */ pail?: THREE.Group; pose: [number, number, number, number]; low: number }
 
 const [BAR, LOW, MID, FULL] = [0.3, '#d4452f', '#e3a92c', '#6cbf4b'];
 /** Jak dlouho padlý leží, než zmizí. */
@@ -22,6 +24,8 @@ export class Figures {
   private readonly body: THREE.MeshLambertMaterial;
   private readonly depth: THREE.MeshDepthMaterial;
   private readonly ringMat: THREE.MeshBasicMaterial;
+  /** Obrys lodi trup zakrývá. */
+  private readonly shipRing: THREE.MeshBasicMaterial;
   private readonly back: THREE.MeshBasicMaterial;
   private readonly fills: THREE.MeshBasicMaterial[];
   private readonly ringShape = new THREE.RingGeometry(0.15, 0.19, 24).rotateX(-Math.PI / 2);
@@ -32,12 +36,14 @@ export class Figures {
   private readonly gold: THREE.MeshBasicMaterial;
   /** Ukázat úroveň a životy u všech, nejen u vybraných. */
   all = false;
+  private pail: [THREE.BufferGeometry, THREE.BufferGeometry] | null = null;
   private readonly spark = new THREE.OctahedronGeometry(0.02);
   private glows: { root: THREE.Group; age: number }[] = [];
   private falling: { root: THREE.Group; age: number; y: number }[] = [];
 
   constructor(private readonly sides: () => readonly SideRule[], prepare: <M extends THREE.Material>(m: M) => M = (m) => m) {
     this.body = prepare(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.shipRing = prepare(new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, opacity: 0.85, depthWrite: false }));
     this.depth = prepare(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
     this.ringMat = prepare(new THREE.MeshBasicMaterial({ color: '#ffe27a', depthTest: false, transparent: true, opacity: 0.8 }));
     this.back = prepare(new THREE.MeshBasicMaterial({ color: '#2a241c' }));
@@ -53,11 +59,11 @@ export class Figures {
     const part = (g: THREE.BufferGeometry): THREE.Mesh => { const m = new THREE.Mesh(g, this.body); m.castShadow = true; m.customDepthMaterial = this.depth; return m; };
     const tool = part(shape.tool);
     const more = (g?: THREE.BufferGeometry): THREE.Mesh | undefined => { if (!g) return undefined; const m = part(g); upper.add(m); return m; };
-    const ring = new THREE.Mesh(this.ringShape, this.ringMat);
+    const ring: THREE.Mesh = new THREE.Mesh(this.ringShape, shape.ship ? this.shipRing : this.ringMat);
     ring.position.y = 0.03;
     ring.renderOrder = 3;
     if (shape.mount) ring.scale.setScalar(1.65);
-    if (shape.wide) ring.geometry = this.wideRing;
+    if (shape.wide) { ring.geometry = shape.ship?.ring ?? this.wideRing; }
     const bar = new THREE.Group();
     const fill = new THREE.Mesh(this.fillShape, this.fills[2]!);
     fill.position.set(-BAR / 2, 0, 0.004);
@@ -82,6 +88,7 @@ export class Figures {
       for (const [x, z] of HOOVES) { const l = part(shape.hoof); l.position.set(x, HIP, z); root.add(l); legs.push(l); }
     }
     if (shape.wheel) for (const [x, z] of shape.axles!) { const l = part(shape.wheel); l.position.set(x, WHEEL(shape.wheel), z); root.add(l); legs.push(l); }
+    for (const [x, y, z] of shape.ship?.oars ?? []) { const l = part(shape.ship!.oar!); l.position.set(x, y, z); l.rotation.order = 'YXZ'; upper.add(l); legs.push(l); }
     const [nock, dagger, shield] = [more(shape.nock), more(shape.dagger), more(shape.shield)];
     if (nock) nock.visible = false;
     if (dagger) dagger.visible = false;
@@ -94,8 +101,12 @@ export class Figures {
   act<U extends Fighter>(f: Figure, army: Army<U>, u: U, working: boolean, moving: boolean, dt: number, time: number): boolean {
     const s = army.soldier(u);
     const { shape, pose } = f;
-    const stab = s.stab === true;
+    const chore = s.stab ? undefined : s.chore;
+    const stab = s.stab === true || (chore?.do === 'plunder' && chore.work > 0);
+    if (shape.ship) return this.sail(f, army, u, dt);
     if (shape.work) return this.engine(f, army, u, moving, dt);
+    if (chore?.do === 'douse') { this.carry(f, chore, moving, time + u.id); return true; }
+    if (f.pail?.visible) { f.pail.visible = false; f.tool.visible = true; }
     if (!army.fights(u)) { place(f.tool, shape.rest); f.tool.rotation.z = working || stab ? -0.7 + Math.sin(time * 9 + u.id) * 0.7 : 0; return working || stab; }
     const fast = moving && ((s.rush ?? 1) > 1 || s.drive === true || (s.own === true && s.dash !== undefined && s.dash > 0.5));
     const aiming = !stab && !moving && s.phase !== 'load';
@@ -130,6 +141,34 @@ export class Figures {
     return swinging || far > 0.01 || Math.abs(drop) > 0.01 || stab || s.phase !== 'load';
   }
 
+  /** Nese kbelík místo zbraně; u vody se pro ni sehne a u ohně ji vychrstne. */
+  private carry(f: Figure, { full, work }: Chore, moving: boolean, time: number): void {
+    f.pail ??= this.bucket(f.upper);
+    f.pail.visible = true;
+    f.tool.visible = false;
+    for (const o of [f.nock, f.dagger]) if (o) o.visible = false;
+    f.pail.children[1]!.visible = full === true;
+    const busy = !moving && work > 0;
+    // Nabírání je dřep s kbelíkem u země, vylévání rychlý rozmach dopředu.
+    const swing = busy && full ? Math.min(1, work / 0.5) : 0;
+    f.pail.position.set(0.1 + 0.12 * swing, busy && !full ? 0.02 + 0.03 * Math.sin(time * 5) : 0.09 + 0.16 * swing + (moving ? 0.012 * Math.sin(time * 14) : 0), 0.09);
+    f.pail.rotation.z = -1.5 * swing;
+  }
+  private bucket(upper: THREE.Group): THREE.Group {
+    if (!this.pail) {
+      const [b, w] = [new MeshBuilder(), new MeshBuilder()];
+      b.prism(0, 0, 9, 0.032, 0.045, 0, 0.085, all('#8a5c33'));
+      b.prism(0, 0, 9, 0.041, 0.043, 0.05, 0.062, all('#6f7780'));
+      for (const s of [-1, 1]) b.branch([0, 0.085, s * 0.042], [0, 0.15, 0], 0.005, 0.005, hex('#6f7780'));
+      w.prism(0, 0, 9, 0.04, 0.04, 0.078, 0.089, all('#4fa3d8'));
+      this.pail = [b.build(), w.build()];
+    }
+    const g = new THREE.Group();
+    for (const s of this.pail) { const m = new THREE.Mesh(s, this.body); m.castShadow = true; m.customDepthMaterial = this.depth; g.add(m); }
+    upper.add(g);
+    return g;
+  }
+
   /** Stroj: kola se točí, rameno, kláda nebo můstek se hýbe podle toho, co stroj právě dělá. */
   private engine<U extends Fighter>(f: Figure, army: Army<U>, u: U, moving: boolean, dt: number): boolean {
     const { shape, pose } = f;
@@ -147,6 +186,27 @@ export class Figures {
     return moving || far > 0.002 || now.beat < 3 || now.loaded < 1;
   }
 
+  /** Loď: vesla zabírají podle rychlosti, plachta se rozvine, když vypluje. Uvázaná loď má vesla složená podél boku. */
+  private sail<U extends Fighter>(f: Figure, army: Army<U>, u: U, dt: number): boolean {
+    const { pace, moored } = army.fleet.motion(u);
+    const k = 1 - Math.exp(-dt * 2.5);
+    const goal = moored && pace < 0.05 ? 0 : 1;
+    f.gallop += (goal - f.gallop) * k;
+    f.stride = (f.stride ?? 0) + dt * (1.2 + 4 * pace) * f.gallop;
+    const [t, out] = [f.stride, f.gallop];
+    for (const l of f.legs) {
+      const s = l.position.z > 0 ? 1 : -1;
+      // Složené veslo leží podél boku, při záběru je list ve vodě a zpátky jde vzduchem.
+      l.rotation.y = (s > 0 ? 0 : Math.PI) - s * ((1 - out) * 1.35 + out * (0.1 + 0.42 * Math.cos(t)));
+      l.rotation.x = (1 - out) * 0.06 + out * (0.3 - 0.26 * Math.max(0, Math.sin(t)));
+    }
+    f.tool.visible = f.shape.ship!.sail;
+    f.tool.position.set(f.shape.rest[0], f.shape.rest[1], f.shape.rest[2]);
+    f.tool.scale.set(0.5 + 0.5 * out, 0.1 + 0.9 * out, 1);
+    f.upper.rotation.x = Math.sin(t * 0.5) * 0.02 * out;
+    f.upper.rotation.z = Math.sin(t * 0.7) * 0.012 * out;
+    return Math.abs(goal - f.gallop) > 0.01 || pace > 0;
+  }
   /** Kůň kluše nebo cválá, jezdec se v sedle houpe a při střelbě za jízdy se otočí za cílem. */
   private ride(f: Figure, moving: boolean, fast: boolean, look: readonly [number, number] | null, dt: number): boolean {
     const want = !moving ? 0 : fast ? 1 : 0.62;
@@ -237,9 +297,10 @@ export class Figures {
   }
 
   dispose(): void {
-    for (const s of this.shapes.values()) for (const g of [s.body, s.tool, s.nock, s.dagger, s.shield, s.mount, s.hoof, s.wheel]) g?.dispose();
+    for (const s of this.shapes.values()) for (const g of [s.ship?.oar, s.ship?.ring, s.body, s.tool, s.nock, s.dagger, s.shield, s.mount, s.hoof, s.wheel]) g?.dispose();
+    for (const g of this.pail ?? []) g.dispose();
     for (const g of [this.ringShape, this.wideRing, this.backShape, this.fillShape, this.upShape, this.spark]) g.dispose();
-    for (const m of [this.body, this.depth, this.ringMat, this.back, this.gold, ...this.fills]) m.dispose();
+    for (const m of [this.body, this.depth, this.ringMat, this.shipRing, this.back, this.gold, ...this.fills]) m.dispose();
   }
 }
 /** Poloměr kola, tedy výška nápravy. */

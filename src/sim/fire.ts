@@ -85,7 +85,7 @@ export interface FireWorld {
 }
 export interface FireWeather { rain: number; snowing: boolean; temperature: number; winter: boolean; /** Síla větru 0 až 1. */ wind: number; /** Kam fouká. */ to: readonly [number, number] }
 /** Uložený požár: jen buňky, ve kterých se něco děje. */
-export interface FireState { /** Kolik vrstev má buňka v číslech v cells; starší požáry měly tři. */ layers?: number; damp?: number; clock?: number; rng?: number; cells?: [index: number, heat: number, flame: number, left: number][]; scorch?: [cell: number, much: number][] }
+export interface FireState { /** Buňky polité z kbelíku a na kolik sekund. */ wet?: [cell: number, seconds: number][]; /** Kolik vrstev má buňka v číslech v cells; starší požáry měly tři. */ layers?: number; damp?: number; clock?: number; rng?: number; cells?: [index: number, heat: number, flame: number, left: number][]; scorch?: [cell: number, much: number][] }
 export interface Spark { from: readonly [number, number, number]; to: readonly [number, number, number]; /** Pořadí jiskry, aby se každá nakreslila jednou. */ id: number }
 
 interface Link { j: number; /** Směr k sousedovi. */ dx: number; dz: number; d: number; /** Přes roh se oheň dostane, jen když hoří i něco vedle rohu. */ via: number[] | null }
@@ -111,6 +111,8 @@ export class Fire {
   /** Jak dobře žár přechází z vrstvy do vrstvy. */
   private readonly pass: number[][];
   private readonly fuels = new Map<number, (Fuel | null)[]>();
+  /** Polité buňky: kolik sekund ještě nechytnou. */
+  private readonly wet = new Map<number, number>();
   private version = '';
   readonly sparks: Spark[] = [];
   private sparkId = 0;
@@ -186,6 +188,24 @@ export class Fire {
   }
   quenchAll(): number { return this.quench([...new Set([...this.active].map((k) => Math.floor(k / LAYERS)))]); }
 
+  /** Hořící buňky. */
+  get cellsAlight(): number[] { const s = new Set<number>(); for (const k of this.active) if (this.flame[k]! > 0) s.add(Math.floor(k / LAYERS)); return [...s]; }
+  /** S jakou šancí buňku uhasí jeden kbelík: hořlavější věci hůř, promočené snáz. */
+  chance(i: number): number {
+    const b = this.rule.bucket;
+    const ease = this.fuel(i).reduce((n, f, l) => (f && this.flame[i * LAYERS + l]! > 0 ? Math.max(n, l === BUILDING ? f.inner ?? f.ignite : f.ignite) : n), 0);
+    return clamp(b.chance - b.spread * (ease - b.usual) + b.damp * this.damp, b.least, b.most);
+  }
+  /** Vychrstne na buňku kbelík vody; true = uhasil ji celou a chvíli znovu nechytne. */
+  splash(i: number): boolean {
+    if (!this.alight(i) || this.rng.next() >= this.chance(i)) return false;
+    this.quench([i]);
+    this.wet.set(i, this.rule.bucket.wet);
+    return true;
+  }
+  /** Palivo se změnilo jinak, než pozná version(). */
+  stale(): void { this.fuels.clear(); }
+
   /** Shořelo tu nedávno všechno, co mohlo? */
   private spent(i: number, l: number, f: Fuel): boolean { return this.scorch[i]! > 0.3 && (l === GROUND || f.once === true || (l === ROOF && this.flame[i * LAYERS + BUILDING]! > 0)); }
   private light(k: number, f: Fuel): void {
@@ -211,6 +231,7 @@ export class Fire {
   /** Jeden krok ohně; seconds je, kolik času mezitím ve hře uběhlo. */
   step(seconds: number, w: FireWeather): void {
     this.soak(seconds, w);
+    for (const [i, left] of this.wet) if (left <= seconds) this.wet.delete(i); else this.wet.set(i, q(left - seconds));
     if (this.active.size === 0 && this.burned.size === 0) return;
     this.clock++;
     if (this.active.size > 0) { this.spread(seconds, w); this.rev++; }
@@ -245,7 +266,7 @@ export class Fire {
     /** Jak snadno teď vrstva chytne; 0 = vůbec. */
     const ready = (j: number, m: number, inside = false): number => {
       const f = this.fuel(j)[m];
-      if (!f || this.flame[j * LAYERS + m]! > 0 || this.spent(j, m, f) || depth(j) > f.reach) return 0;
+      if (!f || this.wet.has(j) || this.flame[j * LAYERS + m]! > 0 || this.spent(j, m, f) || depth(j) > f.reach) return 0;
       const ease = (inside ? f.inner : undefined) ?? f.ignite;
       // V zimě tráva pod sněhem nehoří.
       return ease * dry * (f.moist === undefined ? 1 : drier(j, f.moist)) * (m === GROUND && w.winter && w.temperature <= 0 ? 0.1 : 1);
@@ -309,7 +330,7 @@ export class Fire {
   /** Dohořelá střecha se propadla: co je pod ní, chytne taky. */
   private collapse(i: number, water: number): void {
     const [k, f] = [i * LAYERS + BUILDING, this.fuel(i)[BUILDING]];
-    if (f?.once && this.flame[k] === 0 && water <= f.reach) this.light(k, f);
+    if (f?.once && !this.wet.has(i) && this.flame[k] === 0 && water <= f.reach) this.light(k, f);
   }
 
   /** Jiskra letí po větru přes několik buněk a předá žár tomu, na co dopadne. */
@@ -346,7 +367,7 @@ export class Fire {
     if (this.idle) return null;
     const cells = [...this.active].sort((a, b) => a - b).map((k): [number, number, number, number] => [k, q(this.heat[k]!), this.flame[k]!, this.left[k]!]);
     const scorch = [...this.burned].sort((a, b) => a - b).map((i): [number, number] => [i, this.scorch[i]!]);
-    return { layers: LAYERS, rng: this.rng.state, clock: this.clock, ...(this.damp > 0 ? { damp: this.damp } : {}), ...(cells.length > 0 ? { cells } : {}), ...(scorch.length > 0 ? { scorch } : {}) };
+    return { layers: LAYERS, rng: this.rng.state, clock: this.clock, ...(this.damp > 0 ? { damp: this.damp } : {}), ...(cells.length > 0 ? { cells } : {}), ...(scorch.length > 0 ? { scorch } : {}), ...(this.wet.size > 0 ? { wet: [...this.wet] } : {}) };
   }
   /** Nahradí stav uloženým; co na mapu nepatří, vynechá. */
   load(x: FireState | null | undefined): void {
@@ -354,6 +375,7 @@ export class Fire {
     this.scorch.fill(0);
     this.burned.clear();
     this.fuels.clear();
+    this.wet.clear();
     const num = (v: unknown, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : lo);
     const ok = (i: unknown, n: number): i is number => Number.isInteger(i) && (i as number) >= 0 && (i as number) < n;
     this.damp = num(x?.damp, 0, 1);
@@ -366,6 +388,7 @@ export class Fire {
       this.active.add(e[0]);
     }
     for (const e of Array.isArray(x?.scorch) ? x.scorch : []) if (Array.isArray(e) && ok(e[0], this.cells.n) && num(e[1], 0, 1) > 0) { this.scorch[e[0]] = num(e[1], 0, 1); this.burned.add(e[0]); }
+    for (const e of Array.isArray(x?.wet) ? x.wet : []) if (Array.isArray(e) && ok(e[0], this.cells.n) && num(e[1], 0, 600) > 0) this.wet.set(e[0], num(e[1], 0, 600));
     this.rev++;
     this.scorchRev++;
   }
@@ -379,5 +402,6 @@ const lift = (to: Fuel, from: Fuel, rise = 0): number => { const up = to.y + ris
 export function remapFire(x: FireState, to: (cell: number) => number): FireState {
   const cells = x.cells?.map((e) => relayer(e, x.layers ?? 3)).map(([k, ...v]): Saved => [to(Math.floor(k / LAYERS)) * LAYERS + (k % LAYERS), ...v]).filter((e) => e[0] >= 0);
   const scorch = x.scorch?.map(([i, v]): [number, number] => [to(i), v]).filter((e) => e[0] >= 0);
-  return { ...x, layers: LAYERS, ...(cells ? { cells } : {}), ...(scorch ? { scorch } : {}) };
+  const wet = x.wet?.map(([i, v]): [number, number] => [to(i), v]).filter((e) => e[0] >= 0);
+  return { ...x, layers: LAYERS, ...(wet ? { wet } : {}), ...(cells ? { cells } : {}), ...(scorch ? { scorch } : {}) };
 }

@@ -254,7 +254,7 @@ export class ObecModel {
     const spojene = new Map<number, string>();
     for (const [k, kind] of [...o.veci].sort((a, b) => a[0] - b[0])) { const b = Math.floor(k / SLOTS); naBunce.set(b, `${naBunce.get(b) ?? ''}${k % SLOTS}${kind};`); if (items[kind]?.joins && k % SLOTS >= CENTER) spojene.set(b, kind); }
     for (const [h, kind] of o.ploty) { const b = h >> 2; naBunce.set(b, `${naBunce.get(b) ?? ''}p${h & 3}${kind};`); }
-    for (const [b, c] of o.pole) naBunce.set(b, `${naBunce.get(b) ?? ''}f${c}`);
+    for (const [b, c] of o.pole) naBunce.set(b, `${naBunce.get(b) ?? ''}f${c}${o.poslap.get(b) ?? ''}`);
     // Kus mapy nevidí celé pole, terasy a pěšiny se proto rozvrhnou pro celou síť.
     const terasy = terasySite(osada, o);
     const kresli = (key: string, z: number[], ktere: { veci?: (b: number, kind: string, slot: number) => boolean; ploty?: boolean; pole?: boolean }): void => {

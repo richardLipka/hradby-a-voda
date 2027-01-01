@@ -352,9 +352,10 @@ Drobná zástavba je v `clutter.json`, pravidla v `src/sim/clutter.ts`, náhodn�
 - **Nádrže a bazény** (`joins`) se s vedlejšími stejného druhu spojí v jednu plochu s jedním okrajem a jednou ozdobou uprostřed.
 - **Věci na vodě** (`water` v `clutter.json`): lodě, mola, kůly a koželužská lávka jdou jen na vodu od 12 cm. Loď plave na hladině a po vyschnutí sedne na dno,
   mola a kůly zůstanou ve své výšce. Mola na sebe navazují a na břeh vede jedna lávka.
-- **Tábor**: šlechtické i arabské stany se se sousedními stejnými spojí do jednoho s jediným vchodem, který míří k cestě. Čtyři arabské do čtverce 2 × 2 dají jurtu.
-  Plameny se mihotají (`ClutterView.flicker`) a v noci svítí. Lodě a tábor náhodné vybavení nepoužívá.
-- **Pavilon**: devět šlechtických stanů do čtverce 3 × 3 dá jednu látkovou střechu na sloupech s otevřenými stěnami a prostřeným stolem.
+- **Tábor** (`src/sim/camp.ts`): staví se nástrojem Dům, v Zástavbě je gotický a islámský. Stany jsou v mapě dál uložené jako vybavení, takže staré mapy platí a hoření, ukládání i kroky zpět fungují samy.
+  `tent` v `clutter.json` říká, jak se stan spojuje: `any` na všechny strany (šlechtický a arabský: 2 × 2 dá velký kulatý stan nebo jurtu, 3 × 3 pavilon), `line` se prodlužuje od vchodu dozadu (vojenský áčkový, jídelní, stinná plachta), `row` do stran (šikmá plachta, beduínský). Spojí se jen stany stejného druhu natočené stejným směrem.
+  Vybavení kolem stanů přibývá samo podle `camp` (váha v evropském a pouštním táboře), dřív oheň (`hot`), pak ostatní, a před vchodem nechá volno. Každou věc jde smazat zvlášť, celý tábor uklidí režim „Uklidit vybavení“ a zbouraný stan vezme s sebou to, co už u žádného jiného nestojí.
+  Příkaz `camp` (`pitch`, `strike`, `turn`, `equip`, `tidy`) je společný oběma mapám, na křivé síti ho volá `tabor()` v `src/sit/pokladani.ts`. Modely jsou v `src/render/camp.ts` a `campModels.ts`, hlídá to `test/tabor.test.ts`.
 - **Ohně na hradbách** (`src/sim/ramparts.ts`, `rampart` v `clutter.json`): pochodeň a ohnivý koš s vědrem šípů patří k zábradlí ochozu,
   na bránu a na věž bez střechy, ne na tenkou zeď. Když zeď zmizí, zmizí i oheň. Po celých hradbách je rozestaví náhodné vybavení.
   Střílet se z nich zatím nedá, na to počkají na boj.

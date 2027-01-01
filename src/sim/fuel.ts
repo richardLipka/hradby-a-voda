@@ -9,6 +9,8 @@ export interface CellView {
   soil: string;
   road: string | null;
   crop: string | null;
+  /** Pole je vydrancované, hořet na něm nemá co. */
+  bare?: boolean;
   /** Drobnosti a ploty na hranách. */
   items: string[];
   fences: string[];
@@ -43,7 +45,7 @@ function groundFuel(rules: Rules, c: CellView, season: Season): Fuel | null {
   const { fire } = rules;
   if (c.rock || (c.structure && c.structure.type !== 'bridge')) return null;
   const list = [...c.items.filter((k) => itemBurns(rules, k)).map((k) => itemFuel(rules, k)), ...c.fences.filter((k) => itemBurns(rules, k)).map(() => fire.fence)];
-  const crop = c.crop && rules.clutter.crops[c.crop]?.seasons[season].state;
+  const crop = c.crop && (c.bare ? 'bare' : rules.clutter.crops[c.crop]?.seasons[season].state);
   // Vlhkost platí jen pro to, co tu roste; seno, plot nebo prkna v trávě schnou samy.
   let moist: number | undefined = list.length > 0 ? undefined : 0;
   if (crop) { if (crop !== 'bare') { list.push(fire.crops[crop]); if (moist !== undefined) moist = fire.moisture.crops[crop]; } } else {

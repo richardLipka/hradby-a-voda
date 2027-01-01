@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Army, Fighter } from '../sim/army/army';
 import { spotOf } from '../sim/homes';
 import { edgeAt, SLOTS } from '../sim/clutter';
 import type { World } from '../sim/world';
@@ -107,6 +108,19 @@ function clutterHit(w: World, ray: THREE.Ray, hit: THREE.Vector3): { thing: Thin
   return best;
 }
 
+/** Vzdálenost po paprsku k postavě; dlouhá loď se zkouší na několika místech kýlu. */
+export function reachUnit<U extends Fighter>(army: Army<U>, ray: THREE.Ray, u: U, x: number, z: number, h: number): number {
+  const size = unitPole(army.stature(u), h);
+  const long = army.ship(u) ? army.keel(u) - size[1] : 0;
+  if (long <= 0) return pole(ray, x, z, h, ...size);
+  const dir = army.fleet.dir(u);
+  const n = Math.ceil(long / size[1]);
+  let best = Infinity;
+  for (let i = -n; i <= n; i++) { const k = (i / n) * long; best = Math.min(best, pole(ray, x + Math.cos(dir) * k, z + Math.sin(dir) * k, h, ...size)); }
+  // Kdo stojí na palubě, má před lodí přednost.
+  return best + 0.35;
+}
+
 /** Postava pod myší, kterou nezakrývá nic, na co paprsek narazil v bodě hit. */
 export function unitUnder(w: World, ray: THREE.Ray, hit: THREE.Vector3 | null): number | null {
   const wall = hit ? hit.distanceTo(ray.origin) : Infinity;
@@ -114,7 +128,7 @@ export function unitUnder(w: World, ray: THREE.Ray, hit: THREE.Vector3 | null): 
   for (const u of w.units) {
     if (w.army.brawls(u) || (u.home && !spotOf(w, u.home))) continue;
     const h = w.unitHeight(u);
-    const at = pole(ray, u.x, u.y, h, ...unitPole(w.army.stature(u), h));
+    const at = reachUnit(w.army, ray, u, u.x, u.y, h);
     if (at <= wall + 0.6 && at < (best?.at ?? Infinity)) best = { id: u.id, at };
   }
   return best?.id ?? null;
@@ -126,7 +140,7 @@ export function thingUnder(w: World, ray: THREE.Ray, hit: THREE.Vector3, buildin
   const [x, y] = [Math.floor(hit.x), Math.floor(hit.z)];
   let best: { thing: Thing; at: number } | null = clutterUnder(w, ray, hit);
   const offer = (at: number, thing: Thing): void => { if (at <= wall + 0.6 && at < (best?.at ?? Infinity)) best = { thing, at }; };
-  for (const u of w.units) { if (w.army.brawls(u) || (u.home && !spotOf(w, u.home))) continue; const h = w.unitHeight(u); offer(pole(ray, u.x, u.y, h, ...unitPole(w.army.stature(u), h)) - 0.3, { type: 'unit', id: u.id }); }
+  for (const u of w.units) { if (w.army.brawls(u) || (u.home && !spotOf(w, u.home))) continue; const h = w.unitHeight(u); offer(reachUnit(w.army, ray, u, u.x, u.y, h) - 0.3, { type: 'unit', id: u.id }); }
   for (const s of w.sources) {
     const top = w.water.surface(w.cellAt(s.x + 0.5, s.y + 0.5));
     offer(pole(ray, s.x + 0.5, s.y + 0.5, w.ground(s.x + 0.5, s.y + 0.5), top + 0.7, 0.28), { type: 'source', x: s.x, y: s.y });

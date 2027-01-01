@@ -23,6 +23,7 @@ export interface UnitShape {
   /** Stroj: kolo a kde jsou nápravy, šířka a výška, a jak se hýbe to, co je v tool. Trup se při přistavení protáhne z výšky grows. */
   wheel?: THREE.BufferGeometry; axles?: readonly (readonly [x: number, z: number])[]; wide?: number; tall?: number; grows?: number;
   work?(now: { /** Sekund od poslední rány. */ beat: number; /** Natažený od 0 do 1. */ loaded: number; docked: boolean; /** Jak vysoko je hradba. */ deck: number }): Pose;
+  /** Loď: veslo a kde jsou jeho vidlice, jestli má plachtu (je v tool) a výška paluby. */ ship?: { oar?: THREE.BufferGeometry; oars?: V3[]; sail: boolean; floor: number; /** Obrys kolem vybrané lodi. */ ring: THREE.BufferGeometry };
   /** Kůň: trup a jedna noha, která se nakreslí čtyřikrát. */ mount?: THREE.BufferGeometry; hoof?: THREE.BufferGeometry;
 }
 /** Vzhled druhu, soubor src/units/druh/model.ts. */

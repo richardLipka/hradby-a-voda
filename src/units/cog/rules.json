@@ -1,0 +1,12 @@
+{
+  "order": 170,
+  "name": "Koga",
+  "many": "Kogy",
+  "about": "Oblá plachetnice s vysokými boky a kastely. Je pomalá a chce hlubokou vodu, zato uveze dvacet osm vojáků nebo i koně a dobře je kryje.",
+  "role": "lod",
+  "hp": 720,
+  "speed": 1.5,
+  "maxWade": 0.1,
+  "melee": 1,
+  "ship": {"length": 2.9, "beam": 1.2, "draft": 0.34, "tall": 2.5, "turn": 0.55, "cargo": 28, "rows": 4, "horses": true, "deck": [0.85, -0.85, 0.78], "floor": 0.26, "rail": 0.5}
+}

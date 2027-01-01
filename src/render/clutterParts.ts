@@ -7,6 +7,8 @@ import { hash, MeshBuilder, type V3, wood } from './meshBuilder';
 export interface Look { seed: number; /** Loubí bez sousedů: 0 = tunel vede podél osy z, 1 = podél x. */ axis?: number; /** Schodiště klesá na druhou stranu. */ flip?: boolean; season: Season; /** Pokračuje plot za koncem −x a +x? */ ends?: [boolean, boolean]; /** Nádrž, stan nebo molo spojené se sousedními čtverci. */ pool?: Pool; /** Věc na hraně nad vodou: o kolik níž končí schody, kolik místa má na délku a z čeho je kraj. */ foot?: number; room?: number; quay?: 'stone' | 'sand' | 'wood'; /** Oheň bez plamenů; ty se ve hře mihotají zvlášť. */ cold?: boolean }
 /** joins = pokračuje na stranu (pořadí SIDES), corners = i na čtverec za rohem po této straně, center = kde stojí ozdoba a jak je velká. */
 export interface Pool { joins: boolean[]; corners: boolean[]; center: { x: number; z: number; size: number } | null;
+  /** Stan, který se prodlužuje jen jedním směrem: pokračuje ve směru své osy a proti ní? */
+  run?: { ahead: boolean; behind: boolean };
   /** Devět stanů do čtverce: pavilon s otevřenými stěnami, celý ho kreslí prostřední čtverec. */
   pavilion?: boolean;
   /** Strana s vchodem do stanu, když je na tomhle čtverci. */

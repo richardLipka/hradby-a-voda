@@ -14,6 +14,8 @@
     "steep": 0.9, "kindle": 0.12, "flame": { "range": 0.85, "reload": 1.25 }
   },
   "blaze": { "hit": 0.05, "near": 0.06, "grow": 0.07, "crew": 0.035, "rain": 0.1, "burn": 7 },
+  "bucket": { "fill": 1.5, "pour": 0.6, "reach": 2.2, "empty": 1.5, "full": 1.15 },
+  "plunder": { "passes": 5, "seconds": 3 },
   "covers": {
     "cimburi": { "hide": 0.3, "aim": 0.1, "gap": 0.14, "max": 0.9 },
     "tenka": { "hide": 0.32, "aim": 0.17, "gap": 0.14, "max": 0.9 },

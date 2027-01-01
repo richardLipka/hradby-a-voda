@@ -1,0 +1,12 @@
+{
+  "order": 160,
+  "name": "Námořní veslice",
+  "many": "Námořní veslice",
+  "about": "Dlouhá galéra se sedmi páry vesel a plachtou, na palubu se vejde dvacet čtyři vojáků. Nejrychlejší loď, ale potřebuje hlubší vodu.",
+  "role": "lod",
+  "hp": 480,
+  "speed": 2.4,
+  "maxWade": 0.1,
+  "melee": 1,
+  "ship": {"length": 3.3, "beam": 0.92, "draft": 0.28, "tall": 1.9, "turn": 0.75, "cargo": 24, "rows": 3, "deck": [1.15, -0.95, 0.36], "floor": 0.14, "rail": 0.25}
+}

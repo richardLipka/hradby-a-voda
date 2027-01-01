@@ -228,7 +228,7 @@ export interface TreeRule {
   survivesFlood: boolean;
 }
 /** Základní rozdělení jednotek; podle něj se počítá, kdo je proti komu silný. */
-export const ROLES = { delnik: 'dělníci', strelec: 'střelci', sermir: 'šermíři', kopinik: 'kopiníci', jizda: 'jízda', stroj: 'obléhací stroje' } as const;
+export const ROLES = { delnik: 'dělníci', strelec: 'střelci', sermir: 'šermíři', kopinik: 'kopiníci', jizda: 'jízda', stroj: 'obléhací stroje', lod: 'lodě' } as const;
 export type Role = keyof typeof ROLES;
 /** Obléhací stroj: co umí, kolik lidí ho nejméně musí obsluhovat a kolik je plná obsluha. Podrobnosti v sim/army/siege.ts. */
 /** Střela, kterou jde stroj nabít; co v ní není, platí podle stroje. */
@@ -249,8 +249,18 @@ export interface EngineRule {
   /** Čím jde nabít; první je výchozí. */ loads?: Record<string, LoadRule>;
   /** Kde stojí obsluha: dopředu a doprava od středu stroje. */ posts: [number, number][];
 }
+/** Loď: rozměry ve čtvercích, kolik uveze a co potřebuje za vodu. Podrobnosti v sim/army/fleet.ts. */
+export interface ShipRule {
+  length: number; beam: number; /** Nejmenší hloubka. */ draft: number; /** Výška nad hladinou i se stěžněm; pod nižší most nepropluje. */ tall: number;
+  /** Kolik radiánů za sekundu se otočí. */ turn: number;
+  /** Kolik lidí uveze a v kolika podélných řadách stojí; kůň zabere tři místa. */ cargo: number; rows: number; horses?: boolean;
+  /** Paluba pro vojáky: odkud kam podél lodi a jak je široká; floor je její výška nad hladinou. */ deck: [front: number, back: number, wide: number]; floor: number;
+  /** Jakou část střel zachytí bok lodi. */ rail: number;
+}
 /** Jede na koni nebo na kolech: nesmí do domů, na hradby ani na střechy. */
-export const rolls = (u: UnitRule): boolean => u.mounted === true || u.engine !== undefined;
+export const rolls = (u: UnitRule): boolean => u.mounted === true || u.engine !== undefined || u.ship !== undefined;
+/** Dřevo, které může chytnout: stroj nebo loď. Vrací výšku, nebo undefined. */
+export const timber = (u: UnitRule): number | undefined => u.engine?.tall ?? (u.ship && u.ship.floor + 0.5);
 export const gathers = (u: UnitRule): boolean => u.chopSeconds !== undefined || u.mineSeconds !== undefined;
 export interface RankRule {
   name: string; /** Výstroj, slovy do panelu. */ gear: string;
@@ -276,6 +286,7 @@ export interface UnitRule {
   maxWade: number;
   /** Jede na koni: potřebuje víc místa a nesmí do domů, na hradby ani na střechy. */ mounted?: boolean;
   /** Obléhací stroj. */ engine?: EngineRule;
+  /** Loď. */ ship?: ShipRule;
   /** Nejmenší rozestup v oddílu ve čtvercích; bez údaje podle míst na čtverci. */ room?: number;
   /** Jak dlouho kácí a láme kámen; kdo je nemá, netěží. */
   chopSeconds?: number;
@@ -314,6 +325,10 @@ export interface CombatRules {
   shooting: { falloff: number; lob: number; least: number; most: number; speed: number; armor: number; leastDamage: number; steep: number; kindle: number; flame: { range: number; reload: number } };
   /** Požár stroje: pravděpodobnost, že chytne od zápalného šípu a za sekundu vedle ohně, jak rychle oheň sílí, kolik ho uhasí jeden člověk a silný déšť za sekundu a kolik životů za sekundu bere v plné síle. */
   blaze: { hit: number; near: number; grow: number; crew: number; rain: number; burn: number };
+  /** Hašení: jak dlouho se kbelík nabírá a vylévá, na kolik čtverců se dochrstne a kolikrát rychleji než krokem se běží s prázdným a s plným. */
+  bucket: { fill: number; pour: number; reach: number; empty: number; full: number };
+  /** Pole: kolik průchodů vojáků ho zničí a kolik sekund trvá vydrancovat jedno políčko na povel. */
+  plunder: { passes: number; seconds: number };
   covers: Record<CoverKind, CoverRule>;
   /** Síla schopností: přesnost naslepo, zkrácení míření, velení a jeho dosah, průstřel, sleva v kovárně. */
   skills: { /** Velení zblízka: o kolik víc zraní oddíl kolem hejtmana. */ lead: number; blind: number; quickAim: number; command: number; commandReach: number; through: number; smith: number };
@@ -388,6 +403,12 @@ export interface ClutterRule {
   tags: string[];
   /** Nádrž, stan nebo molo, které se spojí se stejnou věcí na sousedním čtverci. */
   joins?: boolean;
+  /** Stan; staví se nástrojem Dům. any = spojí se na všechny strany, line = prodlužuje se od vchodu dozadu, row = do stran. */
+  tent?: 'any' | 'line' | 'row';
+  /** Táborové vybavení: jak často samo přibude kolem stanů v evropském a v pouštním táboře. */
+  camp?: Partial<Record<Land, number>>;
+  /** Hoří v něm oheň, ke kterému se v táboře sedá. */
+  hot?: boolean;
   /** Patří na vodu: loď plave, molo a kůly stojí na dně. */
   water?: boolean;
   /** Smí i na molo, ke kterémukoli volnému kraji. */
@@ -461,6 +482,11 @@ export interface FireRule {
   /** O kolik žár po větru zesílí ve vichřici. */ wind: number;
   /** Jiskry: jak často létají, na kolik buněk ve vichřici doletí a kolik žáru nesou. */ embers: { chance: number; reach: number; heat: number };
   /** Déšť, který všechno úplně promočí. */ wetting: number; soakSeconds: number; drySeconds: number; regrowSeconds: number;
+  /**
+   * Kbelík vody: šance uhasit buňku, ve které hoří věc s obvyklou hořlavostí usual; spread ji snižuje za každou jednotku hořlavosti navíc, damp zvyšuje v dešti.
+   * wet = na kolik sekund politá buňka znovu nechytne, wells = vybavení, ze kterého se dá nabrat.
+   */
+  bucket: { chance: number; usual: number; spread: number; damp: number; least: number; most: number; wet: number; wells: string[] };
   windNames: [string, number][];
   /** Při jakém promočení už vrstva neuhoří. */ resist: { ground: number; trees: number; building: number; roof: number };
   grass: { /** Podíl trávy podle povrchu. */ soils: Record<string, number>; fuel: FireFuel };
@@ -525,6 +551,8 @@ function validateCombat({ combat: c, houses }: Rules): string[] {
   plus('shooting', c.shooting, ['falloff', 'lob', 'least', 'most', 'speed', 'armor', 'leastDamage', 'steep', 'kindle']);
   plus('shooting.flame', c.shooting?.flame, ['range', 'reload']);
   plus('blaze', c.blaze, ['hit', 'near', 'grow', 'crew', 'rain', 'burn']);
+  plus('bucket', c.bucket, ['fill', 'pour', 'reach', 'empty', 'full']);
+  plus('plunder', c.plunder, ['passes', 'seconds']);
   plus('siege', c.siege, ['wood', 'stone', 'house', 'gate', 'tower']);
   plus('skills', c.skills, ['lead', 'blind', 'quickAim', 'command', 'commandReach', 'through', 'smith']);
   plus('melee', c.melee, ['reach', 'armor', 'most']);
@@ -544,6 +572,8 @@ function validateSoldier(id: string, u: UnitRule, resources: Rules['resources'])
   if (e && (!['ram', 'bolt', 'stone', 'tower'].includes(e.work) || !(e.crew?.[0] >= 1 && e.crew[1] >= e.crew[0]) || !(e.tall > 0) || !(e.reload > 0) || !Array.isArray(e.posts) || e.posts.length < e.crew[1])) bad('engine“ potřebuje work (ram, bolt, stone nebo tower), crew [nejméně, plná], kladné tall a reload a posts pro celou obsluhu.');
   if (e && ['bolt', 'stone'].includes(e.work) && !(e.range! > (e.least ?? 0) && e.damage! > 0)) bad('engine“ potřebuje ke střelbě range větší než least a kladné damage.');
   for (const [k, l] of Object.entries(e?.loads ?? {})) if (!l.name || !l.about || !['strela', 'kamen', 'ohen', 'krava'].includes(l.missile) || (l.foul && !(l.foul.radius > 0 && l.foul.last > 0 && l.foul.sick > 0 && l.foul.harm > 0))) bad(`engine.loads.${k}“ potřebuje name, about, známou missile a u mraku kladná čísla.`);
+  const s = u.ship;
+  if (s) { plus('ship.', s, ['length', 'beam', 'draft', 'tall', 'turn', 'cargo', 'rows', 'floor']); if (!(Array.isArray(s.deck) && s.deck.length === 3 && s.deck[0] > s.deck[1]) || !(s.rail >= 0 && s.rail <= 1)) bad('ship“ potřebuje deck [vpředu, vzadu, šířka] a rail od 0 do 1.'); }
   if ((e?.far ?? Infinity) < (e?.range ?? 0) || (u.shot?.far ?? 1) < 1) bad('far“ nesmí být menší než dobře mířitelná vzdálenost.');
   if (u.shot && u.ranks && !((u.shot.least ?? 0) < Math.min(...u.ranks.map((r) => r.range)))) bad('shot.least“ musí být menší než range.');
   if (u.shot && !u.ranks) bad('shot“ potřebuje i „ranks“.');
@@ -794,6 +824,8 @@ function validateFire(r: Rules): string[] {
   for (const k of layers) pos(`cooling.${k}`, f.cooling?.[k]);
   for (const k of layers) for (const l of layers) pos(`pass.${k}.${l}`, f.pass?.[k]?.[l]);
   pos('above', f.above);
+  for (const k of ['chance', 'usual', 'spread', 'damp', 'least', 'most', 'wet'] as const) pos(`bucket.${k}`, f.bucket?.[k]);
+  for (const k of f.bucket?.wells ?? []) if (!r.clutter.items[k]) out.push(`fire.json: neznámé vybavení „${k}“.`);
   pos('moisture.limit', f.moisture?.limit, 0.01);
   for (const k of ['soil', 'shore', 'warmth', 'patchy'] as const) pos(`moisture.${k}`, f.moisture?.[k]);
   for (const k of ['ripe', 'grown', 'stubble'] as const) pos(`moisture.crops.${k}`, f.moisture?.crops?.[k]);

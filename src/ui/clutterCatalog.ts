@@ -88,7 +88,7 @@ export function clutterCatalog(dialog: HTMLDialogElement, o: CatalogOptions): vo
     return b;
   };
   const fill = (): void => {
-    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.roof ? 'mezi střechy' : r.field ? 'i doprostřed pole' : r.rampart ? 'na ochoz hradby' : `${r.cut === 'gap' ? 'do mezery v nábřeží' : r.cut ? 'do rovné hrany nábřeží' : r.edge !== undefined ? 'na hranu nad vodou' : PLACES[r.place]}${r.stone && (r.pier || r.cut) ? ', jen na kámen' : ''}`, r.tags)) }));
+    const parts = Object.entries(groups).map(([g, name]) => ({ name, cards: Object.entries(items).filter(([, r]) => r.group === g && !r.tent && tagged(r.tags, want)).map(([id, r]) => card(id, r.name, r.joins ? (r.water ? 'na vodu, spojuje se' : 'spojuje se se sousedním') : r.water ? 'na vodu' : r.roof ? 'mezi střechy' : r.field ? 'i doprostřed pole' : r.rampart ? 'na ochoz hradby' : `${r.cut === 'gap' ? 'do mezery v nábřeží' : r.cut ? 'do rovné hrany nábřeží' : r.edge !== undefined ? 'na hranu nad vodou' : PLACES[r.place]}${r.stone && (r.pier || r.cut) ? ', jen na kámen' : ''}`, r.tags)) }));
     const shown = parts.filter((p) => p.cards.length > 0);
     body.replaceChildren(...(shown.length === 0 ? [el('p', {}, 'Tomuhle výběru štítků nic neodpovídá.')] : []), ...shown.flatMap((p) => [el('h3', {}, `${p.name} (${p.cards.length})`), el('div', { className: 'cards' }, ...p.cards)]));
     chips.forEach(([t, b]) => b.setAttribute('aria-pressed', String(want.includes(t))));

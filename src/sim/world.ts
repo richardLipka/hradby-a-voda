@@ -1,4 +1,5 @@
 import { Army, NO_RIDE, type ArmySave, type Order, type SoldierNote } from './army/army';
+import { NO_WATER } from './army/fleet';
 import { SQUAD } from './army/squads';
 import { worldField } from './army/worldField';
 import { DEFAULT_MOSAIC, MAX_MOSAICS, type Mosaic, mosaicOf, sameMosaic } from './mosaic';
@@ -12,6 +13,7 @@ import { bareField, dressFields } from './fieldItems';
 import { roofClimbSpot } from './roofClimbs';
 import { flipInner, INNER_AUTO, innerShift, orientInner } from './innerWalk';
 import { rampartProblem } from './ramparts';
+import { growing, type Harvest, tally, wornCrop } from './harvest';
 import { centerItem, CENTER, type ClutterKinds, clutterProblem, edgeAt, edgeKey, fenceCost, fenceProblem, fieldProblem, hasClutter, itemCost, itemRule, onTerraces, SLOTS } from './clutter';
 import { type Area, furnish, type FurnishWish } from './furnish';
 import { type Basin, drain, dryOut, type Pool, poolAt, pour, resetBalance } from './lakes';
@@ -19,7 +21,7 @@ import { Rng } from './rng';
 import { tune, tuningOf, type UnitTuning } from './army/tuning';
 import { AROUND, BULWARKS, HANDS, FALLEN, RUBBLE, SMASHED, strength } from './army/siege';
 import { obstacleAt } from './army/cover';
-import { evaporationAt, gathers, rolls, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
+import { type CropRule, evaporationAt, gathers, rolls, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
 import { along, bridgeAt, bridgeDir, endToward, spanOf } from './bridges';
 import { type Merlon, MERLONS, BATTLEMENT, HEIGHTS, wallExtras, canRoof, riseOf, stepsOnto, isFort, isRound, arm, bankDoor, bankTower, towerCorner, towerGap, costOf, crest, crestMiddle, footprint, DOOR_AUTO, DOOR_NONE, gateSize, groundDoor, groupBase, hasWalk, isPassage, isTower, links, structure, towerTop, walkHeight, isGateSide, isWaterGate, walkwayCost, WATER_GATE, WIDE_WATER_GATE, waterGateTop, type WallSpec } from './walls';
 import {
@@ -30,8 +32,9 @@ import { hash } from './hash';
 import { choosePost, fits, type Floor, postsAt, takes } from './posts';
 import { type Home, homeAt, peopleIn, roofAt, roofSteps, spotOf, type Stay, threshold } from './homes';
 import { type Eaves, HOUSE_FLAGS, type CutExtra, type CutLook, cutAt, cutProblem, inBody, churchBody, type Door, type DoorKind, doorProblem, type VineKind, vineProblem, ARBOR, arborSlot, BARE_ARBOR, type Vine, shapesOf, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse, isGone, trimBit, type TrimKind } from './houses';
+import { equip, pitch, strike, tidy as tidyCamp, turnTent } from './camp';
 import { fillGap, gapOf, type Stair, stairHeight, stairOf } from './stairs';
-import { baseOf, edgeOf, pierAt } from './edges';
+import { baseOf, edgeOf, pierAt, pierHeight } from './edges';
 import { bevelAt, bevelHeight, isQuay, NO_QUAY, onBevel, quayLevels, type QuayWish, stepBetween } from './quays';
 import { NO_CRAFT, pondPiers, settleRaces, shoreChanges } from './crafts';
 import { Water } from './water';
@@ -116,6 +119,8 @@ export interface Unit {
   post?: number;
   /** Které místo má podle oddílu zabrat, až dojde. */
   seat?: number;
+  /** Loď nebo člověk na palubě: jak vysoko je. */
+  afloat?: number;
 }
 
 /** Příznaky řezu čtverce nad čtyřmi bity pravoúhlých ramen: vede jím šikmá hradba, nebo se jí jen dotýká rohem. */
@@ -166,6 +171,10 @@ export type Command =
   /** dress = občas přidá strašáka, nářadí nebo stoh. */
   | { type: 'field'; tiles: number[]; crop: string | null; dress?: boolean }
   /** Náhodně vybaví oblast. */
+  /** Tábor: postaví stany, zbourá je, otočí, přidá kolem nich vybavení, nebo ho uklidí. turn = null natočí stany samo. */
+  | { type: 'camp'; do: 'pitch'; tiles: number[]; kind: string; turn: number | null; gear: boolean }
+  | { type: 'camp'; do: 'strike' | 'tidy' | 'turn'; tiles: number[] }
+  | { type: 'camp'; do: 'equip'; tiles: number[]; land: 'evropa' | 'poust' | null }
   | ({ type: 'furnish' } & Area & FurnishWish)
   /** Odnese z oblasti drobnosti, ploty i pole. */
   | ({ type: 'tidy' } & Area)
@@ -265,6 +274,10 @@ export interface MapFile {
   quays?: number[];
   /** Pole: řádky písmen podle clutter.json, tečka = nic. */
   fields?: string[];
+  /** Pošlapaná pole: trojice x, y a počet průchodů. */
+  worn?: number[];
+  /** Shořelá úroda podle plodiny: trojice x, y, 0. */
+  ashes?: ClutterKinds;
   /** Drobnosti podle druhu: trojice x, y, místo na čtverci. */
   clutter?: ClutterKinds;
   /** Vyříznutá schodiště: trojice x, y a výška paty. */
@@ -300,7 +313,7 @@ export interface MapFile {
   forest?: { x: number; y: number; count: number; species: string[]; dense?: boolean; size?: [number, number] }[];
   trees?: { x: number; y: number; tree: Tree }[];
   rocks?: { x: number; y: number; amount: number }[];
-  units?: { kind: string; x: number; y: number; /** Na ochozu nebo na střeše. */ floor?: Floor; /** Místo v domě, kde stojí. */ spot?: number; /** Strana, když není první, a životy zraněného. */ side?: number; hp?: number }[];
+  units?: ({ kind: string; x: number; y: number; /** Na ochozu nebo na střeše. */ floor?: Floor; /** Místo v domě, kde stojí. */ spot?: number; /** Strana, úroveň, pluk, paluba a další, viz army.ts. */ } & SoldierNote)[];
 }
 
 export interface SaveFile {
@@ -316,6 +329,8 @@ export interface SaveFile {
   mosaics?: LaidMosaic[];
   quays?: number[];
   fields?: string[];
+  worn?: number[];
+  ashes?: ClutterKinds;
   clutter?: ClutterKinds;
   /** Vyříznutá schodiště: trojice x, y a výška paty. */
   stairs?: number[];
@@ -344,7 +359,7 @@ export interface SaveFile {
 /** Stav mapy pro kroky Zpět a Znovu: všechno, co hráč umí změnit, a voda. */
 export interface Mark {
   levels: Int8Array; soils: Uint8Array; roads: Uint8Array; inlay: Uint8Array; quays: Int8Array; fields: Uint8Array; rocks: Int32Array;
-  mosaics: Mosaic[]; clutter: [number, string][]; fences: [number, string][]; stairFeet: [number, number][];
+  mosaics: Mosaic[]; clutter: [number, string][]; fences: [number, string][]; stairFeet: [number, number][]; worn: [number, number][]; ashes: [number, string][];
   soilRules: Rules['soils']; wallRules: Rules['walls']; unitRules: Rules['units']; soilIds: string[]; climate: Climate; fire: FireState | null;
   structures: (Structure | null)[]; viaducts: Viaduct[]; trees: Tree[][]; sources: Source[]; lakes: Lake[]; poured: number; units: Unit[]; army: ArmySave; paid: Record<string, number>;
   water: { depth: Float32Array; moisture: Float32Array; sums: number[] };
@@ -375,6 +390,9 @@ export class World {
   stairs: ReadonlyMap<number, Stair> = new Map();
   /** Jak hluboko schodiště vede; určí se při stavbě podle hladiny a ukládá se. */
   readonly stairFeet = new Map<number, number>();
+  /** Kolikrát přes pole někdo prošel a co na shořelých polích rostlo; z toho se počítá zachráněná úroda. */
+  readonly worn = new Map<number, number>();
+  readonly ashes = new Map<number, string>();
   private climbSeen = '';
   private stairSeen = '';
   /** Cesta nebo dlažba čtverců: pořadí v rules.roads zvětšené o jedna, 0 = nic. */
@@ -416,7 +434,7 @@ export class World {
   private readonly cuts: Uint8Array;
   /** Body mřížky, přes které vede šikmá hradba: 1 od severozápadu k jihovýchodu, 2 od severovýchodu k jihozápadu. */
   private readonly slants: Uint8Array;
-  readonly rev = { terrain: 0, structures: 0, trees: 0, rocks: 0, sources: 0, soils: 0, roads: 0, clutter: 0, lakes: 0, fire: 0, units: 0 };
+  readonly rev = { terrain: 0, structures: 0, trees: 0, rocks: 0, sources: 0, soils: 0, roads: 0, clutter: 0, worn: 0, lakes: 0, fire: 0, units: 0 };
   /** Požár (fire.ts); vznikne, až když poprvé něco hoří. */
   fire: Fire | null = null;
   private nextUnit = 1;
@@ -1394,11 +1412,16 @@ export class World {
     }
   }
 
-  private readClutter(f: { fields?: string[] | undefined; clutter?: ClutterKinds | undefined; fences?: ClutterKinds | undefined; stairs?: number[] | undefined }): void {
+  private readClutter(f: { fields?: string[] | undefined; worn?: number[] | undefined; ashes?: ClutterKinds | undefined; clutter?: ClutterKinds | undefined; fences?: ClutterKinds | undefined; stairs?: number[] | undefined }): void {
     this.stairFeet.clear();
     for (let i = 0; i + 2 < (f.stairs?.length ?? 0); i += 3) if (this.isLand(f.stairs![i]!, f.stairs![i + 1]!)) this.stairFeet.set(this.tile(f.stairs![i]!, f.stairs![i + 1]!), f.stairs![i + 2]!);
     const codes = this.cropIds.map((id) => this.rules.clutter.crops[id]!.code);
     for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) this.fields[this.tile(x, y)] = this.isLand(x, y) ? codes.indexOf(f.fields?.[y]?.[x] ?? '') + 1 : 0;
+    this.worn.clear();
+    this.ashes.clear();
+    const { passes } = this.rules.combat.plunder;
+    for (let i = 0; i + 2 < (f.worn?.length ?? 0); i += 3) { const [x, y, n] = f.worn!.slice(i, i + 3) as [number, number, number]; if (this.isLand(x, y) && this.fields[this.tile(x, y)]! > 0 && n > 0) this.worn.set(this.tile(x, y), Math.min(passes, n)); }
+    for (const [id, l] of Object.entries(f.ashes ?? {})) if (this.cropIds.includes(id)) for (let i = 0; i + 1 < l.length; i += 3) if (this.isLand(l[i]!, l[i + 1]!)) this.ashes.set(this.tile(l[i]!, l[i + 1]!), id);
     this.clutter.clear();
     this.fences.clear();
     const each = (kinds: ClutterKinds | undefined, set: (kind: string, x: number, y: number, k: number) => void): void => {
@@ -1408,7 +1431,7 @@ export class World {
     each(f.fences, (kind, x, y, k) => { if (itemRule(this, kind)!.place === 'edge') this.fences.set(this.tile(x, y) * 2 + (k & 1), kind); });
   }
 
-  private writeClutter(): { fields: string[]; clutter: ClutterKinds; fences: ClutterKinds; stairs: number[] } {
+  private writeClutter(): { fields: string[]; worn?: number[]; ashes?: ClutterKinds; clutter: ClutterKinds; fences: ClutterKinds; stairs: number[] } {
     const kinds = (map: Map<number, string>, n: number): ClutterKinds => {
       const out: ClutterKinds = {};
       for (const [k, kind] of [...map].sort((a, b) => a[0] - b[0])) { const t = Math.floor(k / n); (out[kind] ??= []).push(t % this.w, Math.floor(t / this.w), k % n); }
@@ -1416,9 +1439,29 @@ export class World {
     };
     return {
       fields: Array.from({ length: this.h }, (_, y) => Array.from({ length: this.w }, (_, x) => { const k = this.fields[this.tile(x, y)]!; return k === 0 ? '.' : this.rules.clutter.crops[this.cropIds[k - 1]!]!.code; }).join('')),
+      ...(this.worn.size > 0 ? { worn: [...this.worn].sort((a, b) => a[0] - b[0]).flatMap(([t, n]) => [t % this.w, Math.floor(t / this.w), n]) } : {}), ...(this.ashes.size > 0 ? { ashes: kinds(this.ashes, 1) } : {}),
       clutter: kinds(this.clutter, SLOTS), fences: kinds(this.fences, 2),
       stairs: [...this.stairFeet].sort((a, b) => a[0] - b[0]).flatMap(([t, h]) => [t % this.w, Math.floor(t / this.w), h]),
     };
+  }
+
+  /** Plodina na čtverci tak, jak teď vypadá: pošlapaná je nižší a zničená holá. */
+  cropAt(t: number): CropRule { return wornCrop(this.rules.clutter.crops[this.cropIds[this.fields[t]! - 1]!]!, this.climate.season, this.worn.get(t) ?? 0, this.rules.combat.plunder.passes); }
+  /** Kolik úrody na mapě roste a kolik z ní zbývá. */
+  harvest(): Harvest {
+    const cells: [string, number][] = [];
+    this.fields.forEach((k, t) => { if (k > 0) cells.push([this.cropIds[k - 1]!, this.worn.get(t) ?? 0]); });
+    return tally(this.rules, this.climate.season, cells, this.ashes.values());
+  }
+  /** Druh úrody, která na čtverci ještě zbývá; null = není co zničit. */
+  cropLeft(t: number): string | null {
+    const id = this.fields[t]! > 0 ? this.cropIds[this.fields[t]! - 1]! : null;
+    return id !== null && (this.worn.get(t) ?? 0) < this.rules.combat.plunder.passes && growing(this.rules.clutter.crops[id], this.climate.season) ? id : null;
+  }
+  trample(t: number, passes: number): void {
+    if (this.cropLeft(t) === null) return;
+    this.worn.set(t, Math.min(this.rules.combat.plunder.passes, (this.worn.get(t) ?? 0) + passes));
+    this.rev.worn++;
   }
 
   /** S obdobím se mění věci v polích a popínavky na domech. */
@@ -1435,7 +1478,7 @@ export class World {
     let changed = false;
     for (const [k, kind] of this.clutter) { const t = Math.floor(k / SLOTS); const [x, y] = [t % this.w, Math.floor(t / this.w)]; if (itemRule(this, kind)?.rampart ? rampartProblem(this, x, y, k % SLOTS, kind) !== null : taken(x, y)) { this.clutter.delete(k); changed = true; } }
     for (const e of this.fences.keys()) { const { x, y, d } = edgeAt(this, e); if (taken(x, y) && taken(x + (d === 0 ? 1 : 0), y + d)) { this.fences.delete(e); changed = true; } }
-    this.fields.forEach((k, t) => { if (k > 0 && taken(t % this.w, Math.floor(t / this.w))) { this.fields[t] = 0; changed = true; } });
+    this.fields.forEach((k, t) => { if (k > 0 && taken(t % this.w, Math.floor(t / this.w))) { this.fields[t] = 0; this.worn.delete(t); changed = true; } });
     if (changed) this.rev.clutter++;
   }
 
@@ -1592,6 +1635,8 @@ export class World {
     if (!this.isLand(x, y)) return false;
     // Průjezdem na nádvoří hradu se projde po zemi.
     if (this.structures[this.tile(x, y)]?.type === 'house' && waysOf(this).at.has(this.tile(x, y))) return true;
+    // Po molu se chodí, ať je pod ním jakkoli hluboko.
+    if (pierAt(this, x, y)) return !this.structures[this.tile(x, y)];
     const under = this.over[this.tile(x, y)] !== 0;
     if (under && !this.passableBelow(x, y)) return false;
     const s = under ? null : this.structures[this.tile(x, y)];
@@ -1613,7 +1658,10 @@ export class World {
         const ahead = this.viaductAt(x, y) ? null : this.viaductAt(x + dx, y + dy);
         if (ahead && landing(this, ahead, x + dx, y + dy, (d + 4) % 8) && this.deckWalkable(x + dx, y + dy, wade)) visit(tiles + this.tile(x + dx, y + dy), 1);
         // Z nábřeží se do vody ani na níž položený břeh neskáče.
-        const cliff = (i: number, j: number): boolean => stepBetween(this, x, y, i, j) > MAX_WALK_STEP * LEVEL_H + 1e-9;
+        const cliff = (i: number, j: number): boolean => {
+          if (this.clutter.size > 0 && (pierAt(this, x, y) || pierAt(this, x + i, y + j))) return Math.abs(this.footHeight(x, y) - this.footHeight(x + i, y + j)) > MAX_WALK_STEP * LEVEL_H + 1e-9;
+          return stepBetween(this, x, y, i, j) > MAX_WALK_STEP * LEVEL_H + 1e-9;
+        };
         if (!this.walkable(x + dx, y + dy, wade)) {
           // Dveře věže směrem k nám
           if (dx !== 0 && dy !== 0) continue;
@@ -1730,13 +1778,56 @@ export class World {
     }
   }
 
+  /** Jak vysoko se na čtverci stojí: na zemi, nebo na prknech mola. */
+  private footHeight(x: number, y: number): number { return Math.max(this.ground(x + 0.5, y + 0.5), pierHeight(this, x, y)); }
+  /** Hloubka vody, ve které loď propluje. Přes molo a pod nízkým mostem ne, vodní branou jen malá, když je zvednutá mříž. */
+  sailDepth(x: number, y: number, { tall, beam }: { tall: number; beam: number }): number {
+    const [i, j] = [Math.floor(x), Math.floor(y)];
+    if (!this.isLand(i, j)) return 0;
+    const depth = this.depthAt(x, y);
+    if (depth <= 0) return 0;
+    const t = this.tile(i, j);
+    const top = this.ground(x, y) + depth;
+    const s = this.structures[t];
+    if (s) {
+      if (s.type === 'bridge') { const deck = s.size === 1 ? walkHeight(this, i, j) : s.open ? this.deckAt(x, y) ?? -Infinity : Infinity; if (deck - top < tall) return 0; } else if (!(isWaterGate(s) && s.open && tall <= 0.7 && beam <= 0.5)) return 0;
+    }
+    const v = this.viaductAt(i, j);
+    if (v && deckMiddle(v, i, j) - 0.1 - top < tall) return 0;
+    return this.rocks[t]! > 0 || pierAt(this, i, j) ? 0 : depth;
+  }
+  /** Loď na hladině nebo člověk na její palubě. */
+  float(u: Unit, x: number, y: number, h: number, look: readonly [number, number] | null): void {
+    u.x = Math.min(this.w - 1.01, Math.max(1.01, x));
+    u.y = Math.min(this.h - 1.01, Math.max(1.01, y));
+    u.afloat = h;
+    u.up = false;
+    delete u.roof; delete u.seat; delete u.home;
+    u.path = [];
+    u.post = -1;
+    u.job = { type: 'idle' };
+    u.working = false;
+    if (look) { const d = Math.hypot(...look); if (d > 1e-6) u.heading = [look[0] / d, look[1] / d]; }
+  }
+  /** Vystoupí z paluby na čtverec; false = je tam plno. */
+  ashore(u: Unit, t: number): boolean {
+    const goal = this.freePost(u, t);
+    if (goal === null || Math.hypot((goal % this.w) - (t % this.w), Math.floor(goal / this.w) - Math.floor(t / this.w)) > 2) return false;
+    delete u.afloat; delete u.post; delete u.seat;
+    u.up = false;
+    [u.x, u.y] = [(goal % this.w) + 0.5, Math.floor(goal / this.w) + 0.5];
+    this.takePost(u, 9);
+    return true;
+  }
+
   /** Výška nohou jednotky; kdo ve věži zůstane stát, vyjde až nahoru. */
   unitHeight(u: Unit, x = u.x, y = u.y): number {
+    if (u.afloat !== undefined) return u.afloat;
     if (u.roof && !u.home) { const h = roofClimbSpot(this, x, y)?.h ?? roofAt(this, Math.floor(x), Math.floor(y)); if (h !== null) return h; }
     if (u.home) return spotOf(this, u.home)?.h ?? unitBase(this, u.home.tile % this.w, Math.floor(u.home.tile / this.w));
     const stairs = climbSpot(this, x, y);
     if (stairs) return stairs.h;
-    if (!u.up) return Math.max(this.ground(x, y), this.deckAt(x, y) ?? -Infinity, this.structureAt(Math.floor(x), Math.floor(y))?.type === 'house' ? waysOf(this).at.get(this.tile(Math.floor(x), Math.floor(y)))?.base ?? (this.structureAt(Math.floor(x), Math.floor(y))!.ruined ? -Infinity : unitBase(this, Math.floor(x), Math.floor(y))) : -Infinity);
+    if (!u.up) return Math.max(this.ground(x, y), this.clutter.size > 0 ? pierHeight(this, Math.floor(x), Math.floor(y)) : -Infinity, this.deckAt(x, y) ?? -Infinity, this.structureAt(Math.floor(x), Math.floor(y))?.type === 'house' ? waysOf(this).at.get(this.tile(Math.floor(x), Math.floor(y)))?.base ?? (this.structureAt(Math.floor(x), Math.floor(y))!.ruined ? -Infinity : unitBase(this, Math.floor(x), Math.floor(y))) : -Infinity);
     const tx = Math.floor(x);
     const ty = Math.floor(y);
     const s = this.structureAt(tx, ty);
@@ -1905,15 +1996,23 @@ export class World {
         if (c.crop !== null && k === 0) break;
         const sown: [number, string][] = [];
         for (const t of c.tiles) {
+          // Znovu oseté pole začíná s plnou úrodou.
+          if (k > 0 && this.fields[t] === k && this.worn.delete(t)) this.rev.clutter++;
           if (this.fields[t] === k) continue;
           const why = k === 0 || this.fields[t]! > 0 ? null : fieldProblem(this, t % this.w, Math.floor(t / this.w));
           if (why) { this.events.push({ tile: t, text: why }); continue; }
           this.fields[t] = k;
+          this.worn.delete(t); this.ashes.delete(t);
           if (k === 0 || onTerraces(this, c.crop)) bareField(this.rules, t, this.clutter);
           if (k > 0) sown.push([t, c.crop!]);
           this.rev.clutter++;
         }
         if (c.dress) dressFields(this.rules, this.climate.season, sown, this.clutter);
+        break;
+      }
+      case 'camp': {
+        const why = c.do === 'pitch' ? pitch(this, c.tiles, c.kind, c.turn, c.gear) : c.do === 'strike' ? strike(this, c.tiles) : c.do === 'turn' ? turnTent(this, c.tiles[0]!) : c.do === 'tidy' ? tidyCamp(this, c.tiles) : c.do === 'equip' ? equip(this, c.tiles, c.land) : null;
+        if (why) this.events.push({ tile: c.tiles[0] ?? 0, text: why });
         break;
       }
       case 'furnish': case 'tidy': {
@@ -2481,7 +2580,7 @@ export class World {
         let least = Infinity;
         for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
           const far = Math.hypot(x - c.x, y - c.y) + (this.units.some((u) => Math.floor(u.x) === x && Math.floor(u.y) === y) ? 1.5 : 0);
-          if (far < least && this.walkable(x, y, rule.maxWade)) { least = far; best = [x, y]; }
+          if (far < least && !rule.ship && this.walkable(x, y, rule.maxWade)) { least = far; best = [x, y]; }
         }
         if (best) this.units.push({ id: this.nextUnit++, kind, x: best[0] + 0.5, y: best[1] + 0.5, heading: [0, 1], path: [], job: { type: 'idle' }, working: false });
         sign();
@@ -2553,6 +2652,7 @@ export class World {
     for (let s = 0; s < SLOTS; s++) this.clutter.delete(t * SLOTS + s);
     for (let d = 0; d < 4; d++) this.fences.delete(edgeKey(this, x, y, d));
     this.fields[t] = 0;
+    this.worn.delete(t);
     return any;
   }
 
@@ -2618,7 +2718,7 @@ export class World {
     const [tiles, rain] = [this.w * this.h, this.wetness];
     const terraces = this.army.careful(u) ? fieldsOf(this).terraces : null;
     const pay = (k: number, cost: number): number => (k >= tiles ? cost : cost / footing(this, k, rain) + (terraces ? toll(terraces, k) : 0));
-    const from = (node: number): number[] | null => findPath(this.w, this.h, node, goal, gx, gy, rolls(this.rules.units[u.kind]!) ? (n, visit) => this.steps(n, wade, (k, cost) => { if (this.rides(u.kind, k)) visit(k, pay(k, cost)); }) : (n, visit) => { this.steps(n, wade, (k, cost) => visit(k, pay(k, cost))); for (const c of climbs.get(n) ?? []) visit(c, 4); }, 1 / fastest(this.rules.combat));
+    const from = (node: number): number[] | null => findPath(this.w, this.h, node, goal, gx, gy, rolls(this.rules.units[u.kind]!) ? (n, visit) => this.steps(n, wade, (k, cost) => { if (this.rides(u.kind, k)) visit(k, pay(k, cost)); }) : (n, visit) => { this.steps(n, wade, (k, cost) => visit(k, pay(k, cost))); for (const c of climbs.get(n) ?? []) visit(c, 4); }, gx < 0 ? 0 : 1 / fastest(this.rules.combat));
     // Z domu se vychází kterýmikoli dveřmi, rozhodne nejkratší cesta. Kdo stojí na prahu, je na tom stejně.
     const home = this.homeOf(u) ?? (u.up || this.walkable(Math.floor(u.x), Math.floor(u.y), wade) ? null : homeAt(this, Math.floor(u.x), Math.floor(u.y)));
     if (!home) return from(start);
@@ -2640,6 +2740,7 @@ export class World {
   rides(kind: string, node: number): boolean {
     const tiles = this.w * this.h;
     const rule = this.rules.units[kind]!;
+    if (rule.ship) return false;
     if (!rolls(rule)) return true;
     // Obléhací věž se nevejde do brány, do průjezdu ani pod most.
     if (node < tiles) return rule.engine?.work !== 'tower' || (!this.structures[node] && this.over[node] === 0);
@@ -2684,6 +2785,13 @@ export class World {
     const say = (text: string): void => { this.events.push({ tile: t, text }); };
     const { maxWade } = this.rules.units[kind]!;
     const u: Unit = { id: this.nextUnit, kind, x: x + 0.5, y: y + 0.5, heading: [0, 1], path: [], job: { type: 'idle' }, working: false };
+    if (this.rules.units[kind]!.ship) {
+      this.army.enlist(u, note);
+      if (!this.army.fleet.launch(u, x + 0.5, y + 0.5)) { say(NO_WATER(this.rules.units[kind]!.ship!)); return; }
+      this.units.push(u);
+      this.nextUnit++;
+      return;
+    }
     if (place.spot !== undefined ? rolls(this.rules.units[kind]!) : !this.rides(kind, t + place.floor * this.w * this.h)) { say(NO_RIDE); return; }
     this.army.enlist(u, note);
     if (place.spot !== undefined) {
@@ -2749,6 +2857,20 @@ export class World {
   catchFire(x: number, y: number): void {
     const [i, j] = [Math.floor(x), Math.floor(y)];
     if (this.isLand(i, j) && this.kindle().ignite(this.tile(i, j)) === null) this.rev.fire++;
+  }
+  /** Vychrstne na čtverec kbelík vody; true = oheň zhasl. */
+  splash(t: number): boolean { const out = this.fire?.splash(t) ?? false; if (out) this.rev.fire++; return out; }
+  /** Dá se na čtverci nabrat do kbelíku? Stačí voda hned vedle, která není moc hluboko pod břehem, studna nebo kašna. */
+  wetAt(x: number, y: number): boolean {
+    const land = this.ground(x + 0.5, y + 0.5);
+    return [[0, 0] as const, ...SIDES].some(([dx, dy]) => {
+      const [i, j] = [x + dx, y + dy];
+      if (!this.isLand(i, j)) return false;
+      const d = this.depthAt(i + 0.5, j + 0.5);
+      if (d > 0.05 && land - this.ground(i + 0.5, j + 0.5) - d <= 1.2) return true;
+      for (let s = 0; s < SLOTS; s++) if (this.rules.fire.bucket.wells.includes(this.clutter.get(this.tile(i, j) * SLOTS + s) ?? '')) return true;
+      return false;
+    });
   }
   private goOut(u: Unit, path: number[]): void {
     delete u.seat;
@@ -2929,7 +3051,7 @@ export class World {
       if (layer === GROUND) {
         for (let s = 0; s < SLOTS; s++) { const k = this.clutter.get(t * SLOTS + s); if (k && itemBurns(rules, k)) { const left = itemRemains(rules, k); if (left) this.clutter.set(t * SLOTS + s, left); else this.clutter.delete(t * SLOTS + s); rev.clutter++; } }
         for (let d = 0; d < 4; d++) { const e = edgeKey(this, x, y, d); const k = this.fences.get(e); if (k && itemBurns(rules, k)) { const left = itemRemains(rules, k); if (left) this.fences.set(e, left); else this.fences.delete(e); rev.clutter++; } }
-        if (this.fields[t]! > 0) { this.fields[t] = 0; rev.clutter++; }
+        if (this.fields[t]! > 0) { this.ashes.set(t, this.cropIds[this.fields[t]! - 1]!); this.fields[t] = 0; this.worn.delete(t); rev.clutter++; }
         const road = this.roads[t]! > 0 ? rules.roads[this.roadIds[this.roads[t]! - 1]!]! : null;
         if (road && (road.look === 'planks' || road.look === 'deck')) this.perform({ type: 'road', tiles: [t], road: null });
         continue;
@@ -3080,7 +3202,7 @@ export class World {
     const tiles = this.w * this.h;
     const count = new Map<number, number>();
     for (const o of this.units) {
-      if (o === u || o.home || this.army.side(o) !== this.army.side(u)) continue;
+      if (o === u || o.home || o.afloat !== undefined || this.army.side(o) !== this.army.side(u)) continue;
       if (o.job.type === 'gather' || o.job.type === 'enter') continue;
       const end = o.path.length > 0 ? o.path[o.path.length - 1]! : this.nodeOf(o);
       count.set(end, (count.get(end) ?? 0) + takes(this.rules.units[o.kind]!));
@@ -3109,7 +3231,7 @@ export class World {
       if (u.post === -1 && this.tick % TICKS_PER_SECOND !== 0) return;
       const here = this.nodeOf(u);
       const side = this.army.side(u);
-      const others = this.units.filter((o) => o !== u && !o.home && o.path.length === 0 && o.job.type !== 'gather' && this.nodeOf(o) === here).map((o) => ({ at: [o.x, o.y] as const, room: this.rules.units[o.kind]!.room ?? 0, post: this.army.side(o) === side ? o.post : null }));
+      const others = this.units.filter((o) => o !== u && !o.home && o.afloat === undefined && o.path.length === 0 && o.job.type !== 'gather' && this.nodeOf(o) === here).map((o) => ({ at: [o.x, o.y] as const, room: this.rules.units[o.kind]!.room ?? 0, post: this.army.side(o) === side ? o.post : null }));
       const wish = u.seat;
       delete u.seat;
       const free = choosePost(posts.map((p) => [p.x, p.y] as const), [u.x, u.y], this.rules.units[u.kind]!.room ?? 0, wish, others, this.army.soldier(u).alert <= 0);
@@ -3206,7 +3328,7 @@ export class World {
       const dx = gx - u.x;
       const dy = gy - u.y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      const go = speed * dt * (!u.up && this.depthAt(u.x, u.y) > 0.05 && this.deckAt(u.x, u.y) === null ? 0.5 : 1) * ((u.roof ? roofClimbSpot(this, u.x, u.y) : climbSpot(this, u.x, u.y)) ? 0.25 : 1) * (u.up ? 1 : footing(this, this.tile(Math.floor(u.x), Math.floor(u.y)), this.wetness));
+      const go = speed * dt * (!u.up && this.depthAt(u.x, u.y) > 0.05 && this.deckAt(u.x, u.y) === null && !pierAt(this, Math.floor(u.x), Math.floor(u.y)) ? 0.5 : 1) * ((u.roof ? roofClimbSpot(this, u.x, u.y) : climbSpot(this, u.x, u.y)) ? 0.25 : 1) * (u.up ? 1 : footing(this, this.tile(Math.floor(u.x), Math.floor(u.y)), this.wetness));
       if (d <= go) { u.x = gx; u.y = gy; u.up = nextUp; u.path.shift(); } else {
         u.heading = [dx / d, dy / d];
         const from = this.tile(Math.floor(u.x), Math.floor(u.y));
@@ -3333,7 +3455,7 @@ export class World {
     const { water } = this;
     return {
       levels: this.levels.slice(), soils: this.soils.slice(), roads: this.roads.slice(), inlay: this.inlay.slice(), quays: this.quays.slice(), fields: this.fields.slice(), rocks: this.rocks.slice(),
-      mosaics: [...this.mosaics], clutter: [...this.clutter], fences: [...this.fences], stairFeet: [...this.stairFeet],
+      mosaics: [...this.mosaics], clutter: [...this.clutter], fences: [...this.fences], stairFeet: [...this.stairFeet], worn: [...this.worn], ashes: [...this.ashes],
       soilRules: this.rules.soils, wallRules: this.rules.walls, unitRules: this.rules.units, soilIds: this.soilIds, climate: { ...this.climate }, fire: this.fire?.save() ?? null,
       structures: structuredClone(this.structures), viaducts: structuredClone(this.viaducts), trees: structuredClone(this.trees), sources: structuredClone(this.sources), lakes: structuredClone(this.lakes), poured: this.poured, units: structuredClone(this.units), army: this.army.save(), paid: { ...this.paid },
       water: { depth: Float32Array.from(water.depth), moisture: Float32Array.from(water.moisture), sums: SUMS.map((k) => water[k]) },
@@ -3354,7 +3476,7 @@ export class World {
     const spans = differs(m.viaducts, this.viaducts);
     const walls = differs(m.wallRules, this.rules.walls);
     const built = spans || walls || differs(dry(m.structures, true), dry(this.structures, true));
-    const things = differs([m.clutter, m.fences, m.stairFeet], [[...this.clutter], [...this.fences], [...this.stairFeet]]) || other(m.fields, this.fields);
+    const things = differs([m.clutter, m.fences, m.stairFeet, m.worn, m.ashes], [[...this.clutter], [...this.fences], [...this.stairFeet], [...this.worn], [...this.ashes]]) || other(m.fields, this.fields);
     const springs = differs(m.sources, this.sources);
     const flood = ground || spans || springs || m.poured !== this.poured || (built && differs(dry(m.structures, false), dry(this.structures, false)));
     if (ground) { this.levels.set(m.levels); this.quays.set(m.quays); rev.terrain++; rev.roads++; }
@@ -3366,7 +3488,7 @@ export class World {
     this.lakes = m.lakes;
     this.poured = m.poured;
     if (things) {
-      for (const [mine, was] of [[this.clutter, m.clutter], [this.fences, m.fences], [this.stairFeet, m.stairFeet]] as [Map<number, unknown>, [number, unknown][]][]) { mine.clear(); for (const [k, v] of was) mine.set(k, v); }
+      for (const [mine, was] of [[this.clutter, m.clutter], [this.fences, m.fences], [this.stairFeet, m.stairFeet], [this.worn, m.worn], [this.ashes, m.ashes]] as [Map<number, unknown>, [number, unknown][]][]) { mine.clear(); for (const [k, v] of was) mine.set(k, v); }
       this.fields.set(m.fields);
       rev.clutter++;
       rev.structures++;
@@ -3483,9 +3605,10 @@ export function validateMap(m: MapFile): string[] {
   if (m.fields && (!Array.isArray(m.fields) || m.fields.length !== m.height || m.fields.some((r) => typeof r !== 'string' || r.length !== m.width))) {
     e.push(`Pole „fields“ musí mít ${m.height} řádků po ${m.width} písmenech.`);
   }
+  if (m.worn && (!Array.isArray(m.worn) || m.worn.length % 3 !== 0 || m.worn.some((v) => !Number.isInteger(v) || v < 0))) e.push('Pole „worn“ musí být trojice celých čísel x, y a počet průchodů.');
   if (m.waterDepth !== undefined && (typeof m.waterDepth !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(m.waterDepth) || atob(m.waterDepth).length !== m.width * m.height * SUB * SUB * 4)) e.push('Pole „waterDepth“ nemá správnou délku.');
   for (const f of m.furnish ?? []) if (![f.x0, f.y0, f.x1, f.y1].every(Number.isInteger) || !Array.isArray(f.groups) || !(f.density >= 0 && f.density <= 1)) e.push('Pole „furnish“ potřebuje celá čísla x0, y0, x1, y1, seznam groups a density od 0 do 1.');
-  for (const [name, kinds] of [['clutter', m.clutter], ['fences', m.fences]] as const) for (const [kind, n] of Object.entries(kinds ?? {})) {
+  for (const [name, kinds] of [['clutter', m.clutter], ['fences', m.fences], ['ashes', m.ashes]] as const) for (const [kind, n] of Object.entries(kinds ?? {})) {
     if (!Array.isArray(n) || n.length % 3 !== 0 || n.some((v) => !Number.isInteger(v) || v < 0)) e.push(`„${name}.${kind}“ musí být trojice celých čísel x, y a místo.`);
   }
   if ((m.lakes ?? []).some((l) => typeof l?.level !== 'number' || !Number.isFinite(l.level))) e.push('Pole „lakes“ potřebuje u každého jezera číslo „level“.');
