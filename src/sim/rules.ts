@@ -228,8 +228,20 @@ export interface TreeRule {
   survivesFlood: boolean;
 }
 /** Základní rozdělení jednotek; podle něj se počítá, kdo je proti komu silný. */
-export const ROLES = { delnik: 'dělníci', strelec: 'střelci', sermir: 'šermíři', kopinik: 'kopiníci', jizda: 'jízda' } as const;
+export const ROLES = { delnik: 'dělníci', strelec: 'střelci', sermir: 'šermíři', kopinik: 'kopiníci', jizda: 'jízda', stroj: 'obléhací stroje' } as const;
 export type Role = keyof typeof ROLES;
+/** Obléhací stroj: co umí, kolik lidí ho nejméně musí obsluhovat a kolik je plná obsluha. Podrobnosti v sim/army/siege.ts. */
+export interface EngineRule {
+  work: 'ram' | 'bolt' | 'stone' | 'tower'; crew: [need: number, full: number];
+  /** Výška do lišty životů a pro klikání. */ tall: number;
+  /** Sekund mezi ranami s plnou obsluhou. */ reload: number;
+  /** Střelba: dosah, nejmenší vzdálenost, přesnost, zranění, průraznost, výška oblouku a poloměr, ve kterém zraní kámen. */
+  range?: number; least?: number; accuracy?: number; damage?: number; pierce?: number; arc?: number; splash?: number;
+  /** Kolik jedna rána ubere stavbě. */ wreck?: number;
+  /** Kde stojí obsluha: dopředu a doprava od středu stroje. */ posts: [number, number][];
+}
+/** Jede na koni nebo na kolech: nesmí do domů, na hradby ani na střechy. */
+export const rolls = (u: UnitRule): boolean => u.mounted === true || u.engine !== undefined;
 export const gathers = (u: UnitRule): boolean => u.chopSeconds !== undefined || u.mineSeconds !== undefined;
 export interface RankRule {
   name: string; /** Výstroj, slovy do panelu. */ gear: string;
@@ -254,6 +266,7 @@ export interface UnitRule {
   /** Nejhlubší voda, kterou přebrodí. */
   maxWade: number;
   /** Jede na koni: potřebuje víc místa a nesmí do domů, na hradby ani na střechy. */ mounted?: boolean;
+  /** Obléhací stroj. */ engine?: EngineRule;
   /** Nejmenší rozestup v oddílu ve čtvercích; bez údaje podle míst na čtverci. */ room?: number;
   /** Jak dlouho kácí a láme kámen; kdo je nemá, netěží. */
   chopSeconds?: number;
@@ -287,14 +300,16 @@ export interface CombatRules {
   /** Pod jakým podílem životů a jak pomalu jde těžce zraněný. */
   wounded: { below: number; pace: number };
   /** Pochod oddílu: zrychlení při ústupu, o kolik čtverců se smí čelo vzdálit, jak dlouho čeká a jak dlouho se po běhu vydýchává. */
-  march: { run: number; gap: number; patience: number; breath: number };
-  /** Střelba: úbytek přesnosti na konci dosahu, meze šance, vliv převýšení na dosah, rychlost střely, váha zbroje. */
-  shooting: { falloff: number; least: number; most: number; higher: number; highest: number; lower: number; lowest: number; speed: number; armor: number; leastDamage: number };
+  march: { run: number; gap: number; patience: number; breath: number; /** Zpomalení při ústupu pozpátku. */ back: number; /** Násobky rychlosti na zpevněné a vyšlapané cestě a na rozmočené půdě, a od jakého deště je rozmočená úplně. */ ground: { paved: number; track: number; mud: number; rain: number } };
+  /** Střelba: úbytek přesnosti na konci dosahu, meze šance, vliv převýšení na dosah, rychlost střely, váha zbroje. steep = nejstrmější střela dolů (výška na čtverec), kindle = s jakou pravděpodobností zápalný šíp něco zapálí. */
+  shooting: { falloff: number; least: number; most: number; higher: number; highest: number; lower: number; lowest: number; speed: number; armor: number; leastDamage: number; steep: number; kindle: number };
   covers: Record<CoverKind, CoverRule>;
   /** Síla schopností: přesnost naslepo, zkrácení míření, velení a jeho dosah, průstřel, sleva v kovárně. */
   skills: { /** Velení zblízka: o kolik víc zraní oddíl kolem hejtmana. */ lead: number; blind: number; quickAim: number; command: number; commandReach: number; through: number; smith: number };
   /** Boj zblízka: obvyklý dosah, o kolik zranění ubere každý bod zbroje a nejvýš jak velký podíl. */
   melee: { reach: number; armor: number; most: number };
+  /** Kolik ran vydrží čtverec hradby ze dřeva a z kamene a celý dům; brána a věž jsou násobky hradby. */
+  siege: { wood: number; stone: number; house: number; gate: number; tower: number };
 }
 export interface WaterRule {
   gravity: number;
@@ -345,6 +360,8 @@ export interface RoadRule {
   color: string;
   /** U vody z ní vznikne nábřeží, z prken dřevěné, jinak kamenné. */
   quay?: boolean;
+  /** Zpevněná: jde se po ní rychleji a déšť ji nerozmočí. */
+  paved?: boolean;
 }
 /** Kraj, do kterého drobnosti patří. */
 export type Land = 'evropa' | 'poust';
@@ -492,8 +509,10 @@ function validateCombat({ combat: c, houses }: Rules): string[] {
   for (const k of Object.keys(c.healing?.crafts ?? {})) if (!houses?.crafts?.[k]) out.push(`combat.json: léčení má neznámé řemeslo „${k}“.`);
   if (!(c.wounded?.below >= 0 && c.wounded.below <= 1 && c.wounded.pace > 0 && c.wounded.pace <= 1)) out.push('combat.json: „wounded“ potřebuje below od 0 do 1 a kladné pace nejvýš 1.');
   const plus = (group: string, x: object | undefined, keys: readonly string[]): void => { for (const k of keys) { const v = (x as Record<string, unknown> | undefined)?.[k]; if (!(typeof v === 'number' && v > 0)) out.push(`combat.json: „${group}.${k}“ musí být kladné číslo.`); } };
-  plus('march', c.march, ['run', 'gap', 'patience', 'breath']);
-  plus('shooting', c.shooting, ['falloff', 'least', 'most', 'higher', 'highest', 'lower', 'lowest', 'speed', 'armor', 'leastDamage']);
+  plus('march', c.march, ['run', 'gap', 'patience', 'breath', 'back']);
+  plus('march.ground', c.march?.ground, ['paved', 'track', 'mud', 'rain']);
+  plus('shooting', c.shooting, ['falloff', 'least', 'most', 'higher', 'highest', 'lower', 'lowest', 'speed', 'armor', 'leastDamage', 'steep', 'kindle']);
+  plus('siege', c.siege, ['wood', 'stone', 'house', 'gate', 'tower']);
   plus('skills', c.skills, ['lead', 'blind', 'quickAim', 'command', 'commandReach', 'through', 'smith']);
   plus('melee', c.melee, ['reach', 'armor', 'most']);
   for (const k of COVERS) plus(`covers.${k}`, c.covers?.[k], ['hide', 'aim', 'gap', 'max']);
@@ -508,6 +527,9 @@ function validateSoldier(id: string, u: UnitRule, resources: Rules['resources'])
   if (!Object.hasOwn(ROLES, u.role)) bad(`role“ musí být ${Object.keys(ROLES).join(', ')}.`);
   for (const [k, v] of Object.entries(u.against ?? {})) if (!Object.hasOwn(ROLES, k) || !(v > 0)) bad(`against.${k}“ musí být známá role a kladné číslo.`);
   if (!(u.melee >= 0)) bad('melee“ musí být nezáporné číslo.');
+  const e = u.engine;
+  if (e && (!['ram', 'bolt', 'stone', 'tower'].includes(e.work) || !(e.crew?.[0] >= 1 && e.crew[1] >= e.crew[0]) || !(e.tall > 0) || !(e.reload > 0) || !Array.isArray(e.posts) || e.posts.length < e.crew[1])) bad('engine“ potřebuje work (ram, bolt, stone nebo tower), crew [nejméně, plná], kladné tall a reload a posts pro celou obsluhu.');
+  if (e && ['bolt', 'stone'].includes(e.work) && !(e.range! > (e.least ?? 0) && e.damage! > 0)) bad('engine“ potřebuje ke střelbě range větší než least a kladné damage.');
   if (u.shot && !u.ranks) bad('shot“ potřebuje i „ranks“.');
   if (u.shot && (!['sip', 'sipka'].includes(u.shot.missile) || !(u.shot.aim > 0) || !(u.shot.arc >= 0))) bad('shot“ potřebuje missile sip nebo sipka, kladné aim a nezáporné arc.');
   plus('charge.', u.charge, ['from', 'full', 'gallop', 'pierce']);

@@ -3,12 +3,17 @@ import { behaviorOf } from '../../units';
 import { hash } from '../hash';
 import { type At, type Battlefield, type Cover, type Fighter, FLAME, has, HOLD_FIRE, LINE, type Soldier, STAY } from './field';
 import type { Place } from './holders';
-import { chance, CHEST, clear, EYE, inView, reach, wound } from './shooting';
+import { beneath, chance, CHEST, cover, clear, EYE, inView, reach, wound } from './shooting';
+import { fight, shoot } from './acts';
 import type { Squads } from './squads';
-import type { Clash, Man } from './unit';
+import { ZEAL, type Zeal } from './troops';
+import type { Act, Clash, Man } from './unit';
 
+export type Missile = 'sip' | 'sipka' | 'strela' | 'kamen';
 /** Letící nebo zabodnutá střela; from a to jsou už body v prostoru, ne nohy. */
-export interface Shot { id: number; missile: 'sip' | 'sipka'; from: At; to: At; arc: number; age: number; time: number; flame: boolean; /** Kdo střílel. */ by: number; /** Koho zasáhne; null = mine. */ hit: number | null; damage: number; pierce: number; through: boolean }
+export interface Shot { id: number; missile: Missile; from: At; to: At; arc: number; age: number; time: number; flame: boolean; /** Kdo střílel. */ by: number; /** Koho zasáhne; null = mine. */ hit: number | null; damage: number; pierce: number; through: boolean; /** Letí na místo, ne na člověka; zasáhne, kdo tam zrovna bude. */ spot?: boolean; /** Kámen: poloměr, ve kterém zraní, a kolik ubere stavbě. */ splash?: number; wreck?: number }
+/** Čím se střílí. */
+interface Gun { missile: Missile; arc: number; riding?: number }
 
 /** Jak často hledá střelec cíl a jak často se počítá boj v domech, v sekundách. */
 const [LOOK, BRAWL] = [1 / 3, 0.2];
@@ -17,9 +22,14 @@ const ALERT = 6;
 const STUCK = 4;
 /** Oblouk střely přes hradbu. */
 const OVER = 0.55;
-/** S jakou šancí zápalný šíp zapálí místo dopadu. */
-const KINDLE = 0.35;
+/** Jak daleko od středu určeného místa střely dopadají a jak blízko zasáhnou člověka. */
+const [SCATTER, GRAZE] = [0.48, 0.24];
+/** Kolik ran zbyde tomu, kdo se bije a přitom couvá. */
+const BACKING = 0.6;
 const SALVO = 8;
+/** Obsluha stroje se jen brání a stroj hoří líp, než se do něj dá střílet. */
+const MANNING: readonly Act[] = [(b, m, dt) => fight(b, m, dt)];
+const BLAZE = 4;
 /** O kolik výš sedí jezdec. */
 const SADDLE = 0.17;
 /** Kolik lidí se v domě smí vrhnout na jednoho. */
@@ -88,13 +98,15 @@ export class Battle<U extends Fighter> {
       sides.add(s.side);
       men.set(u.id, { u, s, rule: units[u.kind]!, rank: this.rank(u), behavior: behaviorOf(u.kind), at: null, still, busy, covers: null });
     }
-    if (sides.size > 1) for (const m of men.values()) { m.at = this.field.at(m.u); this.ride(m); }
+    /** Na určené místo se střílí, i když na mapě žádný soupeř není. */
+    const busy = sides.size > 1 || [...men.values()].some(({ s }) => s.spot !== undefined);
+    if (busy) for (const m of men.values()) { m.at = this.field.at(m.u); this.ride(m); }
     this.active = this.shots.length > 0 || this.crashes.length > 0;
     for (const c of this.crashes) c.age += dt;
     this.crashes = this.crashes.filter((c) => c.age < DUST);
     this.fly(dt);
     this.list = [];
-    if (sides.size < 2) { this.brawlers.clear(); this.shuns.clear(); for (const { s } of men.values()) { if (s.phase !== 'load') this.rest(s); delete s.prey; delete s.wheel; } return; }
+    if (!busy) { this.brawlers.clear(); this.shuns.clear(); for (const { s } of men.values()) { if (s.phase !== 'load') this.rest(s); delete s.prey; delete s.wheel; } return; }
     if (Math.floor(this.clock / BRAWL) !== Math.floor((this.clock - dt) / BRAWL)) this.brawl();
     const list = this.list = [...men.values()].filter((m) => m.at && !this.brawlers.has(m.u.id));
     this.salvos(list, dt);
@@ -104,10 +116,17 @@ export class Battle<U extends Fighter> {
     for (const m of list) {
       if (m.s.hp <= 0) continue;
       if (m.s.target !== undefined && !men.has(m.s.target)) delete m.s.target;
-      for (const act of m.behavior.acts) if (act(this, m, dt)) break;
+      for (const act of m.s.crew !== undefined ? MANNING : m.s.retreat ? this.backing(m) : m.behavior.acts) if (act(this, m, dt)) break;
     }
     for (const { s } of list) if (s.phase !== 'load' || s.stab || s.own) this.active = true;
     if (this.brawlers.size > 0) this.active = true;
+  }
+  /** Co dělá ten, kdo se chce dostat pryč: couvá čelem k soupeři, nebo jen běží. */
+  private backing(m: Man<U>): readonly Act[] {
+    if (m.s.retreat === 'flee') return m.still ? [fight] : [];
+    const foe = this.list.reduce<Man<U> | null>((a, o) => { const d = (q: Man<U>): number => Math.hypot(q.at!.x - m.at!.x, q.at!.y - m.at!.y); return o.s.side === m.s.side || o.s.hp <= 0 || d(o) > 10 || (a && d(a) <= d(o)) ? a : o; }, null);
+    if (foe && !m.still) { const [dx, dy] = [foe.at!.x - m.at!.x, foe.at!.y - m.at!.y]; const d = Math.hypot(dx, dy); if (d > 0.05) { m.s.look = [dx / d, dy / d]; this.field.face(m.u, dx / d, dy / d); } }
+    return [fight, shoot];
   }
   /** Měří rozjezd: kolik čtverců voják ujel bez zastavení a kterým směrem. */
   private ride({ s, at, still }: Man<U>): void {
@@ -156,7 +175,9 @@ export class Battle<U extends Fighter> {
     }
     if (path.length === 0) return false;
     this.field.send(m.u, path, undefined);
+    m.s.home ??= { at: m.at!, node: this.field.node(m.u) };
     m.s.own = m.s.strayed = true;
+    delete m.s.prey; delete m.s.back;
     if (m.rule.charge) m.s.rush = m.rule.charge.gallop;
     return true;
   }
@@ -165,7 +186,18 @@ export class Battle<U extends Fighter> {
   shunned(m: Man<U>, foe: Man<U>): boolean { return (this.shuns.get(this.shunKey(m, foe)) ?? 0) > this.clock; }
   /** Kam se má voják dívat a jak daleko smí sám vyrazit; určuje pluk nebo oddíl. */
   front: (u: U) => number | null = () => null;
-  leash: (id: number) => number = () => Infinity;
+  leash: (id: number) => Zeal | null = () => null;
+  /** Smí se odtamtud, kde začal, hnat až za soupeřem? */
+  within(m: Man<U>, foe: Man<U>): boolean {
+    const [z, sight] = [this.leash(m.u.id), m.rule.sight ?? 5];
+    const [a, b] = [m.at!, foe.at!];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (!z) return d <= sight;
+    const home = m.s.home?.at ?? a;
+    const out = Math.hypot(home.x - b.x, home.y - b.y);
+    // Na cestě zpátky se ohlédne jen po tom, kdo je blízko jeho místa.
+    return !m.s.home || m.s.back ? out <= z.reach : d <= Math.max(sight, z.reach) && (z.stray >= ZEAL.stray || out <= z.stray + 0.5);
+  }
   /** Kam míří řada kopí: podle oddílu, jinak kam se voják dívá. */
   facing(m: Man): [number, number] { const f = this.front(m.u as U); return f === null ? m.s.look ?? [0, 1] : [Math.cos(f), Math.sin(f)]; }
   /** Stojí v postavené řadě kopí? */
@@ -201,6 +233,7 @@ export class Battle<U extends Fighter> {
     n *= (by.behavior.strike?.(c) ?? 1) * (foe.behavior.suffer?.(c) ?? 1);
     if (!(by.rule.charge && this.can(by, 'palcat'))) n *= 1 - Math.min(most, (foe.rank?.armor ?? 0) * armor);
     if (by.rule.shot === undefined && this.lead(by) > 0) n *= 1 + this.combat.skills.lead;
+    if (by.s.retreat && !by.still) n *= BACKING;
     by.s.alert = ALERT;
     this.wounds(by.u, foe, n);
   }
@@ -268,6 +301,7 @@ export class Battle<U extends Fighter> {
     const { shot } = m.rule;
     if (!rank || !shot) return false;
     s.wait -= dt;
+    if (s.spot && this.shell(m, s.spot, rank)) return true;
     if (s.phase === 'load') {
       s.next -= dt;
       if (s.next > 0) return false;
@@ -285,7 +319,7 @@ export class Battle<U extends Fighter> {
       return true;
     }
     const foe = this.men.get(s.foe!);
-    if (!foe?.at || foe.s.hp <= 0 || this.brawlers.has(foe.u.id) || Math.hypot(foe.at.x - at.x, foe.at.y - at.y) > reach(this.rules().combat, rank, at.h - foe.at.h)) { this.rest(s); s.wait = 0; return false; }
+    if (!foe?.at || foe.s.hp <= 0 || this.brawlers.has(foe.u.id) || Math.hypot(foe.at.x - at.x, foe.at.y - at.y) > reach(this.rules().combat, rank, at.h - foe.at.h) || beneath(this.combat, at, foe.at)) { this.rest(s); s.wait = 0; return false; }
     this.turn(m, foe.at);
     s.alert = ALERT;
     if (s.phase === 'ready' || s.wait > 0) return true;
@@ -312,10 +346,12 @@ export class Battle<U extends Fighter> {
     const free = !has(m.s, HOLD_FIRE);
     const lead = this.lead(m);
     const own = this.coversOf(m);
+    const near = this.leash(m.u.id)?.fire || Infinity;
     const goals: { foe: Man<U>; score: number }[] = [];
     for (const foe of list) {
       if (foe.s.side === m.s.side || foe.s.hp <= 0 || (!free && foe.u.id !== m.s.target)) continue;
-      if (Math.hypot(foe.at!.x - m.at!.x, foe.at!.y - m.at!.y) > reach(combat, rank, m.at!.h - foe.at!.h) || !inView(combat, own, m.at!, foe.at!)) continue;
+      const d = Math.hypot(foe.at!.x - m.at!.x, foe.at!.y - m.at!.y);
+      if (d > reach(combat, rank, m.at!.h - foe.at!.h) || (d > near && foe.u.id !== m.s.target) || beneath(combat, m.at!, foe.at!) || !inView(combat, own, m.at!, foe.at!)) continue;
       const p = chance(combat, rank, m.at!, foe.at!, this.coversOf(foe), foe.s.phase === 'aim', { lead });
       const hit = wound(combat, rank.damage, rank.pierce, foe.rank?.armor ?? 0) * (m.rule.against?.[foe.rule.role] ?? 1);
       const done = (planned.get(foe.u.id) ?? 0) >= foe.s.hp;
@@ -330,11 +366,71 @@ export class Battle<U extends Fighter> {
     for (const { foe } of goals) if (seen.has(foe.u.id) && clear(top, m.at!, foe.at!, OVER)) return { foe, blind: true };
     return null;
   }
+  /** Dá se z místa střílet na určené místo? */
+  covers(rank: RankRule, arc: number, a: At, b: At): boolean {
+    return Math.hypot(a.x - b.x, a.y - b.y) <= reach(this.combat, rank, a.h - b.h) && !beneath(this.combat, a, b) && [arc, OVER].some((k) => clear((x, y) => this.field.top(x, y), a, b, k));
+  }
+  /** Střílí na určené místo, ať tam někdo je, nebo ne. false = odsud na něj nedostřelí. */
+  private shell(m: Man<U>, spot: At, rank: RankRule): boolean {
+    const { u, s, rule } = m;
+    const shot = rule.shot!;
+    if (s.phase === 'load') {
+      if (s.wait > 0) { s.look = this.toward(m.at!, spot); return true; }
+      if (!this.covers(rank, shot.arc, m.at!, spot) || !inView(this.combat, this.coversOf(m), m.at!, spot)) return false;
+      s.phase = s.salvo === undefined ? 'aim' : 'ready';
+      s.wait = shot.aim * (this.skilled(u, 'rychle_kryti') ? this.combat.skills.quickAim : 1);
+    }
+    delete s.foe; delete s.blind;
+    s.alert = Math.max(s.alert, 1);
+    this.turn(m, spot);
+    if (s.phase === 'ready' || s.wait > 0) return true;
+    const n = ++this.count;
+    const [f, r] = [hash(u.id, n, 1) * Math.PI * 2, SCATTER * Math.sqrt(hash(u.id, n, 2))];
+    const [x, y] = [spot.x + Math.cos(f) * r, spot.y + Math.sin(f) * r];
+    const arc = clear((i, j) => this.field.top(i, j), m.at!, spot, shot.arc) ? shot.arc : OVER;
+    this.launch(m, n, { x, y, h: Math.max(spot.h, this.field.top(x, y)) + 0.02 }, arc, null);
+    s.phase = 'load';
+    s.wait = rank.reload;
+    return true;
+  }
+  private toward(a: At, b: At): [number, number] { const d = Math.hypot(b.x - a.x, b.y - a.y) || 1; return [(b.x - a.x) / d, (b.y - a.y) / d]; }
+  private launch(m: Man<U>, id: number, to: At, arc: number, hit: number | null, rank = this.rank(m.u)!, through = false): void {
+    const a = m.at!;
+    this.shots.push({ id, missile: m.rule.shot?.missile ?? 'strela', from: { ...a, h: a.h + EYE + (m.rule.mounted ? SADDLE : 0) }, to, arc, age: 0, time: Math.max(0.05, (Math.hypot(to.x - a.x, to.y - a.y) * (1 + arc)) / this.combat.shooting.speed), flame: has(m.s, FLAME) && this.skilled(m.u, 'zapalne_sipy'), by: m.u.id, hit, damage: rank.damage, pierce: rank.pierce, through: through || this.skilled(m.u, 'prustrel'), ...(hit === null && m.s.spot ? { spot: true } : {}) });
+    this.active = true;
+  }
+  /** Vystřelí stroj na místo. */
+  fling(by: number, gun: RankRule, { missile, arc }: Gun, from: At, to: At, extra: Partial<Shot>): void {
+    this.shots.push({ id: ++this.count, missile, from, to, arc, age: 0, time: Math.max(0.2, (Math.hypot(to.x - from.x, to.y - from.y) * (1 + arc)) / (this.combat.shooting.speed * (missile === 'kamen' ? 0.55 : 1))), flame: false, by, hit: null, damage: gun.damage, pierce: gun.pierce, through: false, ...extra });
+    this.active = true;
+  }
+  /** Kámen zraní každého soupeře kolem dopadu, nejvíc uprostřed, a otluče stavbu. */
+  private burst(o: Shot): void {
+    this.crashes.push({ at: { ...o.to }, age: 0, stopped: false });
+    const by = this.men.get(o.by);
+    for (const m of [...this.men.values()]) {
+      if (!m.at || m.s.hp <= 0 || m.s.side === by?.s.side || Math.abs(m.at.h - o.to.h) > 0.9) continue;
+      const d = Math.hypot(m.at.x - o.to.x, m.at.y - o.to.y);
+      if (d <= o.splash!) this.wounds(by?.u ?? null, m, wound(this.combat, o.damage, o.pierce, m.rank?.armor ?? 0) * (by?.rule.against?.[m.rule.role] ?? 1) * (1 - 0.6 * (d / o.splash!)));
+    }
+    if (o.wreck) this.field.batter?.(o.to.x, o.to.y, o.wreck);
+  }
+  /** Koho zasáhne střela, která dopadla na určené místo naslepo. */
+  private grazed(o: Shot): Man<U> | null {
+    const by = this.men.get(o.by);
+    let best: Man<U> | null = null;
+    let near = GRAZE;
+    for (const m of this.men.values()) {
+      if (!m.at || m.s.hp <= 0 || m.s.side === by?.s.side || Math.abs(m.at.h - o.to.h) > 0.5) continue;
+      const d = Math.hypot(m.at.x - o.to.x, m.at.y - o.to.y);
+      if (d < near) { near = d; best = m; }
+    }
+    return best && hash(o.id, o.by, 9) < 1 - cover(this.combat, this.coversOf(best), { ...o.from, h: o.from.h - EYE }, best.at!, best.s.phase === 'aim') ? best : null;
+  }
   /** O zásahu se rozhodne při výstřelu, zranění přijde s dopadem. */
-  private loose(m: Man<U>, foe: Man<U>): void {
-    const { combat, units } = this.rules();
-    const rank = this.rank(m.u)!;
-    const shot = units[m.u.kind]!.shot!;
+  private loose(m: Man<U>, foe: Man<U>): void { this.hurl(m, foe, this.rank(m.u)!, m.rule.shot!); }
+  hurl(m: Man<U>, foe: Man<U>, rank: RankRule, shot: Gun, through = false): void {
+    const { combat } = this;
     const [a, b] = [m.at!, foe.at!];
     const arc = m.s.blind ? OVER : shot.arc;
     const n = ++this.count;
@@ -353,9 +449,7 @@ export class Battle<U extends Fighter> {
       to = { x, y, h: this.field.top(x, y) + 0.02 };
       if (to.h > a.h + EYE + 0.4 && to.h > b.h + 0.6) to = { x: b.x - ux * 0.2, y: b.y - uy * 0.2, h: b.h + 0.05 };
     }
-    const flame = has(m.s, FLAME) && this.skilled(m.u, 'zapalne_sipy');
-    this.shots.push({ id: n, missile: shot.missile, from: { ...a, h: a.h + EYE + (m.rule.mounted ? SADDLE : 0) }, to: hit && foe.rule.mounted ? { ...to, h: to.h + SADDLE } : to, arc, age: 0, time: Math.max(0.05, (d * (1 + arc)) / combat.shooting.speed), flame, by: m.u.id, hit: hit ? foe.u.id : null, damage: rank.damage, pierce: rank.pierce, through: this.skilled(m.u, 'prustrel') });
-    this.active = true;
+    this.launch(m, n, hit && foe.rule.mounted ? { ...to, h: to.h + SADDLE } : to, arc, hit ? foe.u.id : null, rank, through);
   }
   private fly(dt: number): void {
     const { combat } = this.rules();
@@ -363,13 +457,15 @@ export class Battle<U extends Fighter> {
       const flying = o.age < o.time;
       o.age += dt;
       if (!flying || o.age < o.time) return o.age < o.time + STUCK;
-      if (o.flame && hash(o.id, o.by, 7) < KINDLE) this.field.ignite(o.to.x, o.to.y);
-      if (o.hit === null) return true;
-      const foe = this.men.get(o.hit);
+      if (o.flame && hash(o.id, o.by, 7) < combat.shooting.kindle) this.field.ignite(o.to.x, o.to.y);
+      if (o.splash) { this.burst(o); return true; }
+      if (o.hit === null && !o.spot) return true;
+      const foe = o.hit === null ? this.grazed(o) : this.men.get(o.hit);
+      if (!foe && o.hit === null) return true;
       const from = this.men.get(o.by);
       const by = from?.u ?? null;
       if (!foe || foe.s.hp <= 0) return false;
-      const amount = wound(combat, o.damage, o.pierce, foe.rank?.armor ?? 0) * (from?.rule.against?.[foe.rule.role] ?? 1);
+      const amount = wound(combat, o.damage, o.pierce, foe.rank?.armor ?? 0) * (from?.rule.against?.[foe.rule.role] ?? 1) * (o.flame && foe.rule.engine ? BLAZE : 1);
       this.wounds(by, foe, amount);
       if (o.through) this.behind(o, foe, by);
       return false;

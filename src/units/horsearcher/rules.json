@@ -4,7 +4,7 @@
   "many": "Jízdní lučištníci",
   "about": "Střílí za jízdy a před šermíři ujíždí, na střelce dojede a pobije je zblízka. Slabý proti kopiníkům a proti ostatní jízdě.",
   "role": "jizda",
-  "against": {"strelec": 2, "sermir": 5, "kopinik": 1.3},
+  "against": {"strelec": 2, "sermir": 5, "kopinik": 1.3, "stroj": 0.25},
   "hp": 62,
   "speed": 3.2,
   "mounted": true,

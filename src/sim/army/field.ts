@@ -42,12 +42,26 @@ export interface Battlefield<U extends Fighter> {
   send(u: U, path: number[], seat: number | undefined): void;
   /** Má postava kolem sebe dost místa, aby lidé šli vedle sebe? */
   wide(u: U): boolean;
+  // ---- obléhání; co mapa neumí, to stroje nedělají
+  /** Kam se postava dívá. */
+  look?(u: U): readonly [number, number];
+  /** Stavba v místě, která se dá zbořit: kolik z ní zbývá od 0 do 1, kam mířit a jestli se dá projet otevřenou branou. */
+  bulwark?(x: number, y: number): { name: string; left: number; at: At; open: boolean } | null;
+  /** Ubere stavbě; true = povolila. */
+  batter?(x: number, y: number, amount: number): boolean;
+  /** Uzly na zemi, které k místu přiléhají stranou a dá se na nich stát. */
+  beside?(node: number): number[];
+  /** Ochoz nebo věž nad uzlem; null = nahoru se tu dostat nedá. */
+  deck?(node: number): number | null;
+  /** Postaví obsluhu na místo u stroje. */
+  carry?(u: U, engine: U, x: number, y: number, look: readonly [number, number]): void;
   /** Smí postava do uzlu? Jezdec ne na hradbu, na střechu ani do domu. Bez odpovědi smí všichni všude. */
   rides?(u: U, node: number): boolean;
 }
 
-/** Rozkazy uložené jako součet: neútočit, držet místo, zápalné šípy, řada kopí. */
-export const [HOLD_FIRE, STAY, FLAME, LINE] = [1, 2, 4, 8] as const;
+/** Rozkazy uložené jako součet: neútočit, držet místo, zápalné šípy, řada kopí, neničit úrodu. */
+export const [HOLD_FIRE, STAY, FLAME, LINE, CAREFUL] = [1, 2, 4, 8, 16] as const;
+export const ORDERS = HOLD_FIRE | STAY | FLAME | LINE | CAREFUL;
 export interface Soldier {
   side: number; hp: number;
   /** Úroveň od 1. */ rank: number; xp: number;
@@ -67,6 +81,10 @@ export interface Soldier {
   /** Jede v nájezdu na rozkaz; po prvním nárazu se dá do boje. */ drive?: boolean;
   /** Projíždí po nárazu dál. */ wheel?: boolean;
   /** Odběhl z místa v oddílu; po boji se vrátí. */ strayed?: boolean;
+  /** Odkud sám vyrazil a jestli se tam už vrací. */ home?: { at: At; node: number }; back?: boolean;
+  /** Ustupuje čelem k soupeři, nebo utíká; cover = zastavil se a kryje ostatní. */ retreat?: 'withdraw' | 'flee'; cover?: boolean;
+  /** Místo, na které má střílet, ať tam někdo je, nebo ne. */ spot?: At;
+  /** Který stroj obsluhuje a jestli už u něj je. */ crew?: number; manning?: boolean;
   /** Kde byl minule, kam se hýbe a kolik čtverců už ujel bez zastavení. */ last?: At; way?: [number, number]; dash?: number;
   /** Kdy zase hledá cíl. */ next: number;
 }

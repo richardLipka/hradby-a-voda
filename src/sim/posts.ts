@@ -71,8 +71,8 @@ function rows(w: World, x: number, y: number, floor: Floor): Post[] | null {
 }
 const ORDER = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]] as const;
 
-/** Kolik míst na čtverci zabere jeden člověk; kůň jich potřebuje víc. */
-export const takes = (u: { mounted?: boolean }): number => (u.mounted ? 2.25 : 1);
+/** Kolik míst na čtverci zabere jeden člověk; kůň jich potřebuje víc a stroj všechna. */
+export const takes = (u: { mounted?: boolean; engine?: unknown }): number => (u.engine ? 9 : u.mounted ? 2.25 : 1);
 /** Vejde se do uzlu s daným počtem míst ještě někdo, když už je v něm zabráno used míst? */
 export const fits = (posts: number, used: number, mine: number): boolean => used === 0 ? posts > 0 : used + mine <= posts;
 /** Vybere volné místo: určené, jinak nejbližší. Vyhne se místu, kde by se překrýval se soupeřem, a kůň nebo vedle koně i místu moc blízko. V klidu koně začínají v rozích, aby se jich vešlo víc; v boji (calm = false) každý zůstane co nejblíž tomu, kam došel. */

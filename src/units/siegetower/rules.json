@@ -1,0 +1,12 @@
+{
+  "order": 130,
+  "name": "Obléhací věž",
+  "many": "Obléhací věže",
+  "about": "Přistaví se k hradbě a spustí můstek. Vlastní vojáci po ní vyběhnou rovnou na ochoz. Branou ani pod mostem neprojede.",
+  "role": "stroj",
+  "hp": 340,
+  "speed": 0.75,
+  "maxWade": 0.1,
+  "melee": 1,
+  "engine": {"work": "tower", "crew": [4, 8], "tall": 2.3, "reload": 1, "posts": [[-0.46, 0.12], [-0.46, -0.12], [-0.42, 0.34], [-0.42, -0.34], [-0.12, 0.44], [-0.12, -0.44], [0.16, 0.44], [0.16, -0.44]]}
+}

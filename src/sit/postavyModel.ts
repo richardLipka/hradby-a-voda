@@ -62,7 +62,7 @@ export class PostavyModel {
       if (jde) f.phase += dt * 11;
       // Ve věži stoupá plynule, na zemi se drží přesně terénu.
       f.floor = u.up || Math.abs(f.floor - y) > 0.3 ? f.floor + (y - f.floor) * Math.min(1, dt * 7) : y;
-      o.y = f.floor + (jde && !f.horse ? Math.abs(Math.sin(f.phase)) * 0.045 : 0);
+      o.y = f.floor + (jde && f.legs.length === 0 ? Math.abs(Math.sin(f.phase)) * 0.045 : 0);
       const chce = -Math.atan2(u.smer[1], u.smer[0]);
       const rozdil = Math.atan2(Math.sin(chce - rotation.y), Math.cos(chce - rotation.y));
       rotation.y += rozdil * Math.min(1, dt * 12);
@@ -80,7 +80,7 @@ export class PostavyModel {
     for (const u of p.lide) {
       if (p.vojsko.brawls(u) || (u.doma && p.naMiste(u) === null)) continue;
       const [x, y, z] = u.misto;
-      const at = pole(ray, x, z, y, ...unitPole(p.vojsko.mounted(u), y));
+      const at = pole(ray, x, z, y, ...unitPole(p.vojsko.stature(u), y));
       if (at <= kde) { best = u; kde = at; }
     }
     return best;

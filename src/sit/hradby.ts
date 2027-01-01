@@ -159,6 +159,7 @@ export function prohod(os: Osada, o: Obec, i: number): boolean {
 export function prepni(o: Obec, i: number): boolean {
   const s = o.hradby.get(i)?.s;
   if (s?.type !== 'gate' && s?.type !== 'bridge') return false;
+  if (s.type === 'gate' && s.open && (s.dent ?? 0) >= 1) return false;
   nahrad(o, i, { open: !s.open });
   return true;
 }

@@ -1,0 +1,12 @@
+{
+  "order": 100,
+  "name": "Beranidlo",
+  "many": "Beranidla",
+  "about": "Pod stříškou visí kláda s železnou hlavou. Přijede až k hradbě, bráně nebo domu a buší, dokud se nezřítí.",
+  "role": "stroj",
+  "hp": 260,
+  "speed": 1.1,
+  "maxWade": 0.1,
+  "melee": 1,
+  "engine": {"work": "ram", "crew": [2, 6], "tall": 0.75, "reload": 1.6, "wreck": 42, "posts": [[0.22, 0.3], [0.22, -0.3], [-0.05, 0.3], [-0.05, -0.3], [-0.32, 0.3], [-0.32, -0.3]]}
+}

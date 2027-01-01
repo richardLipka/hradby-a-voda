@@ -5,6 +5,7 @@ import type { Unit, World } from '../world';
 import { coversAt, coversOfSpot, obstacleAt } from './cover';
 import type { At, Battlefield, Cover, Seat } from './field';
 import { placeOf } from './places';
+import { hasWalk } from '../walls';
 
 /** Bojiště na rovné mapě. Uzel cesty je čtverec + patro × počet čtverců. */
 export function worldField(w: World): Battlefield<Unit> {
@@ -51,6 +52,12 @@ export function worldField(w: World): Battlefield<Unit> {
     route: (u, goal, to) => { const [x, y] = split(to); return w.route(u, goal, x, y); },
     send: (u, path, seat) => w.send(u, path, seat),
     rides: (u, node) => w.rides(u.kind, node),
+    look: (u) => u.heading,
+    bulwark: (x, y) => w.bulwark(Math.floor(x), Math.floor(y)),
+    batter: (x, y, n) => w.batter(Math.floor(x), Math.floor(y), n),
+    beside: (node) => { const [x, y] = split(node); return w.besideTile(x, y); },
+    deck: (node) => { const [x, y] = split(node); const s = w.structureAt(x, y); return s && s.type !== 'house' && !s.ruined && hasWalk(s) ? w.tile(x, y) + w.w * w.h : null; },
+    carry(u, engine, x, y, look) { w.carry(u, engine, x, y, look); },
     wide: (u) => !u.home && w.roomy(w.nodeOf(u)) && (u.path.length === 0 || w.roomy(u.path[0]!)),
   };
 }

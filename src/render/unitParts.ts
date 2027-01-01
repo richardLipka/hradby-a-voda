@@ -20,12 +20,36 @@ export interface UnitShape {
   dagger?: THREE.BufferGeometry;
   /** Pavéza: na zádech, nebo postavená před sebou. */
   shield?: THREE.BufferGeometry;
+  /** Stroj: kolo a kde jsou nápravy, šířka a výška, a jak se hýbe to, co je v tool. Trup se při přistavení protáhne z výšky grows. */
+  wheel?: THREE.BufferGeometry; axles?: readonly (readonly [x: number, z: number])[]; wide?: number; tall?: number; grows?: number;
+  work?(now: { /** Sekund od poslední rány. */ beat: number; /** Natažený od 0 do 1. */ loaded: number; docked: boolean; /** Jak vysoko je hradba. */ deck: number }): Pose;
   /** Kůň: trup a jedna noha, která se nakreslí čtyřikrát. */ mount?: THREE.BufferGeometry; hoof?: THREE.BufferGeometry;
 }
 /** Vzhled druhu, soubor src/units/druh/model.ts. */
 export interface UnitModel {
   /** Obrázek do panelu, viz ui/icons.ts. */ icon: string;
   /** Tělo a zbraň v barvě strany; rank je úroveň 1 až 5. */ shape(side: string, rank: number): UnitShape;
+}
+
+/** Rám na kolech. */
+export function chassis(b: MeshBuilder, long: number, wide: number, y: number): void {
+  for (const z of [-wide / 2, wide / 2]) b.box(0, z, long, 0.05, y, y + 0.06, TIMBER);
+  for (const x of [-0.42, 0, 0.42]) b.box(x * long, 0, 0.05, wide, y + 0.005, y + 0.05, hex('#6b4a2c'));
+}
+/** Kolo ve svislé rovině, osa je v počátku. */
+export function wheel(r: number): THREE.BufferGeometry {
+  const m = new MeshBuilder();
+  m.branch([0, 0, -0.02], [0, 0, 0.02], r, r, hex('#6b4a2c'), 12, true);
+  m.branch([0, 0, -0.023], [0, 0, 0.023], r * 0.78, r * 0.78, hex('#a87a4c'), 12, true);
+  for (const f of [0, 1]) m.box(0, 0, f ? r * 1.5 : 0.028, 0.052, f ? -0.014 : -r * 0.75, f ? 0.014 : r * 0.75, hex('#6b4a2c'));
+  m.branch([0, 0, -0.033], [0, 0, 0.033], r * 0.22, r * 0.22, IRON, 7, true);
+  return m.build();
+}
+/** Praporek strany na žerdi. */
+export function pennant(b: MeshBuilder, [x, y, z]: V3, long: number, side: string): void {
+  b.branch([x, y, z], [x, y + long, z], 0.009, 0.007, TIMBER, 4, true);
+  const p: V3[] = [[x, y + long, z], [x, y + long - 0.13, z], [x - 0.22, y + long - 0.065, z]];
+  b.tri(p[0]!, p[1]!, p[2]!, hex(side)); b.tri(p[2]!, p[1]!, p[0]!, hex(side));
 }
 
 export const TIMBER = wood('#5a3f2b');

@@ -1,0 +1,12 @@
+{
+  "order": 110,
+  "name": "Balista",
+  "many": "Balisty",
+  "about": "Obří kuše na kolech. Oštěp prorazí i zbroj a zasáhne také toho, kdo stojí za prvním. Bez rozkazu střílí po nejbližším soupeři.",
+  "role": "stroj",
+  "hp": 130,
+  "speed": 1.25,
+  "maxWade": 0.1,
+  "melee": 1,
+  "engine": {"work": "bolt", "crew": [2, 3], "tall": 0.55, "reload": 5, "range": 12, "accuracy": 0.85, "damage": 75, "pierce": 9, "arc": 0.05, "posts": [[-0.34, 0.14], [-0.34, -0.14], [-0.05, 0.34]]}
+}

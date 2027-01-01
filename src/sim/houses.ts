@@ -16,6 +16,8 @@ export interface HouseTile {
   style: string;
   /** Materiály podlaží odspodu. */
   floors: string[];
+  /** Jak moc ho pobořily obléhací stroje, od 0 do 1. */
+  dent?: number;
   /** Sousední čtverce se stejným číslem jsou jeden dům. */
   unit: number;
   /** Velká budova: v řadové zástavbě se spojí do bloku, ne jen do řady. */
@@ -155,7 +157,8 @@ export function houseTile(h: Partial<HouseTile> | undefined, rules: Rules): Hous
   const gone = Number.isInteger(h?.gone) ? h!.gone! & ((1 << (TRIMS.length * 4)) - 1) : 0;
   const craft = h?.craft !== undefined && (h.craft === 'zadne' || rules.houses.crafts[h.craft]?.rank === rule.rank) ? { craft: h.craft } : {};
   const eaves = h?.eaves !== undefined && Object.hasOwn(EAVES, h.eaves) ? { eaves: h.eaves } : {};
-  return { style, floors, unit: h?.unit ?? 0, ...flags, ...eaves, ...craft, ...(gone ? { gone } : {}), ...(vines.length > 0 ? { vines } : {}), ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
+  const dent = typeof h?.dent === 'number' && h.dent > 0 ? { dent: Math.min(1, h.dent) } : {};
+  return { style, floors, unit: h?.unit ?? 0, ...dent, ...flags, ...eaves, ...craft, ...(gone ? { gone } : {}), ...(vines.length > 0 ? { vines } : {}), ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
 }
 
 export const houseStyle = (w: World, s: Structure): HouseStyleRule => w.rules.houses.styles[s.house!.style]!;

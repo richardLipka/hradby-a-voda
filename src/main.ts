@@ -51,7 +51,7 @@ import { StructureMenu } from './ui/structureMenu';
 import { homeAt, placeAt, SPOTS, spotOf } from './sim/homes';
 import { unitPanel } from './ui/units';
 import { Marquee, TroopBar } from './ui/troops';
-import { attacks, choose, guarded, mates, panelHeld, panelKey } from './ui/unitClick';
+import { attacks, choose, guarded, mates, panelHeld, panelKey, many, Taps } from './ui/unitClick';
 import { buildingAt } from './sim/army/places';
 import { straighten, brushOffsets, line, type ToolId, toolInfo, type ToolSettings } from './ui/tools';
 
@@ -1496,7 +1496,7 @@ class Game {
       if (this.world.army.brawls(u) || (u.home && !spotOf(this.world, u.home))) return [];
       const [x, z] = ven(u.x, u.y);
       const p = new THREE.Vector3(x, this.world.unitHeight(u) + 0.2, z).project(this.rig.camera);
-      return p.z > 1 ? [] : [{ u, x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }];
+      return p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1 ? [] : [{ u, x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }];
     });
   }
 
@@ -1532,15 +1532,16 @@ class Game {
   private nodeAt({ x, y, floor }: { x: number; y: number; floor: number }): number { return this.world.tile(x, y) + floor * this.world.w * this.world.h; }
   private go(at: NonNullable<ReturnType<Game['standUnder']>>, facing: number | null = null): void {
     const { x, y, floor, spot } = at;
-    const { unitRun: run, unitCharge: charge } = this.s;
-    if (run || charge) { this.s.unitRun = this.s.unitCharge = false; this.menu.refreshOptions(); this.troops.refresh(); }
+    const { unitCharge: charge } = this.s;
+    if (charge) { this.s.unitCharge = false; this.menu.refreshOptions(); this.troops.refresh(); }
     const tile = this.world.tile(x, y);
     const resource = floor === 0 && !at.inside && (this.world.rocks[tile]! > 0 || this.world.hasWood(tile));
     const squad = this.squad();
     const digs = squad.some((u) => gathers(this.rules.units[u.kind]!));
     if (charge) { this.command({ type: 'march', units: squad.map((u) => u.id), node: this.nodeAt(at), charge }); return; }
-    if (!at.inside && spot === undefined && !resource && (squad.length > 1 || squad.some((u) => this.world.army.fights(u)))) {
-      this.command({ type: 'march', units: squad.map((u) => u.id), node: this.nodeAt(at), ...(facing === null ? {} : { facing }), run });
+    const engines = squad.some((u) => this.world.army.engine(u));
+    if (engines || (!at.inside && spot === undefined && !resource && (squad.length > 1 || squad.some((u) => this.world.army.fights(u))))) {
+      this.command({ type: 'march', units: squad.map((u) => u.id), node: this.nodeAt(at), ...(facing === null ? {} : { facing }) });
       return;
     }
     for (const u of squad) {
@@ -1551,6 +1552,9 @@ class Game {
       else this.command({ type: 'move', unit, x, y, ...(floor > 0 ? { up: true } : {}), ...(floor === 2 ? { roof: true } : {}) });
     }
   }
+  /** Všichni, kdo jsou na stejném čtverci nebo ve stejném domě. */
+  private besides(u: Unit): Unit[] { const { world } = this; return world.units.filter((o) => (u.home ? o.home && world.homeOf(o) === world.homeOf(u) : !o.home && world.nodeOf(o) === world.nodeOf(u))); }
+  private readonly taps = new Taps();
   /** Postaví novou postavu přímo na místo pod myší. */
   private station(): void {
     const at = this.standUnder();
@@ -1620,7 +1624,16 @@ class Game {
         const g = this.target();
         // Kdo stojí na bráně, má přednost před ní.
         const id = this.s.tool === 'unit' ? unitUnder(this.world, this.ray(), this.aim()) : null;
-        if (id === null && g && (!this.world.viaductAt(Math.floor(g.x), Math.floor(g.z)) || this.viaductUnder(g)) && this.toggleGate(this.world.tile(Math.floor(g.x), Math.floor(g.z)))) return;
+        const led = this.s.tool === 'unit' && this.s.unitMode === 'lead' ? this.squad() : [];
+        if (this.s.unitSpot && led.length > 0) {
+          this.s.unitSpot = false;
+          const on = this.standUnder();
+          if (on) this.command({ type: 'order', units: led.map((u) => u.id), order: { do: 'spot', node: this.nodeAt(on) } });
+          this.menu.refreshOptions(); this.troops.refresh();
+          return;
+        }
+        // Stroje bránu neotevírají, míří na ni.
+        if (id === null && g && !led.some((u) => this.world.army.engine(u)) && (!this.world.viaductAt(Math.floor(g.x), Math.floor(g.z)) || this.viaductUnder(g)) && this.toggleGate(this.world.tile(Math.floor(g.x), Math.floor(g.z)))) return;
         if (this.s.tool === 'unit') {
           const { army, units } = this.world;
           const squad = this.squad();
@@ -1628,11 +1641,13 @@ class Game {
           const on = units.find((u) => u.id === id);
           if (on && !e.shiftKey && attacks(army, squad, on)) {
             const charge = this.s.unitCharge;
-            this.s.unitCharge = this.s.unitRun = false;
+            this.s.unitCharge = false;
             this.command({ type: 'order', units: squad.map((u) => u.id), order: { do: charge ? 'charge' : 'target', unit: on.id } });
             this.menu.refreshOptions();
             return;
           }
+          const all = on && !e.shiftKey ? many(army, this.taps.hit(e, on.id), on, this.besides(on), this.onScreen()) : null;
+          if (all) { this.pickUnits(all); return; }
           const next = on ? choose(army, squad.map((u) => u.id), on.id, e.shiftKey) : null;
           if (next) { this.pickUnits(next); return; }
           if (e.shiftKey && !on) { this.marquee.start(e); return; }
@@ -1719,7 +1734,7 @@ class Game {
       if (e.code === 'KeyT' && e.shiftKey) { this.menu.setDrawings(!this.menu.drawings.checked); return; }
       if (this.walker) { this.walkKey(e); return; }
       if (this.troops.key(e) || this.menu.key(e)) return;
-      if (e.code === 'Escape') { this.endAiming(false); this.marquee.cancel(); this.s.unitRun = this.s.unitCharge = false; this.drag = null; this.chosen = null; this.menu.setTool('inspect'); } else if (e.code === 'Delete' && this.s.tool === 'inspect') this.removeChosen();
+      if (e.code === 'Escape') { this.endAiming(false); this.marquee.cancel(); this.s.unitSpot = this.s.unitCharge = false; this.troops.refresh(); this.drag = null; this.chosen = null; this.menu.setTool('inspect'); } else if (e.code === 'Delete' && this.s.tool === 'inspect') this.removeChosen();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
@@ -1739,7 +1754,7 @@ class Game {
       army: world.army, goods: this.rules.resources, order: (units, order) => this.command({ type: 'order', units, order }),
       sides: this.rules.combat.sides, turn: (units, side) => { this.command({ type: 'side', units, side }); this.menu.refreshOptions(); },
       pick: (ids) => this.pickUnits(ids), again: () => this.menu.refreshOptions(),
-      beside: (id) => { const u = world.units.find((o) => o.id === id)!; return world.units.filter((o) => (u.home ? o.home && world.homeOf(o) === world.homeOf(u) : !o.home && world.nodeOf(o) === world.nodeOf(u))).map((o) => o.id); },
+      beside: (id) => this.besides(world.units.find((o) => o.id === id)!).map((o) => o.id),
       leave: (ids) => { for (const unit of ids) this.command({ type: 'leave', unit }); this.menu.refreshOptions(); },
       dismiss: (units) => { this.command({ type: 'dismiss', units }); this.menu.refreshOptions(); },
     }));

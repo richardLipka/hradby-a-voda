@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Crash, Shot } from '../sim/army/battle';
+import type { Crash, Missile, Shot } from '../sim/army/battle';
 import type { At } from '../sim/army/field';
 import { flight } from '../sim/army/shooting';
 import { arrow } from './unitParts';
@@ -22,7 +22,7 @@ export class Shots {
   constructor(prepare: <M extends THREE.Material>(m: M) => M = (m) => m) {
     const wood = prepare(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
     const make = (g: THREE.BufferGeometry, mat: THREE.Material, n: number): THREE.InstancedMesh => { const o = new THREE.InstancedMesh(g, mat, n); o.count = 0; o.frustumCulled = false; this.group.add(o); return o; };
-    this.kinds = { sip: make(arrow('sip'), wood, MOST), sipka: make(arrow('sipka'), wood, MOST) };
+    this.kinds = { sip: make(arrow('sip'), wood, MOST), sipka: make(arrow('sipka'), wood, MOST), strela: make(arrow('sip', 0.62, true).scale(1, 2.4, 2.4), wood, 60), kamen: make(new THREE.DodecahedronGeometry(0.085), prepare(new THREE.MeshLambertMaterial({ color: '#8d8b86' })), 60) };
     this.flames = make(new THREE.ConeGeometry(0.035, 0.12, 6).rotateZ(Math.PI / 2).translate(-0.05, 0, 0), prepare(new THREE.MeshBasicMaterial({ color: '#ff9a2e' })), MOST);
     this.dust = make(new THREE.IcosahedronGeometry(0.07, 1), prepare(new THREE.MeshLambertMaterial({ color: '#ece0c4', transparent: true, opacity: 0.42, depthWrite: false })), MOST);
     // Kroužek pod nohama a šipka, kam se bude dívat.
@@ -46,9 +46,9 @@ export class Shots {
       this.dust.setMatrixAt(this.dust.count++, this.m.compose(this.away.set(at.x + Math.cos(f) * r, at.h + 0.05 + 0.16 * t, at.y + Math.sin(f) * r), this.q.identity(), new THREE.Vector3().setScalar(Math.max(0.01, (0.5 + t) * (1 - t) * 1.5))));
     }
     this.dust.instanceMatrix.needsUpdate = true;
-    const count = { sip: 0, sipka: 0, flames: 0 };
+    const count: Record<Missile | 'flames', number> = { sip: 0, sipka: 0, strela: 0, kamen: 0, flames: 0 };
     for (const o of shots) {
-      if (count[o.missile] >= MOST) continue;
+      if (count[o.missile] >= this.kinds[o.missile].instanceMatrix.count) continue;
       const t = Math.min(1, o.age / o.time);
       const at = (k: number): THREE.Vector3 => new THREE.Vector3(o.from.x + (o.to.x - o.from.x) * k, flight(o.from, o.to, o.arc, k), o.from.y + (o.to.y - o.from.y) * k);
       const back = Math.max(0, t - 0.03);
@@ -60,7 +60,7 @@ export class Shots {
       this.kinds[o.missile].setMatrixAt(count[o.missile]++, this.m);
       if (o.flame && t < 1 && count.flames < MOST) this.flames.setMatrixAt(count.flames++, this.m);
     }
-    for (const k of ['sip', 'sipka'] as const) { this.kinds[k].count = count[k]; this.kinds[k].instanceMatrix.needsUpdate = true; }
+    for (const k of Object.keys(this.kinds) as Missile[]) { this.kinds[k].count = count[k]; this.kinds[k].instanceMatrix.needsUpdate = true; }
     this.flames.count = count.flames;
     this.flames.instanceMatrix.needsUpdate = true;
     return true;

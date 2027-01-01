@@ -25,7 +25,7 @@ describe('ladění jednotek', () => {
     mine.archer!.against = { jizda: 0.5 };
     mine.worker!.speed = 3;
     const t = tuningOf(unitRules, mine);
-    expect(t).toEqual({ archer: { against: { kopinik: 1, jizda: 0.5 }, ranks: [null, { cost: { wood: 9 } }, { hp: 99 }, null, null] }, worker: { plain: { speed: 3 } } });
+    expect(t).toEqual({ archer: { against: { kopinik: 1, stroj: 1, jizda: 0.5 }, ranks: [null, { cost: { wood: 9 } }, { hp: 99 }, null, null] }, worker: { plain: { speed: 3 } } });
     expect(tune(unitRules, JSON.parse(JSON.stringify(t)))).toEqual(mine);
     expect(unitRules.archer!.ranks![2]!.hp).toBe(56);
   });

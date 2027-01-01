@@ -6,6 +6,7 @@ export function findPath(
   w: number, h: number, start: number,
   isGoal: (node: number) => boolean, gx: number, gy: number,
   steps: (node: number, visit: (next: number, cost: number) => void) => void,
+  /** Nejnižší cena kroku o čtverec; cesty jsou levnější než volná půda. */ cheapest = 1,
 ): number[] | null {
   const tiles = w * h;
   const n = 3 * tiles;
@@ -43,7 +44,7 @@ export function findPath(
   const guess = (x: number, y: number): number => {
     const dx = Math.abs(x - gx);
     const dy = Math.abs(y - gy);
-    return Math.max(0, Math.max(dx, dy) + 0.41 * Math.min(dx, dy) - 1.42);
+    return cheapest * Math.max(0, Math.max(dx, dy) + 0.41 * Math.min(dx, dy) - 1.42);
   };
 
   cost[start] = 0;

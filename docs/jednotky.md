@@ -237,12 +237,13 @@ Do vlajky na věži se počítá jen ten, kdo na ní stojí, ne kdo jí procház
 **V čem se hra liší od návrhu nebo ho doplňuje**
 
 - **Dělník** se umí bránit, dává 3 zranění za sekundu (střelec 6). Do oddílu nesmí a neutočí na povel.
-- **Ústup** je běh: o čtvrtinu rychleji, bez čekání na ostatní, a po doběhnutí se 3 s nestřílí.
+- **Ústup a úprk** popisuje kapitola 17.
 - **Na cíl** dojde oddíl na dostřel sám. S rozkazem držet místo se nehne, a kdo na cíl nedostřelí, zůstane stát.
 - **Kapacita domu** platí pro každou stranu zvlášť, jinak by se do plného domu nedalo vtrhnout. Stejně tak soupeř na věži nezabírá místo útočníkům.
 - **Držet místo** platí i v domě: kdo má tenhle rozkaz a stojí na střeše nebo v lodžii, dolů bojovat nejde.
 - **Cizí bránu** postavy neotevřou. Nástroj Brána a procházka ano, ty patří staviteli.
-- **Zápalný šíp** zapálí místo dopadu zhruba ve třetině případů, jen když tam má co hořet.
+- **Zápalný šíp** zapálí místo dopadu asi v každém osmém případě (`shooting.kindle`), jen když tam má co hořet. Platí to i pro střelbu na místo a pro šípy, které minuly.
+- **Boření staveb** v návrhu nebylo, umějí ho obléhací stroje z kapitoly 18.
 - **Výstroj** se zaplatí natrvalo, krok zpět ji nevrátí.
 - **Kdo zůstane odříznutý** zavřenou bránou, stojí na své straně. Zvláštní hlášení zatím není.
 
@@ -317,11 +318,11 @@ Oddíl je nejvýš devět lidí. Pluk spojí až 81 vojáků všech druhů, i p�
 
 ### Ovládání
 
-- **Výběr:** Shift a tažení vybere vojáky v obdélníku, Shift a klik přidá další. Klik na postavu vybere její pluk, druhý klik oddíl, třetí jen ji.
+- **Výběr:** Shift a tažení vybere vojáky v obdélníku, Shift a klik přidá další. Klik na postavu vybere její pluk, pomalý druhý klik oddíl, třetí jen ji. Dvojklik vybere všechny své na tomtéž čtverci, trojklik všechny stejného druhu, kteří jsou na obrazovce.
 - **Lišta dole:** „Uložit jako pluk“ dá výběru číslo a kartu. Klik na kartu pluk vybere, dvojklik k němu přesune pohled. Stejně funguje Shift + 1 až 9.
-- **Povely v liště:** formace, řada kopí, nájezd, ústup, stát a otočení čela.
+- **Povely v liště:** formace, řada kopí, nájezd, střelba na místo, ústup, úprk, stát a otočení čela.
 - **Přesun:** klik na místo, tažením se určí čelo a na zemi se ukážou místa. Klik na soupeře je útok.
-- **Panel vlevo:** kolik řad má obrana, držet tvar, rozpustit pluk.
+- **Panel vlevo:** kolik řad má obrana, míra agrese, rozpustit pluk.
 
 ### Formace
 
@@ -342,7 +343,7 @@ Vpředu stojí vždycky nejdřív kopiníci, potom ostatní pěchota a až za ni
 - Jdou tempem nejpomalejšího. Kdo má kratší cestu, jde pomaleji, kdo zaostal, přidá. V bráně se zúží a za ní zase srovnají.
 - **Útok:** pluk jde na soupeře ve formaci. Jízda vyrazí pět čtverců před ním, pěchota 2,6 a střelci zůstanou stát za ní.
 - **Nájezd:** jezdci z pluku se srovnají čelem k cíli, nejdéle šest sekund, a vyrazí naráz. Pěší zůstanou, kde jsou, a jezdci se k nim po boji vrátí.
-- **Držet tvar:** dokud platí, vyrazí vojáci sami jen na soupeře do 2,6 čtverce. Po boji se pluk srovná zpátky.
+- **Míra agrese** říká, jak daleko vojáci sami vyrazí; viz kapitola 17. Po boji se pluk srovná zpátky.
 - V kruhu míří řada kopí na všechny strany.
 
 Kód: tvary jsou v `src/sim/army/formation.ts`, pohyb pluku v `troops.ts` vedle něj, lišta v `src/ui/troops.ts`. Obě mapy používají totéž. Pluk se ukládá u svých lidí jako `troop`.
@@ -371,3 +372,43 @@ Vlevo je náhled výstroje všech pěti úrovní, ukazatele vybrané úrovně se
 Ukládá se jen rozdíl proti souborům v `src/units`, takže i starší mapa dostane nové druhy a schopnosti. V klasické hře i v mapě je to `unitRules`, na křivé síti `pravidla.units`. Klasická hra si poslední nastavení pamatuje i pro nové mapy. „Stáhnout rules.json“ dá celý soubor druhu, který stačí uložit do jeho složky, a změna platí natrvalo.
 
 Kód: meze, skládání a odhad síly jsou v `src/sim/army/tuning.ts`, editor v `src/ui/unitEditor.ts`, ukazatele a štítek v `src/ui/unitStats.ts`. Při otevření zápisu se hodnoty ořežou do mezí a nesmysly se vynechají.
+
+## 17. Míra agrese, ústup, pohyb a střelba z hradeb
+
+**Míra agrese** patří pluku a má tři čísla: na jakou vzdálenost vojáci sami vyrazí, jak daleko od svého místa smějí, než se začnou vracet, a na jakou vzdálenost střelci střílejí. Čtyři hotové nálady jsou Držet, Opatrně, Bojovně a Bez ohledu (`MOODS` v `troops.ts`), posuvníky dovolí cokoli mezi tím. Rozkaz k útoku na konkrétního soupeře platí vždycky.
+
+| Povel | Co se stane |
+|---|---|
+| Ústup | Jdou pomalu a čelem k nepříteli. Střelci, ke kterým se nikdo s mečem nedostal na 3 čtverce, se zastavují a kryjí ostatní |
+| Úprk | Co nejrychleji pryč, bez střelby a bez obrany |
+
+Oba povely platí hned a směr si vojáci najdou sami. Klik na mapu určí kam, další stisk tlačítka je zastaví. Kód je v `retreat.ts`.
+
+**Povrch a déšť.** Volná půda i vyšlapaná pěšina v dešti zpomalují, v lijáku na 65 % (`mud`). Po zpevněné cestě (`paved` v `roads.json`) se jde vždycky stejně a o pětinu rychleji než po suché zemi, po pěšině o desetinu. Čísla jsou v `combat.json` pod `march.ground`, výpočet v `src/sim/footing.ts`.
+
+**Opatrně** je zaškrtávátko v panelu a má ho i dělník. Cesta se pak vyhýbá polím, vinicím a zahradám a na terasách se drží cestiček a schodišť. Jinudy než přes pole se jde, jen když to jde.
+
+**Střelba z hradeb.** Kdo stojí na věži nebo na ochozu, nedostřelí k její patě: střela nesmí mířit dolů strměji než `shooting.steep`. Patu musí krýt střelci z vedlejší věže nebo ze země.
+
+**Na místo** střílejí střelci, balista a trebuchet i tehdy, když tam nikdo není. Kdo nedostřelí, popojde. Střela zraní toho, kdo na čtverci zrovna stojí.
+
+**Jezdci** při nájezdu sklopí kopí.
+
+## 18. Obléhací stroje
+
+Stroj je postava jako každá jiná, ve složce `src/units/` a s rolí `stroj`. Od ostatních ho odlišuje `engine` v `rules.json`: co umí, kolik lidí potřebuje, dosah, síla a kde obsluha stojí. Úrovně nemá a do pluku nepatří.
+
+| Stroj | Obsluha | Co umí |
+|---|---|---|
+| Beranidlo | 2 až 6 | Přijede až ke stavbě a buší do ní |
+| Balista | 2 až 3 | Dosah 12, oštěp prorazí dva za sebou. Bez rozkazu střílí po nejbližším soupeři |
+| Trebuchet | 3 až 5 | Dosah 16, nejblíž 4. Hází přes hradby, boří stavby a zraní každého soupeře kolem dopadu |
+| Obléhací věž | 4 až 8 | Přistaví se k hradbě vysoké nejvýš 3,6 a vlastní vojáci po ní vyjdou na ochoz. Do brány ani pod most se nevejde |
+
+- **Obsluha:** bez ní se stroj nehne ani nevystřelí, s neúplnou jde všechno pomaleji. S rozkazem se svolá sama z nejbližších volných pěších vojáků do 14 čtverců, nejdřív z těch, kdo jsou ve výběru. Kdo dostane jiný rozkaz, od stroje odejde.
+- **Rozkazy:** klik na hradbu, věž, bránu nebo dům znamená útok, klik jinam přesun.
+- **Boření:** kolik stavba vydrží, je v `combat.json` pod `siege`. Zeď se rozsype, věž a dům zůstanou v troskách a z brány zmizí vrata, takže už nejde zavřít. Poškození (`dent`) se ukládá se stavbou.
+- **Obrana:** šípy strojům skoro nevadí, zápalné ano. Nejúčinnější je pobít obsluhu.
+- **Zrušení věže:** když věž odjede, přechod na hradbu zmizí a kdo je nahoře, musí dolů jinudy.
+
+Kód je v `src/sim/army/siege.ts`, mapy dodají jen `bulwark`, `batter`, `beside`, `deck` a `carry` z `field.ts`. Hlídá to `test/oblehani.test.ts`, kapitolu 17 `test/pohyb.test.ts`.

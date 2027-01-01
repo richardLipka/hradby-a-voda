@@ -10,6 +10,10 @@ export const [BODY, EYE, CHEST] = [0.38, 0.27, 0.2] as const;
 export function reach({ shooting: s }: CombatRules, rank: RankRule, dh: number): number {
   return rank.range + (dh > 0 ? Math.min(s.highest, dh * s.higher) : -Math.min(s.lowest, -dh * s.lower));
 }
+/** Stojí cíl moc blízko pod střelcem? K patě vlastní hradby se vyklonit nedá, tu musí krýt někdo odjinud. */
+export function beneath({ shooting: s }: CombatRules, from: At, to: At): boolean {
+  return from.h - to.h > 0.5 && from.h + EYE - to.h - CHEST > s.steep * Math.hypot(to.x - from.x, to.y - from.y);
+}
 /** Jaký díl postavy zakrývá zábrana před střelou, která klesá o slope na čtverec. */
 export function hidden({ covers }: CombatRules, c: Cover, slope: number, aiming: boolean): number {
   const r = covers[c.kind];

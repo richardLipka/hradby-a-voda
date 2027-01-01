@@ -1,7 +1,8 @@
 import { type CropRule, type Season, SEASONS } from '../sim/rules';
 import type { World } from '../sim/world';
 import { terraced } from '../sim/fieldItems';
-import { type Fields, LANE, LANE_W, OVER, PATH, type Plot, Terraces } from '../sim/terraces';
+import { fieldsOf } from '../sim/footing';
+import { LANE, LANE_W, OVER, PATH, type Plot, Terraces } from '../sim/terraces';
 import { orangery } from './citrus';
 import { c, IRON, WOOD } from './clutterParts';
 import { cropModel } from './clutterModels';
@@ -17,28 +18,7 @@ import { hash, MeshBuilder, paint, Surface, type V3 } from './meshBuilder';
 
 const EARTH = paint(c('#a9805a'), Surface.Packed);
 
-/** Rozvržení pro celou čtvercovou mapu; drží se, dokud se nic nezmění. */
-const known = new WeakMap<World, { key: string; fields: Fields }>();
-const given = new WeakMap<World, Fields>();
-export function fieldsOf(w: World): Fields {
-  const own = given.get(w);
-  if (own) return own;
-  const key = [w.rev.terrain, w.rev.clutter, w.rev.structures, w.rev.roads].join();
-  const old = known.get(w);
-  if (old?.key === key) return old.fields;
-  const cells = [...w.fields].flatMap((k, t) => (k > 0 ? [t] : []));
-  const terraces = new Terraces({
-    cells,
-    crop: (t) => w.rules.clutter.crops[w.cropIds[w.fields[t]! - 1]!]!,
-    corners: (t) => w.corners(t % w.w, Math.floor(t / w.w)),
-    next: (t, k) => { const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][k]!; const [x, y] = [(t % w.w) + dx!, Math.floor(t / w.w) + dy!]; return w.isLand(x, y) && w.fields[w.tile(x, y)] === w.fields[t] ? { t: w.tile(x, y), f: (k + 2) % 4 } : null; },
-  });
-  const fields: Fields = { terraces, cell: (t) => ({ t, rot: 0 }) };
-  known.set(w, { key, fields });
-  return fields;
-}
-/** Kus mapy z křivé sítě nevidí celé pole, rozvržení proto dostane zvenku. */
-export function withFields<T>(w: World, fields: Fields | undefined, f: () => T): T { if (!fields) return f(); given.set(w, fields); try { return f(); } finally { given.delete(w); } }
+export { fieldsOf, withFields } from '../sim/footing';
 export const plotOf = (w: World, x: number, y: number): Plot => { const { terraces, cell } = fieldsOf(w); return terraces.plots.get(cell(w.tile(x, y)).t)!; };
 
 /** Řádek révy mezi u0 a u1: kůly, drát a keře; y je půda. */

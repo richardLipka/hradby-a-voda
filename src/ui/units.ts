@@ -3,10 +3,11 @@ import { FLAME, has, HOLD_FIRE, LINE, STAY } from '../sim/army/field';
 import { type Shape, SHAPES, SQUAD } from '../sim/army/squads';
 import type { CombatRules, SideRule, UnitRule } from '../sim/rules';
 import { unitPicture } from '../units/models';
-import { check, command, pair, segments } from './fields';
+import { type Zeal, MOODS, ZEAL } from '../sim/army/troops';
+import { check, command, pair, range, segments } from './fields';
 import { el } from './dom';
 import { tip } from './menu';
-import { flagPicture, pics } from './pictures';
+import { flagPicture, pics, picture } from './pictures';
 import type { ToolSettings } from './tools';
 import { statBars, versusBars, versusNote } from './unitStats';
 import { mates } from './unitClick';
@@ -47,7 +48,7 @@ const tally = (kinds: [string, UnitRule][], us: readonly Fighter[]): string => k
 /** Ukazatele druhu na dané úrovni a cesta do editoru. */
 const figures = <U extends Fighter>(o: UnitPanel<U>, kind: string, rank: number, next: boolean): HTMLElement[] => [
   statBars(o.units, o.combat, kind, rank, next),
-  fold('Útok proti typům', versusBars(o.units, o.combat, kind, rank), versusNote()),
+  ...(o.units[kind]!.engine ? [] : [fold('Útok proti typům', versusBars(o.units, o.combat, kind, rank), versusNote())]),
 ];
 /** Značky nad postavami a editor; stejné v obou režimech panelu. */
 const settings = <U extends Fighter>(o: UnitPanel<U>, kind: string, rank: number, side: number): HTMLElement[] => [
@@ -74,9 +75,10 @@ export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
       ...(ranks && rank ? [segments('Úroveň', s.unitRank, ranks.map((_, i) => [i + 1, String(i + 1)] as const), (v) => { s.unitRank = v; o.again(); }), el('p', {}, `${rank.name}: ${rank.gear}.`)] : []),
       ...figures(o, s.unitKind, s.unitRank, false),
       ...(ranks ? [check(`Postavit celý oddíl (${SQUAD})`, s.unitSquad, (on) => { s.unitSquad = on; o.again(); })] : []),
+      ...(units[s.unitKind]!.engine ? [check(`Postavit i s obsluhou (${units[s.unitKind]!.engine!.crew[1]} šermířů)`, s.unitSquad, (on) => { s.unitSquad = on; o.again(); })] : []),
       ...settings(o, s.unitKind, s.unitRank, s.unitSide),
       ...(all.length > 0 ? [el('p', {}, `Na mapě: ${tally(kinds, all.map((a) => a.u))}.`)] : []),
-      ...(units[s.unitKind]!.mounted ? [tip('Klikni na zem nebo na most. Jezdci se na čtverec vejdou čtyři; na hradby, na střechy a do domů nesmějí.')] : [
+      ...(units[s.unitKind]!.engine ? [tip('Klikni na volnou zem. Stroj zabere celý čtverec a bez obsluhy se nehne; kdo stojí poblíž, přijde k němu sám, jakmile dostane rozkaz.')] : units[s.unitKind]!.mounted ? [tip('Klikni na zem nebo na most. Jezdci se na čtverec vejdou čtyři; na hradby, na střechy a do domů nesmějí.')] : [
       tip('Klikni na zem, na plochou střechu, na ochoz nebo na věž. Na čtverec se jich vejde až devět, na úzký ochoz tři.'),
       tip('Klikni na balkon, lodžii, arkádu nebo podloubí a postava tam zůstane stát.')])];
   }
@@ -108,12 +110,14 @@ export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
     ...(single && squad ? [command(`Vybrat celý oddíl (${squad.members.length})`, () => o.pick([...squad.members]))] : near.length > mine.length ? [command(`Vybrat celou skupinu (${near.length})`, () => o.pick(near))] : []),
     ...(troop ? [
       ...(troop.shape === 'rada' ? [segments('Kolik řad má obrana', troop.depth, [[1, '1'], [2, '2'], [3, '3'], [4, '4']], (depth) => give({ do: 'depth', depth }))] : []),
-      check('Držet tvar', troop.tight, (on) => give({ do: 'tight', on })),
-      el('p', {}, troop.tight ? 'Sami vyrazí jen na soupeře, který přijde blízko.' : 'Každý vyrazí na soupeře, kterého uvidí.'),
+      ...zealFields(troop.zeal, men.some((u) => army.shoots(u)), give),
       command('Rozpustit pluk', () => give({ do: 'dismantle' }), 'Oddíly uvnitř zůstanou'),
       tip('Formace a povely jsou v liště dole. Střelci se staví vždycky za kopiníky a pěchotu, jízda v řadě na křídla.'),
     ] : []),
+    ...engineFields(o, men, give),
     ...squadFields(o, men, ids, whole, troop !== null, give),
+    check('Opatrně: šetřit pole a držet se cest', men.every((u) => army.careful(u)), (on) => give({ do: 'careful', on })),
+    ...(men.some((u) => army.fights(u)) || men.every((u) => army.engine(u)) ? [] : [command('Úprk', () => give({ do: 'flee' }), 'Utečou od nepřítele, jak nejrychleji dovedou')]),
     ...rankFields(o, men, give),
     // U smíšené skupiny by jedny ukazatele platily jen pro někoho.
     ...(men.every((u) => u.kind === first!.u.kind && army.rank(u) === army.rank(first!.u)) ? [...figures(o, first!.u.kind, army.rank(first!.u), true), ...(kind.ranks?.[army.rank(first!.u)] ? [el('p', {}, `Zelené přidá úroveň ${army.rank(first!.u) + 1}: ${kind.ranks[army.rank(first!.u)]!.gear}.`)] : [])] : []),
@@ -121,9 +125,49 @@ export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
     ...(mine.some((a) => a.home) ? [command('Vyjít z domu', () => o.leave(ids))] : []),
     fold('Převést k jiné straně', segments('', men.every((u) => army.side(u) === side) ? side : -1, flags, (v) => o.turn(ids, v))),
     command(single ? 'Propustit' : 'Propustit všechny vybrané', () => o.dismiss(ids)),
-    tip(men.some((u) => army.fights(u)) ? `Klikni, kam mají jít. Tažením myši určíš, kam se postaví čelem. Klik na soupeře znamená útok${men.every((u) => army.mounted(u)) ? '; čím delší rozjezd, tím silnější náraz.' : ', klik na dům pošle oddíl dovnitř.'}` : 'Klikni na místo, na strom, na skálu nebo na dům. Na plochou střechu a na ochoz vyjdou po schodech, na balkoně nebo v arkádě zůstanou stát.'),
-    tip('Klik na postavu vybere celý její pluk nebo oddíl, další klik menší část. Shift a klik přidá další, Shift a tažení vybere všechny v obdélníku.')];
+    tip(men.some((u) => army.engine(u)) ? ENGINE_TIP : men.some((u) => army.fights(u)) ? `Klikni, kam mají jít. Tažením myši určíš, kam se postaví čelem. Klik na soupeře znamená útok${men.every((u) => army.mounted(u)) ? '; čím delší rozjezd, tím silnější náraz.' : ', klik na dům pošle oddíl dovnitř.'}` : 'Klikni na místo, na strom, na skálu nebo na dům. Na plochou střechu a na ochoz vyjdou po schodech, na balkoně nebo v arkádě zůstanou stát.'),
+    tip('Klik na postavu vybere celý její pluk nebo oddíl, další klik menší část. Dvojklik vybere všechny na čtverci, trojklik všechny stejné na obrazovce. Shift a klik přidá další, Shift a tažení vybere všechny v obdélníku.')];
 }
+
+const ENGINE_TIP = 'Klikni, kam mají stroj odtlačit. Klik na hradbu, věž, bránu nebo dům: beranidlo přijede a buší, trebuchet je rozstřílí, obléhací věž se k hradbě přistaví a vojáci po ní vyběhnou nahoru.';
+/** Míra agrese pluku: hotové nálady a pod nimi přesné vzdálenosti. */
+function zealFields(z: Zeal, archers: boolean, give: (o: Order) => void): HTMLElement[] {
+  type Mood = keyof typeof MOODS;
+  const moods = Object.entries(MOODS) as [Mood, (typeof MOODS)[Mood]][];
+  const now = moods.find(([, [, , m]]) => m.reach === z.reach && m.stray === z.stray);
+  const tiles = (v: number): string => `${String(v).replace('.', ',')} ${v === 1 ? 'čtverec' : v % 1 !== 0 ? 'čtverce' : v > 1 && v < 5 ? 'čtverce' : 'čtverců'}`;
+  const slider = (name: string, key: keyof Zeal, text: (v: number) => string): HTMLElement => {
+    let v = z[key];
+    const e = range((n) => `${name}: ${text(n)}`, v, 0, ZEAL[key], 0.5, (n) => { v = n; });
+    e.querySelector('input')!.addEventListener('change', (i) => { (i.target as HTMLElement).blur(); give({ do: 'zeal', [key]: v }); });
+    return e;
+  };
+  return [
+    segments('Míra agrese', now?.[0] ?? null, moods.map(([id, [name]]) => [id as Mood | null, name, picture(`nalada.${id}`)!] as const), (id) => give({ do: 'zeal', ...MOODS[id!][2] }), 2),
+    el('p', {}, now ? now[1][1] : 'Vlastní nastavení.'),
+    slider('Útočí do vzdálenosti', 'reach', (v) => (v === 0 ? 'jen na dosah' : tiles(v))),
+    slider('Od svého místa nejvýš', 'stray', (v) => (v >= ZEAL.stray ? 'bez omezení' : v === 0 ? 'ani krok' : tiles(v))),
+    ...(archers ? [slider('Střelci střílejí na', 'fire', (v) => (v === 0 ? 'celý dostřel' : tiles(v)))] : []),
+  ];
+}
+/** Obsluha stroje, co právě dělá a povely. */
+function engineFields<U extends Fighter>(o: UnitPanel<U>, men: U[], give: (o: Order) => void): HTMLElement[] {
+  const { army, s } = o;
+  const engines = men.filter((u) => army.engine(u));
+  if (engines.length === 0) return [];
+  const all = engines.map((u) => army.siege.state(u)!);
+  const sum = (key: 'crew' | 'ready' | 'need' | 'full'): number => all.reduce((n, e) => n + e[key], 0);
+  const [one] = all;
+  const short = all.some((e) => e.ready < e.need);
+  return [
+    el('p', {}, `Obsluha u stroje: ${sum('ready')} z ${sum('full')}${sum('crew') > sum('ready') ? `, ${sum('crew') - sum('ready')} na cestě` : ''}.${short ? ` Nejméně ${all.length > 1 ? 'celkem ' : ''}${sum('need')}, jinak se nehne.` : ''}`),
+    ...(all.length === 1 && one!.aim ? [el('p', {}, `Cíl: ${one!.aim}${one!.left === null ? '' : `, zbývá ${Math.ceil(one!.left * 100)} %`}.`)] : []),
+    ...(all.length === 1 && one!.docked ? [el('p', {}, 'Přistavená u hradby, nahoru po ní vyjdou jen vlastní vojáci.')] : []),
+    pair(command('Zavolat obsluhu', () => give({ do: 'crew', on: true }), 'Přijdou nejbližší volní pěší vojáci', sum('crew') >= sum('full')), command('Propustit obsluhu', () => give({ do: 'crew', on: false }), 'Vojáci zůstanou stát vedle stroje', sum('crew') === 0)),
+    ...(s.unitSpot ? [el('p', {}, AIM_TIP)] : []),
+  ];
+}
+const AIM_TIP = 'Klikni na čtverec, na který mají střílet.';
 
 /** Sestavení oddílu, tvar a rozkazy. */
 function squadFields<U extends Fighter>(o: UnitPanel<U>, men: U[], ids: number[], whole: boolean, troop: boolean, give: (o: Order) => void): HTMLElement[] {
@@ -145,9 +189,8 @@ function squadFields<U extends Fighter>(o: UnitPanel<U>, men: U[], ids: number[]
     check('Držet místo', every(STAY), (on) => give({ do: 'stay', on })),
     ...(soldiers.some((u) => army.skilled(u, 'zapalne_sipy')) ? [check('Zápalné šípy', every(FLAME), (on) => give({ do: 'flame', on }))] : []),
     pair(...[
-      ...(soldiers.some((u) => army.skilled(u, 'salva')) ? [command('Salva', () => give({ do: 'salvo' }), 'Na povel vystřelí celý oddíl naráz')] : []),
-      (() => { const b = command('Ustoupit', () => { s.unitRun = !s.unitRun; s.unitCharge = false; o.again(); }, 'Další klik na mapu oddíl pošle během, bez čekání na ostatní. Po doběhnutí musí chvíli popadnout dech.'); b.setAttribute('aria-pressed', String(s.unitRun)); return b; })()]),
-    ...(s.unitRun ? [el('p', {}, 'Klikni, kam mají utéct.')] : s.unitCharge ? [el('p', {}, 'Klikni na soupeře nebo na místo, kam mají jezdci najet.')] : []),
+      ...(soldiers.some((u) => army.skilled(u, 'salva')) ? [command('Salva', () => give({ do: 'salvo' }), 'Na povel vystřelí celý oddíl naráz')] : [])]),
+    ...(s.unitSpot && !men.some((u) => army.engine(u)) ? [el('p', {}, AIM_TIP)] : soldiers.some((u) => army.soldier(u).retreat) ? [el('p', {}, 'Stahují se od nepřítele. Klikni na mapu, když jim chceš určit kam.')] : s.unitCharge ? [el('p', {}, 'Klikni na soupeře nebo na místo, kam mají jezdci najet.')] : []),
   ];
 }
 /** Úroveň, zkušenosti, schopnosti a povýšení. */

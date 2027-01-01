@@ -124,6 +124,7 @@ export function structure({ house, ...s }: Partial<Omit<Structure, 'house'>> & {
   const kind = s.kind !== undefined && rules.walls[s.kind] ? s.kind : rules.walls.kamen ? 'kamen' : kinds[0]!;
   const pick = (v: number | undefined, max: number, d: number): number => (v === undefined ? d : Math.min(max, Math.max(0, Math.round(v))));
   return {
+    ...(typeof s.dent === 'number' && s.dent > 0 ? { dent: Math.min(1, s.dent) } : {}),
     type: s.type, ruined: s.ruined ?? false, wet: s.wet ?? 0, kind, thick: pick(s.thick, 2, 1), high: s.type !== 'wall' && s.high === BATTLEMENT ? 0 : pick(s.high, TALL, 1),
     size: pick(s.size, s.type === 'gate' ? 5 : 2, 0), dir: pick(s.dir, 1, 0), open: s.open ?? false, culvert: s.culvert ?? false, auto: s.auto ?? false,
     round: s.round ?? (s.size ?? 0) !== 2, door: s.door ?? DOOR_AUTO, at: s.at ?? [0, 0],

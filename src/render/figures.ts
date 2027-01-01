@@ -25,6 +25,7 @@ export class Figures {
   private readonly back: THREE.MeshBasicMaterial;
   private readonly fills: THREE.MeshBasicMaterial[];
   private readonly ringShape = new THREE.RingGeometry(0.15, 0.19, 24).rotateX(-Math.PI / 2);
+  private readonly wideRing = new THREE.RingGeometry(0.5, 0.55, 40).rotateX(-Math.PI / 2);
   private readonly backShape = new THREE.PlaneGeometry(BAR + 0.03, 0.066);
   private readonly fillShape = new THREE.PlaneGeometry(BAR, 0.036).translate(BAR / 2, 0, 0);
   private readonly upShape = new THREE.ShapeGeometry(new THREE.Shape([[0, 0.12], [0.055, 0.055], [0.022, 0.055], [0.022, 0], [-0.022, 0], [-0.022, 0.055], [-0.055, 0.055]].map(([x, y]) => new THREE.Vector2(x! + 0.12, y)))) as THREE.BufferGeometry;
@@ -56,11 +57,12 @@ export class Figures {
     ring.position.y = 0.03;
     ring.renderOrder = 3;
     if (shape.mount) ring.scale.setScalar(1.65);
+    if (shape.wide) ring.geometry = this.wideRing;
     const bar = new THREE.Group();
     const fill = new THREE.Mesh(this.fillShape, this.fills[2]!);
     fill.position.set(-BAR / 2, 0, 0.004);
     bar.add(new THREE.Mesh(this.backShape, this.back), fill);
-    bar.position.y = 0.6 + (shape.mount ? SADDLE : 0);
+    bar.position.y = shape.tall ?? 0.6 + (shape.mount ? SADDLE : 0);
     bar.visible = false;
     const sign = new THREE.Group();
     const stripes = new THREE.Mesh(chevrons(rank), this.gold);
@@ -79,6 +81,7 @@ export class Figures {
       root.add(horse = part(shape.mount));
       for (const [x, z] of HOOVES) { const l = part(shape.hoof); l.position.set(x, HIP, z); root.add(l); legs.push(l); }
     }
+    if (shape.wheel) for (const [x, z] of shape.axles!) { const l = part(shape.wheel); l.position.set(x, WHEEL(shape.wheel), z); root.add(l); legs.push(l); }
     const [nock, dagger, shield] = [more(shape.nock), more(shape.dagger), more(shape.shield)];
     if (nock) nock.visible = false;
     if (dagger) dagger.visible = false;
@@ -92,8 +95,9 @@ export class Figures {
     const s = army.soldier(u);
     const { shape, pose } = f;
     const stab = s.stab === true;
+    if (shape.work) return this.engine(f, army, u, moving, dt);
     if (!army.fights(u)) { place(f.tool, shape.rest); f.tool.rotation.z = working || stab ? -0.7 + Math.sin(time * 9 + u.id) * 0.7 : 0; return working || stab; }
-    const fast = moving && ((s.rush ?? 1) > 1 || (s.own === true && s.dash !== undefined && s.dash > 0.5));
+    const fast = moving && ((s.rush ?? 1) > 1 || s.drive === true || (s.own === true && s.dash !== undefined && s.dash > 0.5));
     const aiming = !stab && !moving && s.phase !== 'load';
     // Dokud není soupeř na mapě, boj se nepočítá; kopí se přesto skloní hned, jak se řada postaví.
     const lined = shape.line !== undefined && !moving && (army.battle.inLine(u) || (has(s, LINE) && s.alert <= 0));
@@ -124,6 +128,23 @@ export class Figures {
     }
     const swinging = f.horse !== undefined && this.ride(f, moving, fast, aiming && s.look ? s.look : null, dt);
     return swinging || far > 0.01 || Math.abs(drop) > 0.01 || stab || s.phase !== 'load';
+  }
+
+  /** Stroj: kola se točí, rameno, kláda nebo můstek se hýbe podle toho, co stroj právě dělá. */
+  private engine<U extends Fighter>(f: Figure, army: Army<U>, u: U, moving: boolean, dt: number): boolean {
+    const { shape, pose } = f;
+    const now = army.siege.motion(u);
+    const deck = now.deck / UNIT_SCALE;
+    const goal = shape.work!({ ...now, deck });
+    if (moving) for (const l of f.legs) l.rotation.z -= (dt * army.speed(u) * army.pace(u)) / (UNIT_SCALE * l.position.y);
+    // Můstek se spouští zvolna, ostatní stroje se hýbou přesně podle své rány.
+    const k = shape.grows ? 1 - Math.exp(-dt * 3) : 1;
+    let far = 0;
+    for (let i = 0; i < 4; i++) { const d = goal[i]! - pose[i]!; pose[i] = pose[i]! + d * k; far += Math.abs(d); }
+    place(f.tool, pose);
+    if (shape.grows) { const d = Math.max(1, now.docked ? (deck + 0.3) / shape.grows : 1) - f.torso.scale.y; f.torso.scale.y += d * k; far += Math.abs(d); }
+    if (f.nock) { const [x, y] = shape.nockAt!; f.nock.visible = now.loaded >= 1; f.nock.position.set(pose[0] + x, pose[1] + y, pose[2]); }
+    return moving || far > 0.002 || now.beat < 3 || now.loaded < 1;
   }
 
   /** Kůň kluše nebo cválá, jezdec se v sedle houpe a při střelbě za jízdy se otočí za cílem. */
@@ -216,11 +237,13 @@ export class Figures {
   }
 
   dispose(): void {
-    for (const s of this.shapes.values()) for (const g of [s.body, s.tool, s.nock, s.dagger, s.shield, s.mount, s.hoof]) g?.dispose();
-    for (const g of [this.ringShape, this.backShape, this.fillShape, this.upShape, this.spark]) g.dispose();
+    for (const s of this.shapes.values()) for (const g of [s.body, s.tool, s.nock, s.dagger, s.shield, s.mount, s.hoof, s.wheel]) g?.dispose();
+    for (const g of [this.ringShape, this.wideRing, this.backShape, this.fillShape, this.upShape, this.spark]) g.dispose();
     for (const m of [this.body, this.depth, this.ringMat, this.back, this.gold, ...this.fills]) m.dispose();
   }
 }
+/** Poloměr kola, tedy výška nápravy. */
+const WHEEL = (g: THREE.BufferGeometry): number => { g.computeBoundingBox(); return g.boundingBox!.max.y; };
 const place = (o: THREE.Object3D, [x, y, z, tilt]: Pose): void => { o.position.set(x, y, z); o.rotation.z = tilt; };
 
 /** Krokve úrovně nad hlavou, jedna až pět nad sebou. */

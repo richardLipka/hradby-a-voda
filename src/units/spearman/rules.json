@@ -4,7 +4,7 @@
   "many": "Kopiníci",
   "about": "Umí postavit řadu kopí, o kterou se nájezd rozbije. Silný proti jízdě, slabý proti střelcům a zezadu.",
   "role": "kopinik",
-  "against": {"jizda": 3, "strelec": 0.65},
+  "against": {"jizda": 3, "strelec": 0.65, "stroj": 0.8},
   "hp": 58,
   "speed": 1.6,
   "maxWade": 0.25,

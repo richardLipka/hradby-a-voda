@@ -509,7 +509,7 @@ export class View {
       // Po schodech ve věži stoupá plynule, na zemi se drží přesně terénu.
       const floor = stairs?.h ?? this.world.unitHeight(u, v.root.position.x, v.root.position.z);
       v.floor = u.up || Math.abs(v.floor - floor) > 0.3 ? v.floor + (floor - v.floor) * Math.min(1, dt * 7) : floor;
-      v.root.position.y = v.floor + (moving && !v.horse ? Math.abs(Math.sin(v.phase)) * 0.045 : 0);
+      v.root.position.y = v.floor + (moving && v.legs.length === 0 ? Math.abs(Math.sin(v.phase)) * 0.045 : 0);
       const want = stairs && Math.hypot(ax, az) > 0.004 ? -Math.atan2(az, ax) : -Math.atan2(u.heading[1], u.heading[0]);
       const diff = Math.atan2(Math.sin(want - v.root.rotation.y), Math.cos(want - v.root.rotation.y));
       v.root.rotation.y += diff * Math.min(1, dt * 12);

@@ -8,12 +8,26 @@ import type { Squads, Station } from './squads';
 export const TROOP = 81;
 /** Kolik pluků se vejde do lišty. */
 export const TROOPS = 12;
+/** Míra agrese: na jak blízkého soupeře kdo sám vyrazí, jak daleko se smí vzdálit od svého místa, než se vrátí, a na jakou vzdálenost střílejí střelci (0 = kam dostřelí). */
+export interface Zeal { reach: number; stray: number; fire: number }
+/** Meze posuvníků; stray na konci znamená bez omezení. */
+export const ZEAL = { reach: 12, stray: 30, fire: 14 } as const;
+export const MOODS = {
+  drzet: ['Držet', 'Ani se nehnou, bijí se jen s tím, kdo přijde až k nim.', { reach: 0, stray: 0 }],
+  opatrne: ['Opatrně', 'Vyrazí jen na blízkého a brzy se vrátí do tvaru.', { reach: 2.5, stray: 6 }],
+  bojovne: ['Bojovně', 'Vyrazí soupeři naproti, ale na své místo se vracejí.', { reach: 6, stray: 12 }],
+  bezhlave: ['Bez ohledu', 'Ženou se za každým, koho uvidí, a tvar nedrží.', { reach: 9, stray: 30 }],
+} as const satisfies Record<string, readonly [string, string, Omit<Zeal, 'fire'>]>;
+const calm = (): Zeal => ({ ...MOODS.opatrne[2], fire: 0 });
+const between = (v: unknown, most: number, now: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(0, Math.round(v * 2) / 2)) : now);
+/** Upraví míru agrese; co chybí nebo nedává smysl, zůstane. */
+export const tuneZeal = (z: Zeal, o: Partial<Zeal>): Zeal => ({ reach: between(o.reach, ZEAL.reach, z.reach), stray: between(o.stray, ZEAL.stray, z.stray), fire: between(o.fire, ZEAL.fire, z.fire) });
 /** Skupina, která jde ve srovnaném kroku: kolik uzlů a jakou část nejdelší cesty má kdo před sebou. */
 interface Party { ids: Map<number, { steps: number; share: number }>; run: number; waited: number }
 export interface Troop {
   /** Číslo v liště. */ id: number; members: number[]; shape: Formation; depth: number;
   facing: number | null;
-  /** Držet tvar: sám od sebe vyrazí jen na toho, kdo je blízko. */ tight: boolean;
+  /** Míra agrese. */ zeal: Zeal;
   /** Kam byl poslán; po boji se tam zase srovná. Bez něj kolem svého středu. */ anchor?: number;
   /** Střed kruhu, od kterého se dívají ven. */ mid?: readonly [number, number];
   /** Kdo dostal vlastní rozkaz a do formace se vrátí až s dalším rozkazem pluku. */ out: Set<number>;
@@ -26,7 +40,7 @@ export interface Troop {
 /** Nájezd: jezdci se srovnají a pak vyrazí naráz. */
 interface Charge { ids: number[]; goal: number; facing: number; foe: number | undefined; shape: Formation; go: boolean; time: number; march: Party }
 /** Údaje pluku v souboru; celé je má jen první z něj, ostatní jen číslo. */
-export type TroopNote = [id: number, shape?: Formation, depth?: number, facing?: number | null, tight?: boolean];
+export type TroopNote = [id: number, shape?: Formation, depth?: number, facing?: number | null, /** Ve starších souborech jen to, jestli drží tvar. */ zeal?: boolean | [reach: number, stray: number, fire: number]];
 
 /** Jak daleko od soupeře se formace rozpustí do boje, zvlášť jízda. */
 const [CLASH, RIDEOUT] = [2.6, 5];
@@ -60,7 +74,7 @@ export class Troops<U extends Fighter> {
   free(): number | null { for (let i = 1; i <= TROOPS; i++) if (!this.all.has(i)) return i; return null; }
   form(ids: readonly number[], id: number): Troop {
     for (const m of ids) this.leave(m);
-    const t: Troop = { id, members: [...ids], shape: 'rada', depth: 2, facing: null, tight: true, out: new Set() };
+    const t: Troop = { id, members: [...ids], shape: 'rada', depth: 2, facing: null, zeal: calm(), out: new Set() };
     this.all.set(id, t);
     for (const m of ids) this.of.set(m, t);
     return t;
@@ -76,10 +90,10 @@ export class Troops<U extends Fighter> {
   }
   disband(t: Troop): void { for (const m of t.members) this.of.delete(m); this.all.delete(t.id); }
   /** Ze souboru. */
-  join(id: number, [n, shape, depth, facing, tight]: TroopNote): void {
+  join(id: number, [n, shape, depth, facing, zeal]: TroopNote): void {
     if (!Number.isInteger(n) || n < 1 || n > TROOPS) return;
     let t = this.all.get(n);
-    if (!t) this.all.set(n, t = { id: n, members: [], shape: 'rada', depth: 2, facing: null, tight: true, out: new Set() });
+    if (!t) this.all.set(n, t = { id: n, members: [], shape: 'rada', depth: 2, facing: null, zeal: calm(), out: new Set() });
     if (t.members.length >= TROOP || this.of.has(id)) return;
     t.members.push(id);
     this.of.set(id, t);
@@ -87,11 +101,11 @@ export class Troops<U extends Fighter> {
     t.shape = shape;
     t.depth = Number.isInteger(depth) ? Math.min(4, Math.max(1, depth!)) : 2;
     t.facing = typeof facing === 'number' && Number.isFinite(facing) ? (facing * Math.PI) / 180 : null;
-    t.tight = tight !== false;
+    t.zeal = Array.isArray(zeal) ? tuneZeal(calm(), { reach: zeal[0], stray: zeal[1], fire: zeal[2] }) : zeal === false ? { ...MOODS.bezhlave[2], fire: 0 } : calm();
   }
   note(id: number): TroopNote | null {
     const t = this.of.get(id);
-    return !t ? null : t.members[0] === id ? [t.id, t.shape, t.depth, t.facing === null ? null : Math.round((t.facing * 180) / Math.PI), t.tight] : [t.id];
+    return !t ? null : t.members[0] === id ? [t.id, t.shape, t.depth, t.facing === null ? null : Math.round((t.facing * 180) / Math.PI), [t.zeal.reach, t.zeal.stray, t.zeal.fire]] : [t.id];
   }
   /** Kdo z mapy zmizel nebo přešel jinam, odejde i z pluku. */
   prune(here: ReadonlyMap<number, U>): void {
@@ -111,8 +125,8 @@ export class Troops<U extends Fighter> {
     if (t.shape === 'kruh' && t.mid) { const a = this.field.at(u); if (a) return Math.atan2(a.y - t.mid[1], a.x - t.mid[0]); }
     return t.facing;
   }
-  /** Jak daleko smí voják sám vyrazit. */
-  leash(id: number): number { const t = this.held(id); return t?.tight ? CLASH : Infinity; }
+  /** Jak daleko smí voják sám vyrazit; null = kam dohlédne. */
+  leash(id: number): Zeal | null { return this.held(id)?.zeal ?? null; }
 
   // ---------------------------------------------------------------- rozestavení
 
@@ -338,7 +352,7 @@ export class Troops<U extends Fighter> {
     if (!foe || us.length === 0) { delete t.attack; return; }
     const foes = [...(this.of.get(a.foe)?.members ?? this.squads.squad(a.foe)?.members ?? [a.foe])].flatMap((id) => { const u = here.get(id); const p = u && this.field.at(u); return p ? [p] : []; });
     const near = Math.min(Infinity, ...us.flatMap((u) => { const p = this.field.at(u); return p ? foes.map((f) => gap(p, f)) : []; }));
-    const loose = (u: U): void => { const s = this.soldier(u); s.target = a.foe; s.own = s.strayed = true; s.next = 0; t.march?.ids.delete(u.id); };
+    const loose = (u: U): void => { const s = this.soldier(u); s.target = a.foe; s.own = s.strayed = true; s.next = 0; const at = this.field.at(u); if (at) s.home = { at, node: this.field.node(u) }; delete s.back; t.march?.ids.delete(u.id); };
     if (!a.ridden && near < RIDEOUT) { a.ridden = true; us.filter((u) => this.rule(u).charge).forEach(loose); }
     if (near < CLASH || (!t.march?.ids.size && !t.legs)) {
       for (const u of us) if (this.rule(u).shot) { this.field.send(u, [], undefined); this.soldier(u).target = a.foe; } else if (!this.rule(u).charge) loose(u);

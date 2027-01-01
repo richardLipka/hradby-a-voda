@@ -13,7 +13,7 @@ export interface ToolInfo { id: ToolId; name: string; key: string; hint: string;
 
 export const TOOLS: ToolInfo[] = [
   { id: 'inspect', name: 'Vybrat', key: 'I', hint: 'Klikni na cokoli na mapě: dům, věž, hradbu, most, pramen, strom, lavičku nebo nábřeží. Ukáže se, co to je, a co na tom jde změnit.', more: 'Klávesa Delete vybranou věc smaže, Esc výběr zruší. Pravé tlačítko dál posílá dělníka.' },
-  { id: 'unit', name: 'Postavy', key: '1', hint: 'Dělníci, střelci, šermíři, kopiníci a jízda. Klikni na zem, plochou střechu nebo ochoz a postava tam dojde, klikni na strom nebo skálu a dělník začne těžit, klikni na dům a vejde dovnitř. V panelu přepneš na rozmisťování nových. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.', more: 'Klik na postavu vybere celý její pluk nebo oddíl, Shift a tažení všechny v obdélníku. Lišta dole z nich udělá pluk, nastaví formaci a dává povely. Tažením myši určíš, kam se oddíl postaví čelem, klik na soupeře znamená útok. Znepřátelené strany na sebe zblízka útočí samy. Jízda poráží střelce a šermíře, kopiníci jízdu, šermíři střelce a střelci kopiníky.' },
+  { id: 'unit', name: 'Postavy', key: '1', hint: 'Dělníci, střelci, šermíři, kopiníci, jízda a obléhací stroje. Klikni na zem, plochou střechu nebo ochoz a postava tam dojde, klikni na strom nebo skálu a dělník začne těžit, klikni na dům a vejde dovnitř. V panelu přepneš na rozmisťování nových. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.', more: 'Klik na postavu vybere celý její pluk nebo oddíl, Shift a tažení všechny v obdélníku. Lišta dole z nich udělá pluk, nastaví formaci a dává povely. Tažením myši určíš, kam se oddíl postaví čelem, klik na soupeře znamená útok. Znepřátelené strany na sebe zblízka útočí samy. Jízda poráží střelce a šermíře, kopiníci jízdu, šermíři střelce a střelci kopiníky.' },
   { id: 'house', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením postavíš nebo zvedneš celý obdélník, pravé tlačítko domy bourá.', more: 'Tah začatý na volném místě jen staví, tah začatý na domě jen přidává podlaží. Pravý klik smaže to, co je pod myší, pravý tah strhne v obdélníku jedno podlaží. Mapa se posouvá klávesami W A S D nebo pravým tlačítkem se Shiftem. Esc tah zruší.' },
   { id: 'door', name: 'Dveře a okna', key: 'O', hint: 'Klikni na zeď domu a dostane tam dveře nebo okna, i v patře. Další klik na stejné místo vystřídá tvar, Alt + klik je zruší. Dům, který má dveře od tebe, si sám žádné další nepřidá. Zazdít se dají i okna.' },
   { id: 'loggia', name: 'Lodžie', key: 'N', hint: 'Klikni na blok domu, nad kterým je patro. Zeď zmizí a vznikne balkon dovnitř.', more: 'Patro nad lodžií ponesou podpěry. Dalším kliknutím se zase zazdí, nebo dostane jiný tvar, když jsi ho mezitím změnil.' },
@@ -150,8 +150,8 @@ export interface ToolSettings {
   unitSide: number;
   unitRank: number;
   unitSquad: boolean;
-  /** Další klik pošle vybrané na ústup. */
-  unitRun: boolean;
+  /** Další klik je místo, na které mají střelci a stroje střílet. */
+  unitSpot: boolean;
   /** Další klik je cíl nájezdu jezdců. */
   unitCharge: boolean;
   /** Výběr mění celý úsek hradby, nábřeží nebo pole, ne jen jeden čtverec. */

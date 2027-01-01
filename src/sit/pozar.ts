@@ -2,6 +2,7 @@ import { CENTER, SLOTS } from '../sim/clutter';
 import { LEVEL_H } from '../sim/constants';
 import { Fire, GROUND, TREES } from '../sim/fire';
 import { burnStructure, burnTrees, type CellView, fuelOf, itemBurns, itemRemains, remains } from '../sim/fuel';
+import { RUBBLE } from '../sim/army/siege';
 import type { Structure } from '../sim/world';
 import { nahrad, smazHradbu, stavba, uklid } from './hradby';
 import { type Krajina, stredBunky, vBunce } from './krajina';
@@ -59,13 +60,21 @@ export function pozar(p: Pozemi, shorelo: (bunky: { cell: number; layer: number 
 
 const nahradVec = (kam: Map<number, string>, klic: number, cim: string | null): void => { if (cim) kam.set(klic, cim); else kam.delete(klic); };
 /** Na volné suché místo po dřevěné stavbě položí ohořelé trámy. */
-function trosky(os: Osada, o: Obec, b: number): void {
-  const druh = remains(os.rules, 'center');
+function trosky(os: Osada, o: Obec, b: number, druh = remains(os.rules, 'center')): void {
   const plno = [0, 1, 2, 3].some((k) => o.veci.has(b * SLOTS + CENTER + k));
   if (!druh || plno || o.domy.has(b) || o.hradby.has(b) || o.cesty.has(b) || o.pole.has(b) || mostNad(o, b) || (o.stromy.get(b)?.length ?? 0) > 0 || (o.skaly.get(b) ?? 0) > 0 || (os.voda?.hloubka(b) ?? 0) > 0.05) return;
   o.veci.set(b * SLOTS + CENTER + (b % 4), druh);
 }
 
+/** Zboří stavbu, kterou rozbily obléhací stroje: z brány zmizí vrata, věž a dům jsou v troskách, zeď se rozsype. */
+export function zbor(os: Osada, o: Obec, b: number): void {
+  const s = o.hradby.get(b)?.s;
+  if (!s) { if (o.domy.has(b)) for (const c of os.dum(o, b)) o.trosky.add(c); }
+  else if (s.type === 'gate') nahrad(o, b, { open: true });
+  else if (s.type === 'tower') nahrad(o, b, { ruined: true });
+  else { smazHradbu(os, o, b); trosky(os, o, b, os.rules.walls[s.kind]!.style === 'wood' ? remains(os.rules, 'center') : RUBBLE); }
+  uklid(os, o);
+}
 /** Odstraní z města, co shořelo. Vrátí zprávy pro hráče. */
 export function shor(os: Osada, o: Obec, bunky: { cell: number; layer: number }[]): string[] {
   const { rules } = os;

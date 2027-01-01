@@ -3,7 +3,8 @@ import { axleOver, headOf, NO_CRAFT, type Race, WHEEL_R } from '../sim/crafts';
 import { buildWorks, flumes, sitesOf, type Spin, spinRate, spinShapes, waterBy } from '../render/works';
 import { GlassView } from '../render/glass';
 import { type Jet, JetView } from '../render/jets';
-import { type Fields, Terraces } from '../sim/terraces';
+import type { Fields } from '../sim/terraces';
+import { terasySite } from './terasySite';
 import { isGone, SIDES } from '../sim/houses';
 import { bridgeModel } from '../render/bridgeModel';
 import { houseModel } from '../render/houseModel';
@@ -255,12 +256,7 @@ export class ObecModel {
     for (const [h, kind] of o.ploty) { const b = h >> 2; naBunce.set(b, `${naBunce.get(b) ?? ''}p${h & 3}${kind};`); }
     for (const [b, c] of o.pole) naBunce.set(b, `${naBunce.get(b) ?? ''}f${c}`);
     // Kus mapy nevidí celé pole, terasy a pěšiny se proto rozvrhnou pro celou síť.
-    const terasy = o.pole.size === 0 ? null : new Terraces({
-      cells: [...o.pole.keys()].filter((b) => osada.rules.clutter.crops[o.pole.get(b)!]).sort((a, b) => a - b),
-      crop: (b) => osada.rules.clutter.crops[o.pole.get(b)!]!,
-      corners: (b) => osada.g.quads[b]!.map((u) => (osada.vysky?.[u] ?? 0) * LEVEL_H),
-      next: (b, k) => { const n = osada.prejdi({ b, r: 0 }, k); return n && o.pole.get(n.b) === o.pole.get(b) ? { t: n.b, f: (k + 2 + n.r) % 4 } : null; },
-    });
+    const terasy = terasySite(osada, o);
     const kresli = (key: string, z: number[], ktere: { veci?: (b: number, kind: string, slot: number) => boolean; ploty?: boolean; pole?: boolean }): void => {
       const m = osada.mapka(z, 3)!;
       let otisk = okoli(m);

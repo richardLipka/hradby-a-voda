@@ -33,7 +33,7 @@ export const shoot: Act = (b, m, dt) => (m.still || (m.rule.shot?.riding !== und
 
 /** Bije se s nejbližším, na koho dosáhne. passing = i toho, koho jen míjí. */
 const fighting = (passing: string | null): Act => (b, m, dt) => {
-  if (!m.still && !m.s.own && !(passing && !m.busy && b.can(m, passing))) return false;
+  if (!m.still && !m.s.own && !m.s.retreat && !(passing && !m.busy && b.can(m, passing))) return false;
   const arm = b.arm(m);
   const t = m.s.target === undefined ? null : b.men.get(m.s.target);
   const foe = t?.at && t.s.hp > 0 && level(t.at, m.at!) && gap(t.at, m.at!) <= arm ? t : nearest(b, m, arm);
@@ -66,14 +66,15 @@ const chasing = (only?: Role): Act => (b, m, dt) => {
   s.next = LOOK * (0.8 + 0.4 * hash(u.id, Math.floor(b.clock * 30), 3));
   const t = s.target === undefined ? undefined : b.men.get(s.target);
   let pool: Man<typeof u>[];
-  // Kdo drží tvar pluku, vyrazí jen na blízkého; v rozběhnutém boji už se neohlíží.
-  const far = Math.min(m.rule.sight ?? 5, s.strayed ? Infinity : b.leash(u.id));
+  const zeal = b.leash(u.id);
+  const far = Math.max(m.rule.sight ?? 5, zeal?.reach ?? 0);
+  if (s.back && m.still) { delete s.back; delete s.home; }
   if (t?.at) {
     // Rozkaz platí na celý oddíl, ke kterému cíl patří; každý si vybere nejbližšího.
     const mates = new Set(b.squads.squad(t.u.id)?.members ?? [t.u.id]);
     pool = foes(b, m).filter((o) => mates.has(o.u.id));
-  } else pool = !has(s, HOLD_FIRE) && b.open(m) ? foes(b, m).filter((o) => gap(o.at!, m.at!) <= far) : [];
-  if (only) { pool = pool.filter((o) => o.rule.role === only); if (pool.length === 0) return false; }
+  } else pool = !has(s, HOLD_FIRE) && b.open(m) ? foes(b, m).filter((o) => b.within(m, o)) : [];
+  if (only) { pool = pool.filter((o) => o.rule.role === only); if (pool.length === 0) { if (zeal && s.own && s.prey !== undefined) goBack(b, m); return false; } }
   const busy = new Map<number, number>();
   for (const o of b.list) if (o !== m && o.s.side === s.side && o.s.prey !== undefined) busy.set(o.s.prey, (busy.get(o.s.prey) ?? 0) + 1);
   const cost = (o: Man<typeof u>): number => gap(o.at!, m.at!) + 0.5 * (busy.get(o.u.id) ?? 0) - (o.u.id === s.prey ? 0.7 : 0) + 2 * Math.abs(o.at!.h - m.at!.h);
@@ -95,14 +96,30 @@ const chasing = (only?: Role): Act => (b, m, dt) => {
       if (good) b.field.send(u, [], good.i);
       return false;
     }
+    s.home ??= { at: m.at!, node: b.field.node(u) };
     s.own = s.strayed = true;
+    delete s.back;
     b.field.send(u, path, undefined);
     hurry(b, m, foe);
     return !only;
   }
+  // Nikdo na dosah, nebo je soupeř už moc daleko: zpátky na své místo.
+  if (zeal && goBack(b, m)) return !only;
   if (s.own) b.stop(m);
   return false;
 };
+function goBack<U extends Fighter>(b: Battle<U>, m: Man<U>): boolean {
+  const { s, u } = m;
+  if (!s.home) return false;
+  if (s.back && !m.still) return true;
+  delete s.prey; delete s.rush;
+  const { node, at } = s.home;
+  const path = gap(at, m.at!) < 0.8 ? null : b.field.route(u, (n) => n === node, node);
+  if (!path?.length) { delete s.home; delete s.back; return false; }
+  b.field.send(u, path, undefined);
+  s.own = s.back = true;
+  return true;
+}
 export const chase: Act = chasing();
 /** Vyráží zblízka jen na jeden druh soupeřů a cestou se může věnovat i něčemu dalšímu, třeba střílet. */
 export const hunt = (role: Role): Act => chasing(role);

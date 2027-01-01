@@ -20,8 +20,24 @@ export function choose<U extends Fighter>(army: Army<U>, now: readonly number[],
   if (squad && now.length > squad.length && squad.every((n) => now.includes(n))) return [...squad];
   return now.length > 1 ? [id] : null;
 }
+/** Kolikrát za sebou se rychle kliklo na tutéž postavu. */
+export class Taps {
+  private last = { id: -1, x: 0, y: 0, at: -Infinity, n: 0 };
+  hit(e: PointerEvent, id: number | null): number {
+    const { last } = this;
+    const again = id !== null && id === last.id && e.timeStamp - last.at < 400 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 7;
+    this.last = { id: id ?? -1, x: e.clientX, y: e.clientY, at: e.timeStamp, n: again ? last.n + 1 : 1 };
+    return this.last.n;
+  }
+}
+/** Dvojklik vybere všechny své na tomtéž čtverci, trojklik všechny stejného druhu, kteří jsou na obrazovce. null = klik byl jen jeden. */
+export function many<U extends Fighter>(army: Army<U>, taps: number, on: U, beside: readonly U[], seen: readonly { u: U }[]): number[] | null {
+  if (taps < 2) return null;
+  const same = taps === 2 ? beside : seen.map((o) => o.u).filter((u) => u.kind === on.kind);
+  return [...new Set([on, ...same.filter((u) => army.side(u) === army.side(on))].map((u) => u.id))];
+}
 /** Míří klik na soupeře? Útočit umějí jen vojáci; dělníkům klik soupeře jen vybere. */
-export function attacks<U extends Fighter>(army: Army<U>, squad: readonly U[], foe: U): boolean { return squad.some((u) => army.fights(u) && army.side(u) !== army.side(foe)) && squad.every((u) => army.side(u) !== army.side(foe)); }
+export function attacks<U extends Fighter>(army: Army<U>, squad: readonly U[], foe: U): boolean { return squad.some((u) => army.able(u) && army.side(u) !== army.side(foe)) && squad.every((u) => army.side(u) !== army.side(foe)); }
 
 /** Kdo bránu drží, když vybraným nepatří; null = smí ji otevřít i zavřít. */
 export function guarded<U extends Fighter>(army: Army<U>, squad: readonly U[], place: Place | null, sides: readonly SideRule[]): string | null {
@@ -31,7 +47,7 @@ export function guarded<U extends Fighter>(army: Army<U>, squad: readonly U[], p
 }
 /** Co se v panelu ukazuje; změní se jen s něčím, co je na něm vidět. */
 export function panelKey<U extends Fighter>(army: Army<U>, squad: readonly U[], count: number): string {
-  return `${count};${squad.map((u) => { const s = army.soldier(u); const q = army.squadOf(u.id); const t = army.troopOf(u.id); return [u.id, t?.id, t?.shape, t?.depth, t?.tight, t?.members.length, s.side, Math.ceil(s.hp), s.rank, Math.floor(s.xp), s.orders, q?.id, q?.shape, q?.members.length].join('.'); }).join()}`;
+  return `${count};${squad.map((u) => { const s = army.soldier(u); const q = army.squadOf(u.id); const t = army.troopOf(u.id); return [u.id, t?.id, t?.shape, t?.depth, t?.zeal.reach, t?.zeal.stray, t?.zeal.fire, s.retreat, JSON.stringify(army.siege.state(u)), t?.members.length, s.side, Math.ceil(s.hp), s.rank, Math.floor(s.xp), s.orders, q?.id, q?.shape, q?.members.length].join('.'); }).join()}`;
 }
 /** Drží hráč něco v panelu? Pak se nesmí překreslit, jinak by se klik ztratil. */
 export const panelHeld = (): boolean => document.querySelector('#options input[type="range"]:active, #options button:active, #options label:active, #options select:focus') !== null;

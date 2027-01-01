@@ -4,7 +4,7 @@
   "many": "Šermíři",
   "about": "Bojuje zblízka, štít ho chrání před šípy. Silný proti střelcům, slabý proti jízdě.",
   "role": "sermir",
-  "against": {"strelec": 1.3},
+  "against": {"strelec": 1.3, "stroj": 1.3},
   "hp": 65,
   "speed": 2.1,
   "maxWade": 0.25,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Order } from '../src/sim/army/army';
 import { type Formation, FORMATIONS, type Part, PARTS, slots } from '../src/sim/army/formation';
+import { MOODS } from '../src/sim/army/troops';
 import { World } from '../src/sim/world';
 import { vytvor } from '../src/sit/generator';
 import { stredBunky } from '../src/sit/krajina';
@@ -249,7 +250,7 @@ describe('boj pluku', () => {
     const gone = (tight: boolean): number => {
       const w = custom(30, () => 2);
       const ids = troop(w, squad(w, 10, 14, 'swordsman'), squad(w, 10, 16, 'swordsman'));
-      order(w, ids, { do: 'tight', on: tight });
+      order(w, ids, { do: 'zeal', ...MOODS[tight ? 'opatrne' : 'bezhlave'][2] });
       settle(w);
       const x = mean(of(w, ids, 'swordsman'))[0];
       const foes = squad(w, 14, 15, 'spearman', 1);
@@ -269,13 +270,13 @@ describe('ukládání a krok zpět', () => {
     const two = troop(w, squad(w, 20, 20, 'lancer'));
     order(w, one, { do: 'formation', formation: 'kruh' });
     order(w, two, { do: 'depth', depth: 3 });
-    order(w, two, { do: 'tight', on: false });
+    order(w, two, { do: 'zeal', reach: 7, stray: 30, fire: 5 });
     march(w, two, 15, 20, 1);
     settle(w);
     const r = World.load(JSON.parse(JSON.stringify(w.save())), rules);
     const [a, b] = [r.army.troopOf(one[0]!)!, r.army.troopOf(two[0]!)!];
     expect([a.id, a.shape, a.members]).toEqual([1, 'kruh', one]);
-    expect([b.id, b.shape, b.depth, b.tight, b.members]).toEqual([2, 'klin', 3, false, two]);
+    expect([b.id, b.shape, b.depth, b.zeal, b.members]).toEqual([2, 'klin', 3, { reach: 7, stray: 30, fire: 5 }, two]);
     expect(b.facing).toBeCloseTo(1, 1);
     // Poškozený zápis se ignoruje.
     const bad = JSON.parse(JSON.stringify(w.save())) as { army: [number, { troop?: unknown }][] };

@@ -2,6 +2,7 @@
  * Stavění města na křivé síti (mesto.html): domy, cesty a hradby podle pravidel hry. Tvar sítě se dělá v editoru křivostí a tady se
  * nemění, terén a voda ano. Lištu, nástroje a panely má společné s klasickou hrou (src/ui/menu.ts); co síť ještě neumí, říká dostupnost.ts.
  */
+import { SMASHED } from '../sim/army/siege';
 import * as THREE from 'three';
 import { Daylight } from '../render/daylight';
 import { FireView } from '../render/fireView';
@@ -54,7 +55,7 @@ import { postavTerce, type Terc, type Terce } from './terce';
 import { type Clovek, type Kam, Postavy, type ZapisLidi } from './postavy';
 import { unitPanel } from '../ui/units';
 import { Marquee, TroopBar } from '../ui/troops';
-import { attacks, choose, guarded, mates, panelHeld, panelKey } from '../ui/unitClick';
+import { attacks, choose, guarded, mates, panelHeld, panelKey, many, Taps } from '../ui/unitClick';
 import { PostavyModel } from './postavyModel';
 import { ctiRozsireni, KOLIK, pisRozsireni, rozsir, type Smer } from './rozsireni';
 import { bunkaVody, posun, Prochazka } from './prochazka';
@@ -180,7 +181,7 @@ function novaOsada(): void {
   brehy = new Brehy(osada);
   // Vytěžený strom změní město, proto se od té chvíle ukládá celé.
   const puvodni = postavy as Postavy | undefined;
-  postavy = new Postavy(osada, () => obec, (t) => hlas(t), () => { rucni = true; kresli(); }, (b) => { ohen().ignite(b); });
+  postavy = new Postavy(osada, () => obec, (t) => hlas(t), (vid) => { rucni = true; if (vid) kresli(); else zapisAdresu(); }, (b) => { ohen().ignite(b); });
   if (puvodni) postavy.navaz(puvodni);
   vysky();
   okoliUzlu = null;
@@ -458,6 +459,7 @@ S.pred.push((t) => {
   const dt = Math.min(0.1, Math.max(0, (t - snimek) / 1000));
   snimek = t;
   const byl = postavy.lide.map((u) => u.doma?.spot ?? 'v').join();
+  postavy.dest = teren && !snezi(teren) ? teren.dest : 0;
   const jde = voda.rychlost > 0 && postavy.krok(dt * voda.rychlost);
   if (menu.s.tool === 'unit' && byl !== postavy.lide.map((u) => u.doma?.spot ?? 'v').join()) menu.refreshOptions();
   figurky.znaky = menu.s.unitMarks;
@@ -472,6 +474,7 @@ let vedeniId: number[] = [];
 const vedeni = (): Clovek[] => { const l = postavy.lide.filter((u) => vedeniId.includes(u.id)); return l.length > 0 ? l : postavy.lide.slice(0, 1); };
 function vyberLidi(ids: number[]): void { vedeniId = ids; menu.refreshOptions(); pluky.refresh(); S.draw(); }
 const ramecek = new Marquee();
+const kliky = new Taps();
 /** Lišta pluků vznikne spolu s menu. */
 let pluky!: TroopBar<Clovek>;
 const listaPluku = (): TroopBar<Clovek> => new TroopBar<Clovek>({
@@ -493,7 +496,7 @@ function naObrazovce(): { u: Clovek; x: number; y: number }[] {
   return postavy.lide.flatMap((u) => {
     if (postavy.vojsko.brawls(u) || (u.doma && postavy.naMiste(u) === null)) return [];
     const p = new THREE.Vector3(u.misto[0], u.misto[1] + 0.2, u.misto[2]).project(S.camera);
-    return p.z > 1 ? [] : [{ u, x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }];
+    return p.z > 1 || Math.abs(p.x) > 1 || Math.abs(p.y) > 1 ? [] : [{ u, x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height }];
   });
 }
 /** Kam klik míří; dovnitr = na dům, ve kterém se tu nedá stát venku. */
@@ -517,10 +520,10 @@ function posli(k: ReturnType<typeof kam>, celem: number | null = null): void {
   if (lide.length === 0) { hlas('Na mapě zatím nikdo není. Přepni na Rozmístit a postav první postavu.'); return; }
   const tezi = lide.some((u) => postavy.tezi(u));
   const surovina = k.patro === 0 && !k.dovnitr && !mostNad(obec, k.b) && postavy.surovina(k.b) !== null;
-  const { unitRun: behem, unitCharge: najezd } = menu.s;
-  if (behem || najezd) { menu.s.unitRun = menu.s.unitCharge = false; menu.refreshOptions(); pluky.refresh(); }
+  const { unitCharge: najezd } = menu.s;
+  if (najezd) { menu.s.unitCharge = false; menu.refreshOptions(); pluky.refresh(); }
   if (najezd) { postavy.pochod(lide.map((u) => u.id), k, null, false, true); S.draw(); return; }
-  if (!k.dovnitr && k.spot === undefined && !surovina && (lide.length > 1 || lide.some((u) => postavy.vojsko.fights(u)))) postavy.pochod(lide.map((u) => u.id), k, celem, behem);
+  if (lide.some((u) => postavy.vojsko.engine(u)) || (!k.dovnitr && k.spot === undefined && !surovina && (lide.length > 1 || lide.some((u) => postavy.vojsko.fights(u))))) postavy.pochod(lide.map((u) => u.id), k, celem);
   else for (const u of lide) {
     if (k.dovnitr || k.spot !== undefined) postavy.vejit(u, k.b, k.spot);
     // Těžit jdou jen dělníci; vojáci ve skupině s nimi se postaví vedle.
@@ -535,7 +538,7 @@ function rozmisti(k: ReturnType<typeof kam>): void {
   if (k.dovnitr) { hlas('Na šikmou střechu ani na zeď se postavit nedá. Zkus balkon, lodžii, arkádu nebo plochou střechu.'); return; }
   const krok = ted();
   const { unitKind, unitSide, unitRank, unitSquad } = menu.s;
-  const jeden = unitSquad && rules.units[unitKind]?.ranks ? null : postavy.postav(unitKind, k, unitSide, unitRank);
+  const jeden = unitSquad && (rules.units[unitKind]?.ranks || rules.units[unitKind]?.engine) ? null : postavy.postav(unitKind, k, unitSide, unitRank);
   const novi = jeden ? [jeden] : unitSquad ? postavy.postavOddil(unitKind, k, unitSide, unitRank) : [];
   if (novi.length === 0) return;
   kroky.add(krok);
@@ -569,7 +572,7 @@ function prepniTady(b: number, most: boolean): boolean {
   // Postavy cizí bránu neotevřou; nástroj Brána ano, ten je stavitelův.
   const proc = f === 'gate' && menu.s.tool === 'unit' && !prochazka ? guarded(postavy.vojsko, vedeni(), postavy.budovaNa(b), rules.combat.sides) : null;
   if (proc) { hlas(proc); return true; }
-  if (f === 'gate' || f === 'bridge') return zmen((o) => (prepni(o, b) ? null : ''));
+  if (f === 'gate' || f === 'bridge') return zmen((o) => (prepni(o, b) ? null : (o.hradby.get(b)?.s.dent ?? 0) >= 1 ? SMASHED : ''));
   if (f || !most || !mostNad(obec, b)) return false;
   const o = kopieObce(obec);
   if (prepniMost(osada, o, b) === false) return false;
@@ -1354,16 +1357,26 @@ platno.addEventListener('pointerdown', (e) => {
     const t = mys!;
     const u = figurky.pod(postavy, S.paprsek(e), S.camera.position.distanceTo(new THREE.Vector3(t.bod[0], t.y, t.bod[1])));
     // Kdo stojí na bráně, má přednost před ní.
-    if (!u && prepniTady(i, naMostu())) return;
     const lide = vedeni();
+    if (menu.s.unitSpot && menu.s.unitMode === 'lead' && lide.length > 0) {
+      menu.s.unitSpot = false;
+      const k = kam(t);
+      if (k) postavy.strilej(lide.map((o) => o.id), k);
+      menu.refreshOptions(); pluky.refresh(); S.draw();
+      return;
+    }
+    // Stroje bránu neotevírají, míří na ni.
+    if (!u && !(menu.s.unitMode === 'lead' && lide.some((o) => postavy.vojsko.engine(o))) && prepniTady(i, naMostu())) return;
     if (menu.s.unitMode === 'place' && !(u && e.shiftKey)) { rozmisti(kam(t)); return; }
     if (u && !e.shiftKey && attacks(postavy.vojsko, lide, u)) {
       const najezd = menu.s.unitCharge;
-      menu.s.unitCharge = menu.s.unitRun = false;
+      menu.s.unitCharge = false;
       postavy.rozkaz(lide.map((o) => o.id), { do: najezd ? 'charge' : 'target', unit: u.id });
       menu.refreshOptions(); S.draw();
       return;
     }
+    const vsichni = u && !e.shiftKey ? many(postavy.vojsko, kliky.hit(e, u.id), u, postavy.vedle(u), naObrazovce()) : null;
+    if (vsichni) { vyberLidi(vsichni); return; }
     const dalsi = u ? choose(postavy.vojsko, lide.map((o) => o.id), u.id, e.shiftKey) : null;
     if (dalsi) { vyberLidi(dalsi); return; }
     if (e.shiftKey && !u) { ramecek.start(e); return; }
@@ -1462,7 +1475,7 @@ addEventListener('keydown', (e) => {
   if (prochazka) { if (e.code === 'Space') e.preventDefault(); if (!e.repeat) klavesaChodce(e); return; }
   if (POHYB[e.code] && !jede) { jede = true; minuly = performance.now(); requestAnimationFrame(jed); }
   if (e.repeat || pluky.key(e) || menu.key(e)) return;
-  if (e.code === 'Escape') { dokonciRozkaz(false); ramecek.cancel(); menu.s.unitRun = menu.s.unitCharge = false; krajinou.zrus(); konec(); S.ukaz(g, []); if (menu.s.tool === 'inspect') { vyber.vec = null; menu.refreshOptions(); } else menu.setTool('inspect'); }
+  if (e.code === 'Escape') { dokonciRozkaz(false); ramecek.cancel(); menu.s.unitSpot = menu.s.unitCharge = false; pluky.refresh(); krajinou.zrus(); konec(); S.ukaz(g, []); if (menu.s.tool === 'inspect') { vyber.vec = null; menu.refreshOptions(); } else menu.setTool('inspect'); }
   else if (e.code === 'Delete' && menu.s.tool === 'inspect') vyber.smaz();
 });
 addEventListener('keyup', (e) => drzene.delete(e.code));

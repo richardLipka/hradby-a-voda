@@ -4,7 +4,7 @@
   "many": "Kušičníci",
   "about": "Střílí pomalu, ale prorazí zbroj. Silný proti kopiníkům, slabý proti jízdě a šermířům.",
   "role": "strelec",
-  "against": {"kopinik": 2.6},
+  "against": {"kopinik": 2.6, "stroj": 0.35},
   "hp": 50,
   "speed": 1.7,
   "maxWade": 0.25,

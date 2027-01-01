@@ -1,3 +1,4 @@
+import { SMASHED } from '../sim/army/siege';
 import { command } from '../ui/fields';
 import * as THREE from 'three';
 import { ghostGeometry } from '../render/clutterView';
@@ -250,7 +251,7 @@ export class Vyber {
 
   private prepni(v: Vec): void {
     const { h } = this;
-    h.zmen((o) => (v.typ === 'most' ? prepniMost(h.osada, o, v.b) || null : prepni(o, v.b) ? null : 'Tady žádná brána není.'));
+    h.zmen((o) => (v.typ === 'most' ? prepniMost(h.osada, o, v.b) || null : prepni(o, v.b) ? null : (o.hradby.get(v.b)?.s.dent ?? 0) >= 1 ? SMASHED : 'Tady žádná brána není.'));
     const { m } = this.mapka(v);
     this.svet(m);
   }

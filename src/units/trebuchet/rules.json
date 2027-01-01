@@ -1,0 +1,12 @@
+{
+  "order": 120,
+  "name": "Trebuchet",
+  "many": "Trebuchety",
+  "about": "Prak s protizávažím hází kameny přes hradby. Boří stavby a zraní každého kolem dopadu, na blízko ale nestřílí.",
+  "role": "stroj",
+  "hp": 180,
+  "speed": 0.7,
+  "maxWade": 0.1,
+  "melee": 1,
+  "engine": {"work": "stone", "crew": [3, 5], "tall": 1.3, "reload": 9, "range": 16, "least": 4, "accuracy": 0.7, "damage": 60, "pierce": 12, "splash": 0.8, "wreck": 170, "arc": 0.35, "posts": [[-0.45, 0.2], [-0.45, -0.2], [-0.1, 0.42], [-0.1, -0.42], [0.25, 0.42]]}
+}

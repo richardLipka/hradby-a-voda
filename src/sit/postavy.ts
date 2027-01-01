@@ -3,6 +3,8 @@ import { coversAt, coversOfSpot, obstacleAt } from '../sim/army/cover';
 import type { At, Battlefield, Cover, Seat } from '../sim/army/field';
 import { SQUAD } from '../sim/army/squads';
 import { mostNad } from './vrstvy';
+import { BULWARKS, FALLEN, HANDS, strength } from '../sim/army/siege';
+import { zbor } from './pozar';
 import { holdText, type Place } from '../sim/army/holders';
 import { craftOf } from '../sim/crafts';
 import { Heap } from '../sim/lakes';
@@ -13,15 +15,18 @@ import { hash } from '../sim/hash';
 import { homeAt, roofSteps, type Spot, spotNear, threshold } from '../sim/homes';
 import { SIDES, unitBase } from '../sim/houses';
 import { choosePost, fits, type Floor, postsAt, takes } from '../sim/posts';
-import { gathers } from '../sim/rules';
+import { gathers, rolls } from '../sim/rules';
 import { deckSpot } from '../sim/viaducts';
 import { innerShift } from '../sim/innerWalk';
+import { pace, pathSpot, toll } from '../sim/footing';
+import type { Terraces } from '../sim/terraces';
+import { terasySite } from './terasySite';
 import { hasWalk, isStronghold } from '../sim/walls';
 import { INDOORS, MAX_UNITS, STAIRWELL, type Unit, type World } from '../sim/world';
-import { stredBunky, vBunce, zlomky } from './krajina';
+import { stredBunky, vBunce, vyskaBunky, zlomky } from './krajina';
 import type { Flag } from '../render/flags';
 import { flagSpot } from '../render/flagSpot';
-import { stavba } from './hradby';
+import { nahrad, stavba } from './hradby';
 import { type Mapka, MAPKA } from './mapka';
 import { naSit } from './obecModel';
 import type { Obec, Osada, Prostranstvi } from './osada';
@@ -94,16 +99,19 @@ export class Postavy {
   private vysky = new Map<number, Float32Array>();
   private volne = new Map<number, boolean>();
   private pole: Map<number, number[]> | null = null;
+  private terasy: Terraces | null | undefined = undefined;
+  /** Jak moc prší; rozmáčí volnou půdu. Za mrazu nula. */
+  dest = 0;
 
   /** obec vrací současné město, zmen ho po těžbě nechá překreslit. */
-  constructor(readonly os: Osada, private readonly obec: () => Obec, private readonly hlas: (text: string) => void = () => {}, private readonly zmen: () => void = () => {}, private readonly zapal: (b: number) => void = () => {}) {
+  constructor(readonly os: Osada, private readonly obec: () => Obec, private readonly hlas: (text: string) => void = () => {}, /** Město se změnilo; vid = je to na něm vidět a musí se překreslit. */ private readonly zmen: (vid: boolean) => void = () => {}, private readonly zapal: (b: number) => void = () => {}) {
     this.vojsko = new Army<Clovek>(this.bojiste(), () => this.os.rules);
     os.zaplaty().forEach((z, i) => { for (const b of z) this.zaplataBunky[b] = i; });
   }
 
   private get N(): number { return this.os.g.quads.length; }
   /** Po každé změně města nebo terénu: cesty se hledají znovu a kdo stojí na místě stavby, uhne. */
-  zapomen(): void { this.verze++; this.prostor = null; this.zapomenCesty(); this.domy.clear(); this.stani.clear(); this.vysky.clear(); this.volne.clear(); this.overit = true; }
+  zapomen(): void { this.verze++; this.prostor = null; this.zapomenCesty(); this.domy.clear(); this.stani.clear(); this.vysky.clear(); this.volne.clear(); this.terasy = undefined; this.overit = true; }
   private zapomenCesty(): void { this.hrany.clear(); this.zem.clear(); this.hotove.clear(); this.vodaV = this.cas; this.hloubky = this.zmerVodu(); }
   /** Hloubka v každé buňce, jak ji poznají brody. */
   private zmerVodu(): Int16Array {
@@ -158,10 +166,20 @@ export class Postavy {
     this.spocti(uzel % this.N);
     return this.hrany.get(uzel)!;
   }
-  private jezdec(kind: string): boolean { return this.os.rules.units[kind]!.mounted === true; }
+  /** Jak rychle se po buňce jde; v průchodu stavbou se nic nemění. */
+  private puda(b: number): number { const o = this.obec(); const c = o.cesty.get(b); return !c && (o.domy.has(b) || o.hradby.has(b)) ? 1 : pace(this.os.rules.combat, c ? this.os.rules.roads[c] ?? null : null, this.dest); }
+  private terasyTady(): Terraces | null { return (this.terasy ??= terasySite(this.os, this.obec())); }
+  /** Co krok stojí: po cestě míň, opatrného přes pole mnohem víc. */
+  private plat(u: Clovek): (uzel: number, krok: number) => number {
+    const T = this.vojsko.careful(u) ? this.terasyTady() : null;
+    return (n, krok) => (n >= this.N ? krok : krok / this.puda(n) + (T ? toll(T, n) : 0));
+  }
+  private jezdec(kind: string): boolean { return rolls(this.os.rules.units[kind]!); }
   /** Smí druh postavy do uzlu? Jezdec jen na zem a na mosty. */
   smi(kind: string, uzel: number): boolean {
-    if (!this.jezdec(kind) || uzel < this.N) return true;
+    if (!this.jezdec(kind)) return true;
+    // Obléhací věž se nevejde do brány, do průjezdu ani pod most.
+    if (uzel < this.N) { const o = this.obec(); return this.os.rules.units[kind]!.engine?.work !== 'tower' || (!o.hradby.has(uzel) && !o.domy.has(uzel) && !mostNad(o, uzel)); }
     const [o, b] = [this.obec(), uzel % this.N];
     return uzel < 2 * this.N && !o.domy.has(b) && (o.hradby.get(b)?.s.type ?? 'bridge') === 'bridge';
   }
@@ -171,7 +189,7 @@ export class Postavy {
   schudna(b: number): boolean { this.spocti(b); return this.zem.has(b); }
 
   /** Nejkratší cesta k uzlu, který splní cil; bez výchozího uzlu, null = nevede. */
-  hledej(od: number, cil: (uzel: number) => boolean, schody?: ReadonlyMap<number, number[]>, smi: (uzel: number) => boolean = () => true): number[] | null {
+  hledej(od: number, cil: (uzel: number) => boolean, schody?: ReadonlyMap<number, number[]>, smi: (uzel: number) => boolean = () => true, plat: (uzel: number, krok: number) => number = (_, krok) => krok): number[] | null {
     const cena = new Map<number, number>([[od, 0]]);
     const z = new Map<number, number>();
     const hotovo = new Set<number>();
@@ -182,7 +200,11 @@ export class Postavy {
       if (hotovo.has(u)) continue;
       hotovo.add(u);
       if (cil(u)) { const out: number[] = []; for (let k = u; k !== od; k = z.get(k)!) out.push(k); return out.reverse(); }
-      for (const [n, krok] of [...this.kroky(u), ...(schody?.get(u) ?? []).map((n): [number, number] => [n, 4])]) if (c + krok < (cena.get(n) ?? Infinity) && smi(n)) { cena.set(n, c + krok); z.set(n, u); halda.push(c + krok, n); }
+      for (const [n, krok] of [...this.kroky(u), ...(schody?.get(u) ?? []).map((n): [number, number] => [n, 4])]) {
+        if (!smi(n)) continue;
+        const dal = c + plat(n, krok);
+        if (dal < (cena.get(n) ?? Infinity)) { cena.set(n, dal); z.set(n, u); halda.push(dal, n); }
+      }
     }
     return null;
   }
@@ -305,6 +327,7 @@ export class Postavy {
     const { os, N } = this;
     if (cil >= 2 * N) return u.strecha && this.kroky(this.uzel(u)).some(([n]) => n === cil) ? this.poStrese(u, cil) : null;
     if (u.strecha) return null;
+    if (this.vojsko.siege.ramp(u, this.uzel(u), cil)) return this.poVezi(u, cil);
     // Šířku je třeba zjistit dřív, protože si k tomu síť nahraje do společného světa jiný kousek.
     const pruh = this.vojsko.lane(u);
     const vedle = pruh !== null && this.siroka(this.uzel(u)) && this.siroka(cil);
@@ -322,7 +345,15 @@ export class Postavy {
     const [ax, ay] = [x + zu, y + zv];
     let [bx, by] = cilUzlu(w, ...xy(kam % T), nahoru);
     // Oddíl jde vedle sebe, kde je místo; jinak středem jeden za druhým.
-    if (vedle) {
+    // Opatrný si na poli najde pěšinu nebo schodiště.
+    const pole = !nahoru && this.vojsko.careful(u) ? this.terasyTady() : null;
+    const pesina = pole && pathSpot(pole, cil);
+    if (pesina) {
+      const [p, q] = pesina;
+      const [px, py] = [[p, q], [q, 1 - p], [1 - p, 1 - q], [1 - q, p]][m.rot[kam]!]!;
+      const [i, j] = xy(kam);
+      [bx, by] = [i + px!, j + py!];
+    } else if (vedle) {
       const [ex, ey] = [bx - x - 0.5, by - y - 0.5];
       const l = Math.hypot(ex, ey) || 1;
       [bx, by] = [bx + (ex * pruh[0] - ey * pruh[1]) / l, by + (ey * pruh[0] + ex * pruh[1]) / l];
@@ -347,6 +378,12 @@ export class Postavy {
     // Začíná se tam, kde člověk opravdu je, i když stál u zábradlí.
     body[0] = [...u.misto];
     return { body, rychlost, i: 0, t: 0, cil };
+  }
+  /** Obléhací věží na ochoz nebo z něj: uvnitř nahoru a po můstku. */
+  private poVezi(u: Clovek, cil: number): Usek {
+    const [a, b] = [this.stred(this.uzel(u)), this.stred(cil)];
+    const hrana = (h: number): Bod3 => [(a[0] + b[0]) / 2, h, (a[2] + b[2]) / 2];
+    return { body: [[...u.misto], hrana(u.misto[1]), hrana(b[1]), b], rychlost: [1, 1, 1, 1], i: 0, t: 0, cil };
   }
   /** Krok po střeše; na schodiště o patro výš nebo níž se jde po schodech. */
   private poStrese(u: Clovek, cil: number): Usek {
@@ -456,8 +493,59 @@ export class Postavy {
         if (sedadlo !== undefined) u.sedadlo = sedadlo;
       },
       rides: (u, n) => this.smi(u.kind, n),
+      look: (u) => u.smer,
+      bulwark: (x, y) => { const b = this.bunkaV(x, y); return b < 0 ? null : this.opevneni(b); },
+      batter: (x, y, n) => { const b = this.bunkaV(x, y); return b >= 0 && this.otluc(b, n); },
+      beside: (n) => { const o = this.obec(); return this.os.g.sousedi[n % this.N]!.filter((b) => b >= 0 && !o.hradby.has(b) && !o.domy.has(b) && this.schudna(b)); },
+      deck: (n) => { const s = this.obec().hradby.get(n % this.N)?.s; return s && !s.ruined && hasWalk(s) ? (n % this.N) + this.N : null; },
+      carry: (u, stroj, x, y, smer) => this.vez(u, stroj, x, y, smer),
       wide: (u) => !u.doma && this.siroka(this.uzel(u)) && (u.cesta.length === 0 || this.siroka(u.cesta[0]!)),
     };
+  }
+  /** Stavba, kterou jde zbořit obléhacím strojem. */
+  opevneni(b: number): { name: string; left: number; at: At; open: boolean } | null {
+    const [o, [x, y]] = [this.obec(), stredBunky(this.os.g, b)];
+    const s = o.hradby.get(b)?.s;
+    const dum = o.domy.get(b);
+    if (dum ? o.trosky.has(b) : !s || s.ruined || s.type === 'bridge') return null;
+    const [dole, nahore] = [this.zeme(b, x, y), this.prekazka(x, y)];
+    return { name: BULWARKS[dum ? 'house' : s!.type], left: Math.max(0, 1 - ((dum ?? s)!.dent ?? 0)), at: { x, y, h: dole + Math.max(0.1, (nahore - dole) * 0.6) }, open: !dum && s!.type === 'gate' && s!.open };
+  }
+  /** Ubere stavbě; true = zřítila se, u brány povolila vrata. */
+  private otluc(b: number, kolik: number): boolean {
+    const bylo = this.opevneni(b);
+    if (!bylo || bylo.open) return false;
+    const o = this.obec();
+    const s = o.hradby.get(b)?.s;
+    const drevo = s !== undefined && this.os.rules.walls[s.kind]!.style === 'wood';
+    const dent = Math.min(1, 1 - bylo.left + kolik / strength(this.os.rules.combat, s ?? { type: 'house', thick: 1 }, drevo));
+    if (s) nahrad(o, b, { dent }); else for (const c of this.os.dum(o, b)) o.domy.set(c, { ...o.domy.get(c)!, dent });
+    if (dent < 1) { this.zmen(false); return false; }
+    zbor(this.os, o, b);
+    this.hlas(FALLEN[(s?.type ?? 'house') as keyof typeof FALLEN]);
+    this.zmen(true);
+    return true;
+  }
+  /** Výška terénu v místě buňky. */
+  private zeme(b: number, x: number, z: number): number {
+    return vyskaBunky(this.os.g, this.os.vysky as Int8Array | null, b, ...zlomky(this.os.g, b, x, z));
+  }
+  /** Postaví obsluhu vedle stroje; kam se nevejde, tam se přitiskne k němu. */
+  private vez(u: Clovek, stroj: Clovek, x: number, z: number, smer: readonly [number, number]): void {
+    const [sx, sh, sz] = stroj.misto;
+    let b = this.bunkaV(x, z);
+    const o = this.obec();
+    if (b !== stroj.b && (stroj.up || b < 0 || o.hradby.has(b) || o.domy.has(b) || !this.schudna(b))) { [x, z] = [sx + (x - sx) * 0.5, sz + (z - sz) * 0.5]; b = this.bunkaV(x, z); if (b < 0 || o.hradby.has(b) || o.domy.has(b) || stroj.up) b = stroj.b; }
+    u.b = b;
+    u.up = stroj.up;
+    delete u.strecha; delete u.doma; delete u.sedadlo;
+    u.cesta = [];
+    u.post = -1;
+    u.job = { type: 'idle' };
+    u.pracuje = stroj.cesta.length > 0;
+    this.useky.delete(u);
+    u.misto = [x, stroj.up ? sh : this.zeme(b, x, z), z];
+    u.smer = [smer[0], smer[1]];
   }
   /** Rozkaz oddílu nebo skupině; true = provedl se beze zbytku. */
   rozkaz(ids: readonly number[], o: Order, zaplat?: (cena: Record<string, number>) => boolean): boolean { const proc = this.vojsko.order(ids, o, zaplat); if (proc) this.hlas(proc); return proc === null; }
@@ -467,6 +555,8 @@ export class Postavy {
     if (proc) this.hlas(proc);
     return proc === null;
   }
+  /** Střelci a stroje budou střílet na místo, ať tam někdo je, nebo ne. */
+  strilej(ids: readonly number[], { b, patro }: Kam): void { const proc = this.vojsko.order(ids, { do: 'spot', node: b + patro * this.N }); if (proc) this.hlas(proc); }
   /** Kam by se kdo postavil, pro obrysy při tažení myší. */
   plan(ids: readonly number[], { b, patro }: Kam, celem: number): At[] { return this.vojsko.plan(ids, b + patro * this.N, celem).map((s) => s.at); }
 
@@ -515,6 +605,17 @@ export class Postavy {
   }
   /** Postaví celý oddíl, nebo tolik lidí, kolik se jich vejde. */
   postavOddil(kind: string, kam: Kam, side = 0, rank = 1): Clovek[] {
+    const { engine } = this.os.rules.units[kind]!;
+    if (engine) {
+      const stroj = this.postav(kind, kam, side, rank);
+      if (!stroj) return [];
+      // Obsluha se postaví kolem stroje.
+      const parta = [stroj];
+      const kolem = [...new Set(this.os.g.sousedi[stroj.b]!.flatMap((b) => (b < 0 ? [] : [b, ...this.os.g.sousedi[b]!])))].filter((b) => b >= 0 && b !== stroj.b && !this.obec().domy.has(b) && !this.obec().hradby.has(b));
+      for (const b of kolem) for (let i = 0; i < 9 && parta.length <= engine.crew[1]; i++) { const u = this.postav(HANDS, { b, patro: 0 }, side, 1, true); if (!u) break; parta.push(u); }
+      this.vojsko.order(parta.map((u) => u.id), { do: 'crew', on: true });
+      return parta;
+    }
     const out: Clovek[] = [];
     for (let i = 0; i < SQUAD && this.lide.length < MAX_UNITS; i++) { const u = this.postav(kind, kam, side, rank, i > 0); if (!u) break; out.push(u); }
     if (out.length > 1) this.vojsko.order(out.map((u) => u.id), { do: 'form' });
@@ -577,17 +678,19 @@ export class Postavy {
   private cesta(u: Clovek, cil: (uzel: number) => boolean, kam = u.b): number[] | null {
     const smi = this.jezdec(u.kind) ? (n: number): boolean => this.smi(u.kind, n) : undefined;
     const schody = smi ? undefined : this.schody(u, kam);
+    if (schody) for (const [a, l] of this.vojsko.siege.ramps(this.vojsko.side(u)) ?? []) schody.set(a, [...(schody.get(a) ?? []), ...l]);
+    const plat = this.plat(u);
     // Z domu vedou kterékoli dveře, rozhodne nejkratší cesta. Kdo stojí ve dveřích, je na tom stejně.
     const d = u.doma ? this.dum(u.doma.b) : u.up || this.schudna(u.b) ? null : this.dum(u.b);
     if (!d) {
       const s = this.useky.get(u);
       // Rozejitý člověk nejdřív dojde, kam vykročil, aby neskočil zpátky.
-      if (!s || s.cil === null) return this.hledej(this.uzel(u), cil, schody, smi);
-      const p = this.hledej(s.cil, cil, schody, smi);
+      if (!s || s.cil === null) return this.hledej(this.uzel(u), cil, schody, smi, plat);
+      const p = this.hledej(s.cil, cil, schody, smi, plat);
       return p && [s.cil, ...p];
     }
     let best: number[] | null = null;
-    for (const v of [...d.vchody.map((e) => e.uzel), ...(u.doma ? d.poklopy.map((b) => b + 2 * this.N) : [])]) { const p = this.hledej(v, cil, schody); if (p && (!best || p.length + 1 < best.length)) best = [v, ...p]; }
+    for (const v of [...d.vchody.map((e) => e.uzel), ...(u.doma ? d.poklopy.map((b) => b + 2 * this.N) : [])]) { const p = this.hledej(v, cil, schody, undefined, plat); if (p && (!best || p.length + 1 < best.length)) best = [v, ...p]; }
     return best;
   }
   private vyraz(u: Clovek, cesta: number[], job: Prace): void {
@@ -616,6 +719,7 @@ export class Postavy {
   /** Pošle člověka na zem, nahoru na ochoz či most (1), nebo na plochou střechu (2). */
   jit(u: Clovek, b: number, nahoru: boolean | Floor): boolean {
     const patro = Number(nahoru) as Floor;
+    this.vojsko.quit(u);
     const prani = b + patro * this.N;
     if (!this.smi(u.kind, prani)) { this.hlas(NO_RIDE); return false; }
     if (patro === 0 && !this.schudna(b)) { this.hlas('Tam se nedá dojít.'); return false; }
@@ -629,6 +733,7 @@ export class Postavy {
   }
   vejit(u: Clovek, b: number, spot?: number): boolean {
     if (this.jezdec(u.kind)) { this.hlas(NO_RIDE); return false; }
+    this.vojsko.quit(u);
     const d = this.dum(b);
     if (!d) { this.hlas('Tady žádný dům nestojí.'); return false; }
     const misto = spot === undefined ? null : this.volneMisto(d, spot, u);
@@ -656,6 +761,7 @@ export class Postavy {
   /** Umí tahle postava těžit? */
   tezi(u: Clovek): boolean { return gathers(this.os.rules.units[u.kind]!); }
   tezit(u: Clovek, b: number, ticho = false): boolean {
+    this.vojsko.quit(u);
     if (!this.tezi(u)) { this.hlas(`${this.os.rules.units[u.kind]!.name} netěží, pošli tam dělníka.`); return false; }
     const co = this.surovina(b);
     if (!co) return false;
@@ -736,9 +842,12 @@ export class Postavy {
   }
 
   private krokCloveka(u: Clovek, dt: number): boolean {
+    // Obsluha stroje se hýbe s ním.
+    if (this.vojsko.manning(u)) return false;
     if (u.doma) return this.bydli(u, u.doma);
-    const go = this.vojsko.speed(u) * this.vojsko.pace(u) * dt;
     const s = this.useky.get(u);
+    const pod = s && s.cil !== null && s.i * 2 >= s.body.length ? s.cil : this.uzel(u);
+    const go = this.vojsko.speed(u) * this.vojsko.pace(u) * dt * (pod < this.N ? this.puda(pod) : 1);
     if (s) {
       if (!this.jdi(u, s, go)) return true;
       this.useky.delete(u);
@@ -890,12 +999,12 @@ export class Postavy {
       o.natezeno.wood = (o.natezeno.wood ?? 0) + kolik;
       // Nový seznam, protože ten starý může patřit kroku zpět.
       o.stromy.set(job.b, stromy.map((s, k) => (k === i ? { ...s, state: 'stump' as const } : s)));
-      this.zmen();
+      this.zmen(true);
       return;
     }
     const zbyva = o.skaly.get(job.b)! - 1;
     o.natezeno.stone = (o.natezeno.stone ?? 0) + 1;
-    if (zbyva > 0) o.skaly.set(job.b, zbyva); else { o.skaly.delete(job.b); this.zmen(); }
+    if (zbyva > 0) o.skaly.set(job.b, zbyva); else { o.skaly.delete(job.b); this.zmen(true); }
   }
 
   // ---------------------------------------------------------------- ukládání

@@ -12,10 +12,12 @@ const percent = (v: number): string => `${Math.round(v * 100)} %`;
 
 const stats = (combat: CombatRules): Stat[] => [
   { name: 'Životy', of: (u, r) => r?.hp ?? u.hp },
-  { name: 'Útok', title: 'Zranění za sekundu proti soupeři bez zbroje; střelci v půli dostřelu', of: (u, r) => power(combat, u, r), text: (v) => `${say(v)}/s` },
+  { name: 'Útok', title: 'Zranění za sekundu proti soupeři bez zbroje; střelci v půli dostřelu', of: (u, r) => (u.engine ? undefined : power(combat, u, r)), text: (v) => `${say(v)}/s` },
   { name: 'Zbroj', of: (_, r) => r?.armor },
   { name: 'Rychlost', title: 'Čtverců za sekundu', of: (u, r) => r?.speed ?? u.speed, digits: 2 },
-  { name: 'Dostřel', title: 'Ve čtvercích', of: (u, r) => (u.shot ? r?.range : undefined), digits: 2 },
+  { name: 'Dostřel', title: 'Ve čtvercích', of: (u, r) => (u.shot ? r?.range : u.engine?.range), digits: 2 },
+  { name: 'Zásah', title: 'Zranění jednou ranou proti soupeři bez zbroje', of: (u) => u.engine?.damage },
+  { name: 'Boření', title: 'Kolik ubere stavbě za sekundu s plnou obsluhou; dřevěná hradba vydrží asi 420, kamenná 1300', of: (u) => (u.engine?.wreck ? u.engine.wreck / u.engine.reload : undefined), text: (v) => `${say(v)}/s` },
   { name: 'Nájezd', title: 'Zranění nárazem při plném rozjezdu', of: (_, r) => r?.charge },
   { name: 'Štít', title: 'Kolik střel zepředu zachytí', of: (_, r) => r?.shield, text: percent },
 ];

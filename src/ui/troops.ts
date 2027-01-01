@@ -48,7 +48,10 @@ export class TroopBar<U extends Fighter> {
     const people = new Map(host.people().map((u) => [u.id, u]));
     const s = host.s();
     const leads = this.leads();
-    const chosen = leads ? host.chosen().filter((id) => people.has(id) && army.fights(people.get(id)!)) : [];
+    const chosen = leads ? host.chosen().filter((id) => people.has(id) && army.able(people.get(id)!)) : [];
+    const fighters = chosen.filter((id) => army.fights(people.get(id)!));
+    const shooters = chosen.some((id) => army.aims(people.get(id)!));
+    const flight = fighters.length > 0 && fighters.every((id) => army.soldier(people.get(id)!).retreat === army.soldier(people.get(fighters[0]!)!).retreat) ? army.soldier(people.get(fighters[0]!)!).retreat : undefined;
     const troops = [...army.troops.all.values()].map((t) => ({ t, us: t.members.flatMap((id) => people.get(id) ?? []) })).filter((o) => o.us.length > 0).sort((a, b) => a.t.id - b.t.id);
     const now = army.wholeTroop(chosen);
     const cards = troops.map(({ t, us }) => {
@@ -59,8 +62,8 @@ export class TroopBar<U extends Fighter> {
     const spears = chosen.filter((id) => host.units()[people.get(id)!.kind]!.brace);
     const riders = chosen.some((id) => host.units()[people.get(id)!.kind]!.charge);
     const lined = spears.length > 0 && spears.every((id) => has(army.soldier(people.get(id)!), LINE));
-    const why = chosen.length > 1 && !now ? army.whyNoTroop(chosen) ?? '' : null;
-    const key = JSON.stringify([cards, chosen, now?.shape, now?.depth, lined, riders, s.unitRun, s.unitCharge, why, leads]);
+    const why = fighters.length > 1 && !now ? army.whyNoTroop(chosen) ?? '' : null;
+    const key = JSON.stringify([cards, chosen, now?.shape, now?.depth, lined, riders, shooters, flight, s.unitSpot, s.unitCharge, why, leads]);
     if (key === this.key_ || this.box.matches(':has(button:active)')) return;
     this.key_ = key;
     this.box.hidden = cards.length === 0 && chosen.length === 0;
@@ -72,14 +75,17 @@ export class TroopBar<U extends Fighter> {
       return b;
     };
     /** Povel, který čeká na klik do mapy. */
-    const aim = (what: 'unitRun' | 'unitCharge'): void => { const on = !s[what]; s.unitRun = s.unitCharge = false; s[what] = on; host.again(); this.refresh(); };
+    const aim = (what: 'unitSpot' | 'unitCharge'): void => { const on = !s[what]; s.unitSpot = s.unitCharge = false; s[what] = on; host.again(); this.refresh(); };
     const group = (label: string, ...l: HTMLElement[]): HTMLElement => el('div', { role: 'group', ariaLabel: label }, ...l);
     const orders = chosen.length === 0 ? [] : [el('div', { className: 'orders' },
       ...(now ? [group('Formace', ...(Object.entries(FORMATIONS) as [Formation, string][]).map(([f, name]) => button(name, `formace.${f}`, `Formace ${name.toLowerCase()}`, () => this.give(chosen, { do: 'formation', formation: f }), now.shape === f)))] : []),
       group('Povely',
       ...(spears.length > 0 ? [button('Řada kopí', 'akce.kopi', lined ? 'Kopiníci zvednou kopí' : 'Kopiníci skloní kopí a zastaví nájezd zepředu', () => this.give(chosen, { do: 'line', on: !lined }), lined)] : []),
       ...(riders ? [button('Nájezd', 'akce.najezd', 'Klikni pak na soupeře nebo na místo. Jezdci se srovnají a vyrazí naráz.', () => aim('unitCharge'), s.unitCharge)] : []),
-      button('Ústup', 'akce.ustup', 'Klikni pak, kam mají utéct', () => aim('unitRun'), s.unitRun),
+      ...(shooters ? [button('Na místo', 'akce.misto', 'Klikni pak na čtverec, na který mají střílet, i když tam nikdo není', () => aim('unitSpot'), s.unitSpot)] : []),
+      ...(fighters.length > 0 ? [
+        button('Ústup', 'akce.ustup', 'Pomalu couvají od nepřítele, střelci mimo ohrožení kryjí ostatní. Klik na mapu určí kam, další stisk je zastaví.', () => this.give(chosen, { do: flight === 'withdraw' ? 'halt' : 'withdraw' }), flight === 'withdraw'),
+        button('Úprk', 'akce.uprk', 'Utíkají, co jim nohy stačí, a nebrání se. Klik na mapu určí kam, další stisk je zastaví.', () => this.give(chosen, { do: flight === 'flee' ? 'halt' : 'flee' }), flight === 'flee')] : []),
       button('Stát', 'akce.stat', 'Všichni se zastaví, kde jsou', () => this.give(chosen, { do: 'halt' }))),
       ...(now || (chosen.length > 1 && army.squadOf(chosen[0]!)) ? [group('Čelo',
         button('Doleva', 'akce.vlevo', 'Otočit čelo doleva', () => this.give(chosen, { do: 'turn', by: -45 })),
@@ -123,7 +129,7 @@ export class Marquee {
     const inside = seen.filter((o) => o.x >= x0 && o.x <= x1 && o.y >= y0 && o.y <= y1).map((o) => o.u);
     const own = inside.filter((u) => army.side(u) === side);
     const mine = own.length > 0 ? own : inside.filter((u) => army.side(u) === army.side(inside[0]!));
-    const men = mine.filter((u) => army.fights(u));
+    const men = mine.filter((u) => army.able(u));
     return (men.length > 0 ? men : mine).map((u) => u.id);
   }
 }
