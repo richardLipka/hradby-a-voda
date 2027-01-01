@@ -2,6 +2,7 @@ import type { Rules } from './sim/rules';
 import { validateRules } from './sim/rules';
 import type { MapFile, SaveFile } from './sim/world';
 import type { Volby } from './sit/generator';
+import { unitRules } from './units';
 
 async function json<T>(path: string): Promise<T> {
   const res = await fetch(`${import.meta.env.BASE_URL}data/${path}.json`, { cache: 'no-cache' });
@@ -11,11 +12,11 @@ async function json<T>(path: string): Promise<T> {
 }
 
 export async function loadRules(): Promise<Rules> {
-  const [resources, buildings, trees, units, water, soils, weather, walls, spans, houses, roads, clutter, fire] = await Promise.all([
-    json<Rules['resources']>('resources'), json<Rules['buildings']>('buildings'), json<Rules['trees']>('trees'), json<Rules['units']>('units'), json<Rules['water']>('water'),
-    json<Rules['soils']>('soils'), json<Rules['weather']>('weather'), json<Rules['walls']>('walls'), json<Rules['spans']>('bridges'), json<Rules['houses']>('houses'), json<Rules['roads']>('roads'), json<Rules['clutter']>('clutter'), json<Rules['fire']>('fire'),
+  const [resources, buildings, trees, water, soils, weather, walls, spans, houses, roads, clutter, fire, combat] = await Promise.all([
+    json<Rules['resources']>('resources'), json<Rules['buildings']>('buildings'), json<Rules['trees']>('trees'), json<Rules['water']>('water'),
+    json<Rules['soils']>('soils'), json<Rules['weather']>('weather'), json<Rules['walls']>('walls'), json<Rules['spans']>('bridges'), json<Rules['houses']>('houses'), json<Rules['roads']>('roads'), json<Rules['clutter']>('clutter'), json<Rules['fire']>('fire'), json<Rules['combat']>('combat'),
   ]);
-  const rules = { resources, buildings, trees, units, water, soils, weather, walls, spans, houses, roads, clutter, fire };
+  const rules = { resources, buildings, trees, units: unitRules, water, soils, weather, walls, spans, houses, roads, clutter, fire, combat };
   const errors = validateRules(rules);
   if (errors.length > 0) throw new Error(errors.join('\n'));
   return rules;

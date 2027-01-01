@@ -356,6 +356,9 @@ export const stepsOnto = (w: World, x: number, y: number, d: number): boolean =>
 /** Věž, kterou se dá vyjít nahoru; patří sem i krajní věže velké brány. */
 export const isTower = (s: Structure): boolean => s.type === 'tower' || (s.type === 'gate' && !isPassage(s) && !isGateSide(s));
 
+/** Věž nebo brána s věžemi: má posádku a dá se držet. Průchod v hradbě ani vodní brána ne. */
+export const isStronghold = (s: Structure): boolean => s.type === 'tower' || (s.type === 'gate' && s.size > 0 && !isWaterGate(s));
+
 /** Má čtverec horní patro, po kterém se dá právě teď chodit? Lávka na vratech mizí s jejich otevřením. */
 export function hasWalk(s: Structure | null): boolean {
   if (!s || s.type === 'house' || s.ruined) return false;

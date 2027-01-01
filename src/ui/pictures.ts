@@ -1,4 +1,5 @@
 import type { Items } from './fields';
+import type { SideRule } from '../sim/rules';
 import { circle, C, iconFrame, line, p } from './icons';
 
 /** Obrázky voleb v panelech nástrojů, stejné barvy a obrys jako ikony nástrojů. Klíč je skupina.hodnota; pics() je přidá k seznamu voleb. */
@@ -102,6 +103,12 @@ const PICTURES: Record<string, string> = {
   'parapet.merlons': p('M3 28V16H29V28ZM3 9H9V16H3ZM13 9H19V16H13ZM23 9H29V16H23Z', STONE), 'parapet.rail': p('M3 18H29V28H3Z', STONE) + line('M3 9H29M6 9V18M13 9V18M19 9V18M26 9V18', WOOD, 2.4), 'parapet.none': p('M3 16H29V28H3Z', STONE),
   'vrsek.merlons': p('M8 29V12H24V29ZM6 6H11V12H6ZM13.5 6H18.5V12H13.5ZM21 6H26V12H21Z', STONE), 'vrsek.roof': p('M9 29V14H23V29Z', STONE) + p('M5 15 16 3 27 15Z', ROOF),
   'propleteni.1': line('M4 16Q10 6 16 16T28 16', GOLD, 3.4), 'propleteni.2': line('M4 16Q10 6 16 16T28 16', GOLD, 3) + line('M4 16Q10 26 16 16T28 16', WATER, 3), 'propleteni.3': line('M4 10Q10 0 16 10T28 10M4 22Q10 12 16 22T28 22', GOLD, 2.6) + line('M4 10Q10 20 16 10T28 10M4 22Q10 32 16 22T28 22', WATER, 2.6),
+  'postavy.lead': circle(10, 9, 3.6, '#efc49a') + p('M4 28Q4 14 10 14T16 28Z', WATER) + arrow('M18 20H29M24 15 29 20 24 25'), 'postavy.place': circle(8, 8, 3, '#efc49a') + p('M3 20Q3 12 8 12T13 20Z', WATER) + circle(23, 8, 3, '#efc49a') + p('M18 20Q18 12 23 12T28 20Z', '#5f9444') + arrow('M15.5 21V30M11 25.5H20'),
+  'tvar.ctverec': circle(8,8,2.3,'#3566a8') + circle(8,16,2.3,'#3566a8') + circle(8,24,2.3,'#3566a8') + circle(16,8,2.3,'#3566a8') + circle(16,16,2.3,'#3566a8') + circle(16,24,2.3,'#3566a8') + circle(24,8,2.3,'#3566a8') + circle(24,16,2.3,'#3566a8') + circle(24,24,2.3,'#3566a8'),
+  'tvar.rada': circle(4,16,2.3,'#3566a8') + circle(10,16,2.3,'#3566a8') + circle(16,16,2.3,'#3566a8') + circle(22,16,2.3,'#3566a8') + circle(28,16,2.3,'#3566a8'),
+  'tvar.volne': circle(6,8,2.3,'#3566a8') + circle(19,6,2.3,'#3566a8') + circle(28,14,2.3,'#3566a8') + circle(11,19,2.3,'#3566a8') + circle(23,24,2.3,'#3566a8') + circle(5,28,2.3,'#3566a8'),
+  'akce.oddil': p('M5 4H27V20H5Z', '#3566a8') + p('M5 10H27V14H5Z', CREAM) + line('M5 3V30', WOOD, 2.6), 'akce.rozdelit': circle(6,8,2.3,'#3566a8') + circle(6,16,2.3,'#3566a8') + circle(6,24,2.3,'#3566a8') + circle(26,8,2.3,'#3566a8') + circle(26,16,2.3,'#3566a8') + circle(26,24,2.3,'#3566a8') + line('M16 4V28', SHADE, 1.6), 'akce.povysit': p('M16 3 27 14H21V20H11V14H5Z', LEAF) + line('M8 27 16 23 24 27', GOLD, 3),
+  'akce.salva': arrow('M4 9H26M21 5 26 9 21 13') + arrow('M4 21H26M21 17 26 21 21 25'), 'akce.ustup': arrow('M27 8V18H7M12 12 6 18 12 24'),
   'akce.delnik': circle(16, 8, 4.4, '#efc49a') + p('M9 28Q9 14 16 14T23 28Z', WATER), 'akce.ven': p('M4 4H17V29H4Z', CREAM) + p('M7 9H14V29H7Z', WOOD) + arrow('M13 18H28M23 13 28 18 23 23'), 'akce.brana': p('M4 28V6H28V28H21V17Q21 12 16 12T11 17V28Z', STONE) + line('M13.5 14V28M16 13V28M18.5 14V28M11 20H21', WOOD, 1.6),
   'akce.strecha': p('M7 16H25V28H7Z', CREAM) + p('M3 17 16 5 29 17Z', ROOF), 'akce.vez': p('M10 29V13H22V29ZM8 7H12.5V13H8ZM13.8 7H18.2V13H13.8ZM19.5 7H24V13H19.5Z', STONE), 'akce.padaci': p('M3 13H9V29H3Z', STONE) + p('M9 24 27 11 29 14 11 28Z', WOOD) + line('M9 13 27 11', SHADE, 1.5), 'akce.dostavet': p('M2 14H12V18H2Z', STONE) + p('M5 18H9V28H5Z', STONE) + line('M14 16H18M20 16H24', GOLD, 3) + p('M26 14H30V28H26Z', EARTH),
   'akce.prohodit': arrow('M5 11H26M21 6 26 11 21 16') + arrow('M27 22H6M11 17 6 22 11 27'), 'akce.pryc': no,
@@ -125,12 +132,17 @@ const PICTURES: Record<string, string> = {
   'krivost.zlom': line('M3 9 16 16 29 9M3 17 16 24 29 17M3 1 16 8 29 1', SHADE, 1.6) + line('M16 3V30', DARK, 4.6) + line('M16 3V30', GOLD, 2.6), 'krivost.posuv': line('M3 8H29M3 13H29M7 20H29M7 25H29', SHADE, 1.6) + line('M3 16.5H29', DARK, 4.6) + line('M3 16.5H29', GOLD, 2.6), 'krivost.smycka': line('M16 3A13 13 0 1 1 15.9 3ZM16 8A8 8 0 1 1 15.9 8Z', GOLD, 2.6) + line('M16 3V8M16 24V29M3 16H8M24 16H29M7 7 10.5 10.5M25 7 21.5 10.5M7 25 10.5 21.5M25 25 21.5 21.5', SHADE, 1.8) + bars(11, 21, 11, 21, 1, 1, SHADE, 1.6),
   'krivost.narovnat': bars(4, 28, 4, 28, 3, 3, GOLD, 2), 'krivost.vyhladit': line('M3 22Q9 6 16 16T29 10', GOLD, 3) + line('M3 28Q9 12 16 22T29 16', SHADE, 2),
 };
+/** Vlajka strany: barva a znak jako na budovách. */
+export function flagPicture({ color, mark, emblem }: SideRule): string {
+  const sign = { pruh: p('M6 13H29V18H6Z', mark), kriz: p('M11 7H15.5V13H29V17.5H15.5V24H11V17.5H6V13H11Z', mark), krokev: p('M6 7H11L21 15.5 11 24H6L15.5 15.5Z', mark), kosoctverec: p('M17.5 8.5 25 15.5 17.5 22.5 10 15.5Z', mark) }[emblem];
+  return iconFrame(p('M6 7H29V24H6Z', color) + sign + line('M5 3V30', WOOD, 2.4));
+}
 /** Obrázek jako prvek stránky, nebo null, když volba žádný nemá. */
 export const picture = (key: string): string | undefined => (PICTURES[key] === undefined ? undefined : iconFrame(PICTURES[key]!));
 /** K volbám přidá obrázky skupiny; volba bez obrázku zůstane jen slovem. */
 export const pics = <T>(group: string, items: Items<T>): Items<T> => items.map(([v, name]) => [v, name, picture(`${group}.${String(v)}`)] as const);
 /** Obrázky na tlačítka s příkazem: stejné slovo má všude stejný obrázek. */
 const ACTIONS: [RegExp, string][] = [
-  [/^(Odstranit|Zasypat|Zbourat|Smazat|Sundat|Zrušit)/, 'pryc'], [/^Dostavět/, 'dostavet'], [/padací díl/i, 'padaci'], [/^(Zavřít|Otevřít) bránu/, 'brana'], [/^Prohodit/, 'prohodit'], [/z domu$|^Všichni ven/, 'ven'], [/dělníka|příkazy/, 'delnik'], [/střech/i, 'strecha'], [/věž/i, 'vez'],
+  [/^(Sestavit|Vybrat cel)/, 'oddil'], [/^(Rozdělit|Rozpustit) oddíl/, 'rozdelit'], [/^Povýšit/, 'povysit'], [/^Salva$/, 'salva'], [/^Ustoupit$/, 'ustup'], [/^(Odstranit|Zasypat|Zbourat|Smazat|Sundat|Zrušit)/, 'pryc'], [/^Dostavět/, 'dostavet'], [/padací díl/i, 'padaci'], [/^(Zavřít|Otevřít) bránu/, 'brana'], [/^Prohodit/, 'prohodit'], [/z domu$|^Všichni ven/, 'ven'], [/dělníka|příkazy|vybrané$|skupinu/, 'delnik'], [/střech/i, 'strecha'], [/věž/i, 'vez'],
 ];
 export const actionPicture = (name: string): string | undefined => { const a = ACTIONS.find(([r]) => r.test(name)); return a && picture(`akce.${a[1]}`); };

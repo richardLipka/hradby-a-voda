@@ -19,6 +19,7 @@ export function egg(m: MeshBuilder, x: number, z: number, y: number, r = 0.028):
 /** Kužel nad opěrákem či nárožím. */
 export function sahelCone(m: MeshBuilder, x: number, z: number, r: number, y: number, h: number, c: THREE.Color, tip = false): void {
   m.mark('kuzel');
+  m.disc(x, z, 8, r, y, tint(c, 0.8));
   m.prism(x, z, 8, r, r * 0.86, y, y + h * 0.4, (i) => tint(c, i % 2 ? 1.05 : 0.98), 0, false);
   m.prism(x, z, 8, r * 0.86, r * 0.42, y + h * 0.4, y + h * 0.82, (i) => tint(c, i % 2 ? 1.05 : 0.98), 0, false);
   m.prism(x, z, 8, r * 0.42, 0, y + h * 0.82, y + h, () => tint(c, 1.05), 0, false);

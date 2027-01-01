@@ -158,7 +158,8 @@ describe('podloubí', () => {
     const ground = w.ground(6.5, 6.6);
     const over = tops(w, 6.53, 6.62).reverse(); // zdola
     expect(over[0]! - ground).toBeLessThan(0.03);
-    expect(over[1]! - ground).toBeGreaterThan(0.5);
+    // Dlažba má vršek i spodek, první věc nad ní je až strop.
+    expect(over.find((h) => h - ground > 0.03)! - ground).toBeGreaterThan(0.5);
     // Paprsek podél podloubí v ose průchodu nenarazí mezi nárožími na nic, u dveří uvnitř domu na zeď.
     expect(sides(w, ground + 0.25, 6.62).filter((x) => x > 5 && x < 8)).toEqual([]);
     const before = paved(block(5, 5, 7, 6, [K, H]));

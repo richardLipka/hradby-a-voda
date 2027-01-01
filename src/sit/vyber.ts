@@ -18,6 +18,7 @@ import { postavMost, prepniMost, smazZMostu } from './mosty';
 import { naSit } from './obecModel';
 import { type Obec, Osada } from './osada';
 import { type Bodik, smazBunku, vecU } from './pokladani';
+import { soldierText } from '../sim/army/holders';
 import type { Clovek, Postavy } from './postavy';
 import { rovny, type Scena, set, type Trefa } from './scena';
 import { hranaMapky, mostNad, otocMisto, policka, prikaz } from './vrstvy';
@@ -212,7 +213,7 @@ export class Vyber {
       icons: (r) => h.rules.resources[r]?.icon ?? r, free: () => h.free(),
       command: (c) => this.prikaz(c, v, m, bunky),
       again: (next) => { if (next) { this.vec = this.zThing(next, v, m); } h.prekresliPanel(); },
-      toggleGate: () => this.prepni(v), send: () => h.posli(v.b), pickUnit: () => {}, people: v.typ === 'stavba' && h.obec.domy.has(v.b) ? this.obyvatele(v.b) : [],
+      toggleGate: () => this.prepni(v), send: () => h.posli(v.b), pickUnit: () => {}, people: v.typ === 'stavba' && h.obec.domy.has(v.b) ? this.obyvatele(v.b) : [], hold: v.typ === 'stavba' ? h.postavy.drzi(v.b) : null,
     }));
     if (!cela) box.append(el('p', {}, 'Hradba je delší, než se vejde na jednu rovnou mapku. Délka a objem platí pro část kolem vybraného dílu.'));
   }
@@ -232,8 +233,8 @@ export class Vyber {
     const u = postavy.lide.find((q) => q.id === v.id)!;
     const kde = postavy.naMiste(u);
     const tl = (text: string, f: () => void): HTMLElement => command(text, f);
-    return [el('h3', {}, 'Dělník'), ...(u.doma ? [el('p', {}, `Je v domě${kde ? ` ${SPOTS[kde]}` : ''}.`), tl('Vyjít z domu', () => { postavy.vyjit(u); this.h.prekresliPanel(); })] : []),
-      tl('Dávat mu příkazy', () => this.h.vyber(u)), el('p', {}, 'Klikni pak na místo, na strom, na skálu nebo na dům, do kterého má vejít.')];
+    return [el('h3', {}, this.h.rules.units[u.kind]!.name), el('p', {}, soldierText(postavy.vojsko.side(u), postavy.vojsko.hp(u), postavy.vojsko.maxHp(u), this.h.rules.combat)), ...(u.doma ? [el('p', {}, `Je v domě${kde ? ` ${SPOTS[kde]}` : ''}.`), tl('Vyjít z domu', () => { postavy.vyjit(u); this.h.prekresliPanel(); })] : []),
+      tl('Dávat příkazy', () => this.h.vyber(u)), el('p', {}, 'Klikni pak na místo, na strom, na skálu nebo na dům, kam má jít.')];
   }
   private obyvatele(b: number): HTMLElement[] {
     const { postavy } = this.h;
@@ -242,7 +243,7 @@ export class Vyber {
     const uvnitr = postavy.obyvatele(d);
     const tl = (text: string, off: boolean, f: () => void): HTMLElement => command(text, f, '', off);
     return [el('h3', {}, 'Lidé'), el('p', {}, `V domě ${uvnitr.length} z ${d.vejde}.`),
-      el('div', { className: 'pair' }, tl('Poslat sem dělníka', postavy.lide.length === 0 || uvnitr.length >= d.vejde, () => this.h.posli(b)), tl('Všichni ven', uvnitr.length === 0, () => { for (const u of uvnitr) postavy.vyjit(u); this.h.prekresliPanel(); }))];
+      el('div', { className: 'pair' }, tl('Poslat sem vybrané', postavy.lide.length === 0 || uvnitr.length >= d.vejde, () => this.h.posli(b)), tl('Všichni ven', uvnitr.length === 0, () => { for (const u of uvnitr) postavy.vyjit(u); this.h.prekresliPanel(); }))];
   }
 
   // ---------------------------------------------------------------- změny

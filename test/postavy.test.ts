@@ -11,6 +11,7 @@ import { polozVec, skala, zasad } from '../src/sit/pokladani';
 import { type Clovek, Postavy } from '../src/sit/postavy';
 import { posun, Prochazka } from '../src/sit/prochazka';
 import { nejblizsiBunka } from '../src/sit/tvarovani';
+import { dvere } from '../src/sit/pokladani';
 import { rules } from './helpers';
 
 afterEach(zrusKrivku);
@@ -183,7 +184,7 @@ describe('dělníci na síti', () => {
     // Krok zpět vrátí i lidi.
     const kopie = p.kopie();
     p.privest([1, 1]);
-    p.vrat(kopie);
+    p.vrat(kopie, false);
     expect(p.lide).toHaveLength(1);
   });
 });
@@ -241,5 +242,105 @@ describe('procházka po síti', () => {
     const [x, z] = stredBunky(g, b);
     p.chodec.place(x - x0, z - z0, 0);
     expect(p.chodec.pos.y).toBeCloseTo(1.7, 5);
+  });
+});
+
+describe('střechy a rozmístění na síti', () => {
+  const terasa = { style: 'poustni_vesnice', material: 'kamen', shape: 'terrace' as const };
+  for (const [jmeno, sit] of [['čtverce', ctverce], ['křivá', kriva]] as const) {
+    it(`${jmeno}: domem vyjde na plochou střechu, stojí přesně na ní a zase sejde`, () => {
+      const g = sit();
+      const { os, o, p, hlasky } = mesto(g);
+      const a = nejblizsiBunka(g, 0.4, 0.4);
+      const dva = [a, g.sousedi[a]!.find((n) => n >= 0)!];
+      for (const b of [...dva, ...dva]) expect(os.postav(o, b, terasa)).toBeNull();
+      p.zapomen();
+      const d = p.dum(a)!;
+      expect(d.strecha.size).toBe(2);
+      const u = p.privest([4, 4], 'archer')!;
+      expect(p.jit(u, dva[1]!, 2)).toBe(true);
+      let schody = 0;
+      for (let t = 0; t < 40; t += 0.05) { p.krok(0.05); if (u.doma) schody++; }
+      expect(schody).toBeGreaterThan(20);
+      expect([u.b, u.strecha, u.up, u.doma]).toEqual([dva[1], true, true, undefined]);
+      expect(u.misto[1]).toBeCloseTo(d.strecha.get(u.b)!.h);
+      expect(p.jit(u, a, 2)).toBe(true);
+      for (let t = 0; t < 8; t += 0.05) { p.krok(0.05); expect(u.doma).toBeUndefined(); }
+      expect(u.b).toBe(a);
+      const zem = nejblizsiBunka(g, 4, 4);
+      expect(p.jit(u, zem, false)).toBe(true);
+      dojdi(p, u);
+      expect([u.b, u.up, u.strecha]).toEqual([zem, false, undefined]);
+      expect(hlasky).toEqual([]);
+    });
+    it(`${jmeno}: na buňku se jich vejde devět, nikdo se nepřekrývá a uložení si je pamatuje`, () => {
+      const g = sit();
+      const { os, o, p, hlasky } = mesto(g);
+      const a = nejblizsiBunka(g, 0.4, 0.4);
+      for (let i = 0; i < 2; i++) expect(os.postav(o, a, terasa)).toBeNull();
+      p.zapomen();
+      const zem = nejblizsiBunka(g, 3, 3);
+      for (let i = 0; i < 10; i++) { p.postav('archer', { b: a, patro: 2 }); p.postav('worker', { b: zem, patro: 0 }); }
+      expect(p.lide.filter((u) => u.strecha)).toHaveLength(9);
+      expect(p.lide.filter((u) => u.b === zem)).toHaveLength(9);
+      expect(hlasky).toEqual(['Tady už není místo.']);
+      for (let t = 0; t < 3; t += 0.1) p.krok(0.1);
+      const mista = p.lide.map((u) => u.misto);
+      expect(Math.min(...mista.flatMap((x, i) => mista.slice(i + 1).map((y) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]))))).toBeGreaterThan(0.12);
+      const z = p.zapis();
+      p.nacti(z);
+      expect(p.zapis()).toEqual(z);
+      // Po zboření domu spadnou na zem.
+      o.domy.clear();
+      p.zapomen();
+      p.krok(0.1);
+      expect(p.lide.every((u) => !u.up && !u.strecha)).toBe(true);
+    });
+  }
+  it('na věži stojí nahoře na plošině, i po kroku zpět a po přestavbě okolí', () => {
+    const g = kriva();
+    const { os, o, p } = mesto(g);
+    const b = nejblizsiBunka(g, 0.4, 0.4);
+    expect(postavHradbu(os, o, b, 'tower', { kind: 'kamen', high: 1 } as never)).toBeNull();
+    p.zapomen();
+    const u = p.postav('archer', { b, patro: 1 })!;
+    const vyska = u.misto[1];
+    expect(vyska).toBeGreaterThan(2);
+    p.vrat(p.kopie(), true);
+    p.zapomen();
+    for (let t = 0; t < 3; t += 0.1) p.krok(0.1);
+    expect(p.lide[0]!.misto[1]).toBeCloseTo(vyska);
+  });
+  it('na balkon, do lodžie nebo arkády se postaví klikem a zůstane tam; lučištník netěží', () => {
+    const g = kriva();
+    const { os, o, p, hlasky } = mesto(g);
+    const a = nejblizsiBunka(g, 0.4, 0.4);
+    for (let i = 0; i < 2; i++) for (const b of [a, g.sousedi[a]!.find((n) => n >= 0)!]) expect(os.postav(o, b, dum)).toBeNull();
+    const e = g.sousedi[a]!.findIndex((n) => !o.domy.has(n));
+    expect(dvere(os, o, { b: a, e, k: 1 }, 'dvere').proc).toBeNull();
+    p.zapomen();
+    const d = p.dum(a)!;
+    const i = d.mista.findIndex((m) => m.kind === 'balkon');
+    expect(i).toBeGreaterThanOrEqual(0);
+    const [x, y, z] = d.mista[i]!.at;
+    const kam = p.kamV(a, [x, z], y + 0.1)!;
+    expect(kam).toEqual({ b: a, patro: 1, spot: i });
+    const u = p.postav('archer', kam)!;
+    for (let t = 0; t < 90; t += 0.1) p.krok(0.1);
+    expect(u.misto).toEqual(d.mista[i]!.at);
+    expect(p.postav('archer', kam)).toBeNull();
+    const zapsano = p.zapis();
+    p.nacti(zapsano);
+    expect(p.lide[0]!.doma).toMatchObject({ spot: i, drzi: true });
+    const strom = nejblizsiBunka(g, 3, 3);
+    expect(skala(os, o, strom)).toBeNull();
+    expect(p.tezit(p.lide[0]!, strom)).toBe(false);
+    expect(hlasky.at(-1)).toMatch(/netěží/);
+    // Pěšky na stejné místo dojde i dělník, když je volné.
+    p.propust([p.lide[0]!]);
+    const w = p.privest([4, 4])!;
+    expect(p.vejit(w, a, i)).toBe(true);
+    dojdi(p, w);
+    expect(w.doma).toMatchObject({ spot: i, drzi: true });
   });
 });

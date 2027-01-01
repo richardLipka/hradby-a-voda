@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { laundryAt } from '../src/render/laundry';
-import { facadeOf, insetsOf } from '../src/render/houseModel';
+import { facadeOf, insetsOf } from '../src/sim/housePlan';
 import { LOOPS, segOf, VARIANTS, variantOf, windowAt, windowKind, WINDOWS } from '../src/render/houseParts';
 import { housePlan, isFlat, roofShape } from '../src/sim/housePlan';
 import { MeshBuilder } from '../src/render/meshBuilder';

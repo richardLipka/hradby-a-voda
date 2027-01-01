@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { noDoor, openingAt, type WindowShape } from '../sim/houses';
-import { ARCADES, arcadeFrom } from '../sim/housePlan';
+import { ARCADES, arcadeFrom, facadeOf, insetsOf } from '../sim/housePlan';
 import { courtyards, cutAt, type Exit, exitsOf, houseCovers, housesMeet, houseStyle, inBody, isHouseTower, isMasonry, isShed, stuffOf, unitBase, unitTiles, NO_PLASTER, type Lean, SIDES, soleOf, stepOf } from '../sim/houses';
-import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
+import type { HouseMaterialRule } from '../sim/rules';
 import { roadAt, roadTouch } from '../sim/roads';
 import { isMiddle } from '../sim/viaducts';
 import type { World } from '../sim/world';
@@ -98,25 +98,6 @@ function leaning(segs: Seg[], lean: Lean, inset: number): Seg[] {
     if (sign < 0 && Math.abs(lo - (tile + inset)) < 1e-6) lo = tile - lean.reach;
     return { ...segOf(s.x, s.y, s.d, line, lo, hi), party: s.party, ends: s.ends };
   });
-}
-
-/** Každé dřevěné a hrázděné patro vystupuje kousek nad ulici; na hradě ne. */
-export function insetsOf(w: World, tiles: [number, number][], rule: HouseStyleRule, top: number): number[] {
-  const light = (k: number): boolean => tiles.every(([x, y]) => w.structureAt(x, y)!.house!.floors.length <= k || !isMasonry(materialAt(w, x, y, k)));
-  let i = rule.inset;
-  return Array.from({ length: top }, (_, k) => {
-    if (k > 0 && rule.rank !== 'castle' && rule.rank !== 'church' && light(k)) i = Math.max(0.08, i - 0.045);
-    return i;
-  });
-}
-
-/** Jak je ozdobené průčelí městského a pouštního domu. */
-export type Facade = 'risalit' | 'oriel' | 'balcony' | null;
-export function facadeOf(rule: HouseStyleRule, tiles: number, n: number, unit: number): Facade {
-  if (n < 2 || rule.rank !== 'town') return null;
-  const r = hash(unit, 81);
-  if (tiles >= 2 && rule.look === 'town' && r < 0.45) return 'risalit';
-  return r < 0.6 ? 'oriel' : r < 0.8 ? 'balcony' : null;
 }
 
 export function houseModel(m: MeshBuilder, w: World, tiles: [number, number][]): void {

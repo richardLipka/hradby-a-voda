@@ -271,7 +271,7 @@ export function groundWall(m: MeshBuilder, s: Seg, o: GroundOptions): boolean {
     const ground = o.low + 0.15;
     for (let r = 0; r < 4; r++) for (let i = 0; i < 8 - r; i++) {
       const u = center - 0.18 + r * 0.024 + i * 0.048;
-      m.branch(spot(s, u, ground + 0.022 + r * 0.042, 0.004), spot(s, u, ground + 0.022 + r * 0.042, 0.085 + 0.012 * hash(o.seed, r, i)), 0.023, 0.023, tint(PALE, 0.86 + 0.24 * hash(o.seed, i, r, 146)), 6);
+      m.branch(spot(s, u, ground + 0.022 + r * 0.042, 0.004), spot(s, u, ground + 0.022 + r * 0.042, 0.085 + 0.012 * hash(o.seed, r, i)), 0.023, 0.023, tint(PALE, 0.86 + 0.24 * hash(o.seed, i, r, 146)), 6, true);
     }
   }
 

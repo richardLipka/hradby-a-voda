@@ -1,0 +1,201 @@
+import * as THREE from 'three';
+import type { Army, Fighter } from '../sim/army/army';
+import { has, LINE } from '../sim/army/field';
+import type { SideRule } from '../sim/rules';
+import { modelOf } from '../units/models';
+import { HIP, HOOVES, type Pose, SADDLE, UNIT_SCALE, type UnitShape } from './unitParts';
+
+/** Figurka postavy: tělo v barvě strany, zbraň, kroužek vybraného, proužek životů a znak úrovně. */
+export interface Figure { root: THREE.Group; /** Tělo a zbraně; jezdec se v sedle otáčí a houpe. */ upper: THREE.Group; legs: THREE.Mesh[]; horse?: THREE.Mesh; gallop: number; /** Kolik toho kůň nakráčel. */ stride?: number; ring: THREE.Mesh; tool: THREE.Mesh; bar: THREE.Group; fill: THREE.Mesh; sign: THREE.Group; kind: string; side: number; rank: number; phase: number; floor: number; shape: UnitShape; torso: THREE.Mesh; nock?: THREE.Mesh; dagger?: THREE.Mesh; shield?: THREE.Mesh; pose: [number, number, number, number]; low: number }
+
+const [BAR, LOW, MID, FULL] = [0.3, '#d4452f', '#e3a92c', '#6cbf4b'];
+/** Jak dlouho padlý leží, než zmizí. */
+const LIES = 3;
+
+/** Postavy na rovné mapě i na křivé síti; kde stojí a kam jdou, si řídí každá mapa sama. */
+export class Figures {
+  readonly group = new THREE.Group();
+  private readonly shapes = new Map<string, UnitShape>();
+  private readonly body: THREE.MeshLambertMaterial;
+  private readonly depth: THREE.MeshDepthMaterial;
+  private readonly ringMat: THREE.MeshBasicMaterial;
+  private readonly back: THREE.MeshBasicMaterial;
+  private readonly fills: THREE.MeshBasicMaterial[];
+  private readonly ringShape = new THREE.RingGeometry(0.15, 0.19, 24).rotateX(-Math.PI / 2);
+  private readonly backShape = new THREE.PlaneGeometry(BAR + 0.03, 0.066);
+  private readonly fillShape = new THREE.PlaneGeometry(BAR, 0.036).translate(BAR / 2, 0, 0);
+  private readonly upShape = new THREE.ShapeGeometry(new THREE.Shape([[0, 0.12], [0.055, 0.055], [0.022, 0.055], [0.022, 0], [-0.022, 0], [-0.022, 0.055], [-0.055, 0.055]].map(([x, y]) => new THREE.Vector2(x! + 0.12, y)))) as THREE.BufferGeometry;
+  private readonly gold: THREE.MeshBasicMaterial;
+  private falling: { root: THREE.Group; age: number; y: number }[] = [];
+
+  constructor(private readonly sides: () => readonly SideRule[], prepare: <M extends THREE.Material>(m: M) => M = (m) => m) {
+    this.body = prepare(new THREE.MeshLambertMaterial({ vertexColors: true }));
+    this.depth = prepare(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
+    this.ringMat = prepare(new THREE.MeshBasicMaterial({ color: '#ffe27a', depthTest: false, transparent: true, opacity: 0.8 }));
+    this.back = prepare(new THREE.MeshBasicMaterial({ color: '#2a241c' }));
+    this.gold = prepare(new THREE.MeshBasicMaterial({ color: '#ffd34d', side: THREE.DoubleSide }));
+    this.fills = [LOW, MID, FULL].map((color) => prepare(new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })));
+  }
+
+  make(kind: string, side = 0, rank = 1): Figure {
+    const key = `${kind},${side},${rank}`;
+    let shape = this.shapes.get(key);
+    if (!shape) this.shapes.set(key, shape = modelOf(kind).shape(this.sides()[side]?.color ?? '#3566a8', Math.min(5, Math.max(1, rank))));
+    const [root, upper] = [new THREE.Group(), new THREE.Group()];
+    const part = (g: THREE.BufferGeometry): THREE.Mesh => { const m = new THREE.Mesh(g, this.body); m.castShadow = true; m.customDepthMaterial = this.depth; return m; };
+    const tool = part(shape.tool);
+    const more = (g?: THREE.BufferGeometry): THREE.Mesh | undefined => { if (!g) return undefined; const m = part(g); upper.add(m); return m; };
+    const ring = new THREE.Mesh(this.ringShape, this.ringMat);
+    ring.position.y = 0.03;
+    ring.renderOrder = 3;
+    if (shape.mount) ring.scale.setScalar(1.65);
+    const bar = new THREE.Group();
+    const fill = new THREE.Mesh(this.fillShape, this.fills[2]!);
+    fill.position.set(-BAR / 2, 0, 0.004);
+    bar.add(new THREE.Mesh(this.backShape, this.back), fill);
+    bar.position.y = 0.6 + (shape.mount ? SADDLE : 0);
+    bar.visible = false;
+    const sign = new THREE.Group();
+    const stripes = new THREE.Mesh(chevrons(rank), this.gold);
+    stripes.name = 'uroven';
+    const up = new THREE.Mesh(this.upShape, this.fills[2]!);
+    up.name = 'povysit';
+    sign.add(stripes, up);
+    sign.visible = false;
+    const torso = part(shape.body);
+    upper.add(torso, tool);
+    root.add(upper, ring, bar, sign);
+    const legs: THREE.Mesh[] = [];
+    let horse: THREE.Mesh | undefined;
+    if (shape.mount && shape.hoof) {
+      upper.position.y = SADDLE;
+      root.add(horse = part(shape.mount));
+      for (const [x, z] of HOOVES) { const l = part(shape.hoof); l.position.set(x, HIP, z); root.add(l); legs.push(l); }
+    }
+    const [nock, dagger, shield] = [more(shape.nock), more(shape.dagger), more(shape.shield)];
+    if (nock) nock.visible = false;
+    if (dagger) dagger.visible = false;
+    root.scale.setScalar(UNIT_SCALE);
+    this.group.add(root);
+    return { root, upper, legs, ...(horse ? { horse } : {}), gallop: 0, ring, tool, bar, fill, sign, kind, side, rank, phase: 0, floor: 0, shape, torso, ...(nock ? { nock } : {}), ...(dagger ? { dagger } : {}), ...(shield ? { shield } : {}), pose: [...shape.rest], low: 0 };
+  }
+
+  /** Postoj podle toho, co postava dělá: práce, nabíjení, míření, skrčení za zubem, dýka nebo pavéza. true = ještě se hýbe. */
+  act<U extends Fighter>(f: Figure, army: Army<U>, u: U, working: boolean, moving: boolean, dt: number, time: number): boolean {
+    const s = army.soldier(u);
+    const { shape, pose } = f;
+    const stab = s.stab === true;
+    if (!army.fights(u)) { place(f.tool, shape.rest); f.tool.rotation.z = working || stab ? -0.7 + Math.sin(time * 9 + u.id) * 0.7 : 0; return working || stab; }
+    const fast = moving && ((s.rush ?? 1) > 1 || (s.own === true && s.dash !== undefined && s.dash > 0.5));
+    const aiming = !stab && !moving && s.phase !== 'load';
+    // Dokud není soupeř na mapě, boj se nepočítá; kopí se přesto skloní hned, jak se řada postaví.
+    const lined = shape.line !== undefined && !moving && (army.battle.inLine(u) || (has(s, LINE) && s.alert <= 0));
+    const goal: Pose = aiming ? shape.aim : lined ? shape.line! : fast && shape.couch ? shape.couch : (!moving || s.own) && s.alert > 0 ? shape.load : shape.rest;
+    const k = 1 - Math.exp(-dt * 10);
+    let far = 0;
+    for (let i = 0; i < 4; i++) { const d = goal[i]! - pose[i]!; pose[i] = pose[i]! + d * k; far += Math.abs(d); }
+    if (stab && shape.swing) {
+      // Rána: pomalejší nápřah a rychlý úder, každý ve svém rytmu.
+      const beat = (time * 1.7 + u.id * 0.37) % 1;
+      const hit = beat < 0.55 ? 1 - beat / 0.55 : Math.min(1, (beat - 0.55) / 0.16);
+      const [a, b] = lined ? [shape.line!, [shape.line![0] + 0.12, shape.line![1] + 0.01, shape.line![2], shape.line![3] * 0.4] as const] : shape.swing;
+      place(f.tool, [0, 1, 2, 3].map((i) => a[i]! + (b[i]! - a[i]!) * hit) as unknown as Pose);
+    } else place(f.tool, pose);
+    f.tool.visible = !stab || shape.swing !== undefined;
+    if (f.nock) { f.nock.visible = aiming; const [nx, ny] = shape.nockAt ?? [0, 0]; f.nock.position.set(pose[0] + nx, pose[1] + ny, pose[2]); }
+    if (f.dagger) { f.dagger.visible = stab && !shape.swing; f.dagger.position.set(0.1 + Math.max(0, Math.sin(time * 11 + u.id)) * 0.09, 0.24, 0.05); }
+    // Za zubem se krčí, aby hlava nečouhala, a na výstřel se zvedne.
+    const low = army.battle.crouched(u) ? 0.3 : 0;
+    const drop = low - f.low;
+    f.low += drop * k;
+    f.torso.scale.y = 1 - f.low;
+    f.tool.position.y *= 1 - f.low;
+    if (f.shield) {
+      const set = army.battle.shielded(u);
+      if (set) { f.shield.position.set(0.24, 0, 0); f.shield.rotation.z = 0; f.shield.scale.setScalar(1); }
+      else { f.shield.position.set(-0.13, 0.09, 0); f.shield.rotation.z = 0.05; f.shield.scale.setScalar(0.72); }
+    }
+    const swinging = f.horse !== undefined && this.ride(f, moving, fast, aiming && s.look ? s.look : null, dt);
+    return swinging || far > 0.01 || Math.abs(drop) > 0.01 || stab || s.phase !== 'load';
+  }
+
+  /** Kůň kluše nebo cválá, jezdec se v sedle houpe a při střelbě za jízdy se otočí za cílem. */
+  private ride(f: Figure, moving: boolean, fast: boolean, look: readonly [number, number] | null, dt: number): boolean {
+    const want = !moving ? 0 : fast ? 1 : 0.62;
+    f.gallop += (want - f.gallop) * (1 - Math.exp(-dt * 8));
+    if (moving) f.stride = (f.stride ?? 0) + dt * (fast ? 17 : 12);
+    const t = f.stride ?? 0;
+    f.legs.forEach((l, i) => { const [, , lag] = HOOVES[i]!; const a = Math.sin(t + lag * Math.PI * 2); l.rotation.z = a * 0.75 * f.gallop; l.position.y = HIP + Math.max(0, Math.cos(t + lag * Math.PI * 2)) * 0.022 * f.gallop; });
+    f.horse!.rotation.z = Math.sin(t + 0.6) * 0.055 * f.gallop;
+    f.upper.position.y = SADDLE + Math.sin(t) * 0.012 * f.gallop;
+    f.upper.rotation.z = -0.13 * Math.max(0, f.gallop - 0.62) / 0.38;
+    const turn = look ? -Math.atan2(look[1], look[0]) - f.root.rotation.y : 0;
+    const diff = Math.atan2(Math.sin(turn - f.upper.rotation.y), Math.cos(turn - f.upper.rotation.y));
+    f.upper.rotation.y += diff * Math.min(1, dt * 12);
+    return Math.abs(want - f.gallop) > 0.02 || Math.abs(diff) > 0.02;
+  }
+
+  /** Kroužek vybraného a proužek životů, který je vidět jen u vybraných a zraněných a vždycky se dívá do kamery. Krokve ukazují úroveň vybraných, šipka toho, kdo může povýšit. */
+  mark(f: Figure, chosen: boolean, health: number, camera: THREE.Camera, ready = false, ranked = true): void {
+    f.ring.visible = chosen;
+    const [stripes, up] = f.sign.children as [THREE.Object3D, THREE.Object3D];
+    stripes.visible = chosen && ranked;
+    up.visible = ready;
+    f.sign.visible = stripes.visible || ready;
+    if (f.sign.visible) { f.sign.position.y = (f.rank === 5 ? 0.86 : 0.65) + (f.horse ? SADDLE : 0); f.sign.quaternion.copy(f.root.quaternion).invert().multiply(camera.quaternion); }
+    f.bar.visible = chosen || health < 1;
+    if (!f.bar.visible) return;
+    f.bar.quaternion.copy(f.root.quaternion).invert().multiply(camera.quaternion);
+    f.fill.scale.x = Math.max(0.001, health);
+    f.fill.material = this.fills[health < 1 / 3 ? 0 : health < 2 / 3 ? 1 : 2]!;
+  }
+
+  /** Odebere figurku; padlý nejdřív klesne k zemi a chvíli leží. */
+  drop(f: Figure, fallen: boolean): void {
+    if (!fallen || !f.root.visible) { this.group.remove(f.root); return; }
+    f.ring.visible = f.bar.visible = f.sign.visible = false;
+    f.root.rotation.order = 'YXZ';
+    f.upper.rotation.y = 0;
+    this.falling.push({ root: f.root, age: 0, y: f.root.position.y });
+  }
+  /** Vrátí true, dokud někdo padá nebo leží. */
+  update(dt: number): boolean {
+    const any = this.falling.length > 0;
+    this.falling = this.falling.filter((o) => {
+      o.age += dt;
+      const k = Math.min(1, o.age / 0.45);
+      o.root.rotation.z = -k * k * Math.PI / 2;
+      // Leží na boku těla, ne napůl v zemi, a nakonec se propadne.
+      o.root.position.y = o.y + 0.08 * k - Math.max(0, o.age - LIES + 0.6) * 0.4;
+      if (o.age < LIES) return true;
+      this.group.remove(o.root);
+      return false;
+    });
+    return any;
+  }
+
+  dispose(): void {
+    for (const s of this.shapes.values()) for (const g of [s.body, s.tool, s.nock, s.dagger, s.shield, s.mount, s.hoof]) g?.dispose();
+    for (const g of [this.ringShape, this.backShape, this.fillShape, this.upShape]) g.dispose();
+    for (const m of [this.body, this.depth, this.ringMat, this.back, this.gold, ...this.fills]) m.dispose();
+  }
+}
+const place = (o: THREE.Object3D, [x, y, z, tilt]: Pose): void => { o.position.set(x, y, z); o.rotation.z = tilt; };
+
+/** Krokve úrovně nad hlavou, jedna až pět nad sebou. */
+const marks = new Map<number, THREE.BufferGeometry>();
+function chevrons(n: number): THREE.BufferGeometry {
+  let g = marks.get(n);
+  if (g) return g;
+  const at: number[] = [];
+  const [w, thick, rise] = [0.055, 0.017, 0.03];
+  for (let i = 0; i < n; i++) {
+    const y = i * 0.03;
+    for (const s of [-1, 1]) {
+      const l: [number, number][] = [[0, y + rise], [0, y + rise + thick], [s * w, y + thick], [s * w, y]];
+      for (const k of s < 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) at.push(...l[k]!, 0);
+    }
+  }
+  marks.set(n, g = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3)));
+  return g;
+}

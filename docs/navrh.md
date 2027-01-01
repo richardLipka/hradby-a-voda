@@ -210,13 +210,22 @@ zůstávají. Staví se tažením z břehu na břeh, rovné kusy břehu se samy 
 
 **Lidé v domech** (`src/sim/homes.ts`, příkazy `enter`, `leave`, `recruit`): postava dojde k nejbližším dveřím, vejde a zůstane, dokud nedostane jiný příkaz.
 Kapacita je počet bloků domu bez lodžií krát `people` z `houses.json`; kostelní loď se počítá jako jedno podlaží. Chvíli je uvnitř a není vidět,
-chvíli stojí na ploché střeše, na ochozu za atikou, v lodžii, v arkádě nebo v podloubí. Místa plynou z rozboru domu a na každém je jen jeden člověk.
-Odejít se dá kterýmikoli dveřmi, z hradu i na ochoz. Zbouraný dům nechá lidi na zemi. Uložená hra si pamatuje, kdo je kde; soubor mapy je postaví přede dveře.
+chvíli stojí na ploché střeše, na ochozu za atikou, v lodžii, na balkoně, v arkádě nebo v podloubí. Místa plynou z rozboru domu a na každém je jen jeden člověk.
+Koho hráč na místo postaví klikem (`spot`, v domě `kept`), ten tam zůstane stát; ostatní se jeho místu vyhnou.
+Odejít se dá kterýmikoli dveřmi, z hradu i na ochoz. Zbouraný dům nechá lidi na zemi. Uložená hra si pamatuje, kdo je kde; soubor mapy si pamatuje postavené na místech, na ochozech a na střechách, ostatní postaví přede dveře.
 
-**Místa na ochozu** (`src/sim/posts.ts`): na užším ochozu (pro pěší i dřevěném) stojí na čtverci dva lidé vedle sebe podél zdi, na ochozu pro povoz čtyři,
-na věži dva na každém jejím čtverci. Kdo přijde na plný čtverec, postaví se na nejbližší volné místo vedle; na plnou hradbu se už poslat nedá. Mosty místa nepočítají.
+**Druhy postav** (`src/units/`, každý má složku s vlastnostmi, chováním a vzhledem): dělník těží; lučištník, kušičník, šermíř, kopiník a tři druhy jízdy bojují, mají pět úrovní (`ranks`) a chodí v oddílech. Těžit umí, kdo má `chopSeconds` nebo `mineSeconds`. Životy jsou v `hp`.
+**Strany, životy, vlajky, oddíly a střelbu** má na starosti jeden modul pro obě mapy, `src/sim/army/`; čísla a barvy jsou v `public/data/combat.json`. Budova, ve které někdo je, má vlajku strany, která v ní má nejvíc lidí. Podrobně v [jednotky.md](jednotky.md).
+Rozkazy jdou příkazy `order` a `march`. Nástroj Postavy vede vybrané (klik vybere oddíl, Shift a klik přidá další, tažením se určí čelo), nebo rozmisťuje nové rovnou na místo (`recruit` s `place`). Panel je společný pro obě varianty (`src/ui/units.ts`).
 
-**Chůze** má dvě patra, zem a ochoz s mosty. Na ochoz se dá věží nebo po schodišti, na most přes údolí i přímo z břehu. Když pod jednotkou ochoz zmizí, ocitne se na zemi.
+**Kde se dá stát** (`src/sim/posts.ts`): na zemi a na ploché střeše devět lidí na čtverci, na užším ochozu tři podél zdi, na ochozu pro povoz šest,
+na malé věži čtyři, na velké tři na každém jejím čtverci. Kdo přijde na plný čtverec, postaví se na nejbližší volné místo vedle; na plnou hradbu se už poslat nedá. Mosty místa nepočítají.
+
+**Chůze** má tři patra: zem, ochoz s mosty a ploché střechy. Na ochoz se dá věží nebo po schodišti, na most přes údolí i přímo z břehu. Na střechu se jde dveřmi domu a poklopem;
+každá souvislá střecha má jeden. Vyjde se jen na dům, ke kterému postava jde, domem se neprochází na druhou stranu. Ze střechy na střechu sousedního domu se přejde, když na sebe navazují a jsou stejně vysoko.
+Když pod jednotkou ochoz nebo střecha zmizí, ocitne se na zemi, po přestavbě domu uvnitř.
+
+**Škvíry v modelech** hlídá `test/diry.test.ts`: materiály kreslí jen líc, takže kde paprsek z očí postavy narazí nejdřív na rub, je vidět skrz.
 
 ### Poušť, hrady, kostely a omítky
 
@@ -562,6 +571,8 @@ Do terénu pod hladinou moře, který s mořem sousedí, moře nateče; bilance 
 7. Má být chůze hlubokým sněhem pomalejší než po vyšlapané cestě?
 8. Kdo smí otevřít bránu: kdokoli kliknutím, nebo jen jednotka, která u ní stojí?
 9. Mají jednotky po cestách chodit rychleji a dávat jim přednost? Má dlažba něco stát a hůř vsakovat vodu?
+
+Jednotky, oddíly, střelbu, povyšování a vlajky na budovách (otázky 3 a 8) navrhuje [jednotky.md](jednotky.md).
 
 ## Možné další kroky
 

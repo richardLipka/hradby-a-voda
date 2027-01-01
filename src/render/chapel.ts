@@ -237,6 +237,7 @@ function helm(m: MeshBuilder, x: number, z: number, r: number, y: number, kind: 
   m.mark('helmice');
   const shade = (i: number): THREE.Color => tint(c, i % 2 ? 1.06 : 0.92);
   const turn = Math.PI / 8;
+  if (kind === 'onion' || kind === 'pyramid') m.disc(x, z, kind === 'onion' ? 8 : 4, r * (kind === 'onion' ? 1.18 : 1.6), y, tint(c, 0.6), kind === 'onion' ? turn : Math.PI / 4);
   if (kind === 'onion') {
     const line: [number, number][] = [[1.18, 0], [0.8, 0.28], [0.62, 0.5], [0.9, 0.85], [0.98, 1.15], [0.78, 1.5], [0.4, 1.82], [0.16, 2.15], [0, 2.7]];
     for (let k = 0; k + 1 < line.length; k++) m.prism(x, z, 8, line[k]![0] * r, line[k + 1]![0] * r, y + line[k]![1] * r, y + line[k + 1]![1] * r, shade, turn, false);

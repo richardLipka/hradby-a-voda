@@ -1,0 +1,28 @@
+{
+  "order": 50,
+  "name": "Kopiník",
+  "many": "Kopiníci",
+  "about": "Umí postavit řadu kopí, o kterou se nájezd rozbije. Silný proti jízdě, slabý proti střelcům a zezadu.",
+  "role": "kopinik",
+  "against": {"jizda": 3, "strelec": 0.65},
+  "hp": 58,
+  "speed": 1.6,
+  "maxWade": 0.25,
+  "melee": 8,
+  "reach": 0.9,
+  "sight": 5,
+  "brace": {"after": 1, "angle": 55, "strike": 1.5, "guard": 0.65, "open": 1.35, "impale": 48, "reach": 0.2},
+  "skills": {
+    "delsi_kopi": ["Delší kopí", "z řady dosáhne o kus dál"],
+    "rychla_rada": ["Rychlá řada", "řadu postaví za polovinu času"],
+    "haky": ["Háky na jezdce", "jezdce zraňuje ještě víc"],
+    "jezek": ["Ježek", "oddíl v řadě kopí se brání na všechny strany"]
+  },
+  "ranks": [
+    {"name": "Nováček", "gear": "kopí a prošívaná čapka", "xp": 0, "hp": 58, "armor": 1, "melee": 8},
+    {"name": "Kopiník", "gear": "dlouhé kopí a klobouk", "xp": 60, "cost": {"wood": 6, "stone": 2}, "hp": 61, "armor": 1, "melee": 8.5, "skill": "delsi_kopi"},
+    {"name": "Zkušený", "gear": "prošívanice a kopí s praporkem", "xp": 150, "cost": {"wood": 10, "stone": 3}, "hp": 64, "armor": 2, "melee": 9, "skill": "rychla_rada"},
+    {"name": "Mistr", "gear": "kroužková košile a kopí s hákem", "xp": 300, "cost": {"wood": 10, "stone": 10}, "hp": 68, "armor": 3, "melee": 9.5, "skill": "haky"},
+    {"name": "Hejtman", "gear": "plátová hruď, péro a praporek", "xp": 550, "cost": {"wood": 12, "stone": 18}, "hp": 72, "armor": 4, "melee": 10.5, "skill": "jezek"}
+  ]
+}

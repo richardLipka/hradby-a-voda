@@ -5,6 +5,8 @@ import { windmillAt } from '../sim/crafts';
 import type { World } from '../sim/world';
 import { atticWindow, block, CLOTH, dormerWindow, FRAME, plainDoor, STONE, TIMBER, segOf, type Seg, spot, tint } from './houseParts';
 import { GUTTER, isMinaret, type HousePlan, isFlat, type Part } from '../sim/housePlan';
+import { hatch } from './battlement';
+import { homeAt } from '../sim/homes';
 import { cityTower, turret } from './towers';
 import { cross, GOLD, steeple, windTower } from './church';
 import { inBody } from '../sim/houses';
@@ -210,13 +212,15 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
     for (const r of party.some((o) => o.d % 2 === axis) ? party.filter((o) => o.d % 2 === axis) : party) skip.delete(r);
   }
   const gables = runs.filter((r) => r.kind === 'eave' && skip.has(r));
-  const drawn: [number, number][] = [];
+  // Pod vyšší část sahá střecha až k její zdi, ze všech stran, ze kterých se jí dotýká.
+  const strips = new Set<number>();
   for (const r of skip) {
     const [dx, dy] = SIDES[r.d]!;
     for (const [a, b] of r.cells) for (let i = 1; i <= N; i++) {
       const [p, q] = [a + dx * i, b + dy * i];
       if (p < 0 || q < 0 || p >= gw || q >= gh || get(p, q) === 1) break;
-      if (get(p, q) === 0) { state[q * gw + p] = 2; if (r.kind === 'high' && i <= 2) drawn.push([p, q]); }
+      state[q * gw + p] = 2;
+      if (r.kind === 'high' && i <= 2) strips.add(q * gw + p);
     }
   }
   // Roh mezi dvěma stranami bez okapu okap také nemá.
@@ -305,7 +309,7 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
   const lower = (p: V3): V3 => [p[0], p[1] - THICK, p[2]];
   const face = !crown || pitch > 0 ? color : rule.look === 'desert' ? tint(wall(sx, sy).color, 1.06) : new THREE.Color(rule.look === 'town' ? '#b09a80' : '#8f897d');
 
-  const cells = [...drawn];
+  const cells = [...strips].map((i): [number, number] => [i % gw, Math.floor(i / gw)]);
   for (let b = 0; b < gh; b++) for (let a = 0; a < gw; a++) if (get(a, b) === 1) cells.push([a, b]);
   /** Pole sítě rozdělené po správné úhlopříčce a seříznuté polovalbou. */
   const pieces = (a: number, b: number): V3[][] => {
@@ -343,8 +347,22 @@ function roofPart(m: MeshBuilder, w: World, plan: HousePlan, p: Part, insets: nu
 
   for (const r of stepped) { const s = segFor(r); steps(m, s, y0, pitch, wall(s.x, s.y).color); }
   if (!crown && p.eaves) for (const r of runs) if (r.kind === 'eave' && !skip.has(r)) brackets(m, segFor(r), p.eaves, y0 - THICK, reach, reach * Math.min(pitch, FLARE), wall(sx, sy).color);
-  if (crown) for (const r of runs) if (r.kind === 'eave') { const flip = r.d === 0 || r.d === 3; const [left, right] = flip ? [r.convex[1], r.convex[0]] : r.convex; const s = segFor(r); rail(m, p.eaves ? ledge(m, s, left, right, p.eaves, y0, Math.min(0.09, reach), wall(sx, sy).color) : s, left, right, y0, wall(sx, sy).color, rule.look, shape); }
-  if (isFlat(shape)) flatTop(m, plan, p, inset, y0, color, wall(sx, sy).color);
+  /** Okraj ploché střechy; u vyšší části domu pokračuje až k její zdi, která stojí odsazená od hrany čtverce. */
+  const crest = (r: Run): Seg => {
+    const s = segFor(r);
+    const more = ([[0, r.d % 2 === 0 ? 3 : 2], [r.cells.length - 1, r.d % 2 === 0 ? 1 : 0]] as const).map(([i, d]) => (border(...r.cells[i]!, d) === 'high' ? (insets[n] ?? inset) + 0.055 : 0));
+    const [l, q] = r.d === 0 || r.d === 3 ? [more[1]!, more[0]!] : [more[0]!, more[1]!];
+    if (l === 0 && q === 0) return s;
+    const a = spot(s, -l, 0);
+    return { ...s, a: [a[0], a[2]], len: s.len + l + q, mid: s.mid + l };
+  };
+  if (crown) for (const r of runs) if (r.kind === 'eave') { const flip = r.d === 0 || r.d === 3; const [left, right] = flip ? [r.convex[1], r.convex[0]] : r.convex; const s = crest(r); rail(m, p.eaves ? ledge(m, s, left, right, p.eaves, y0, Math.min(0.09, reach), wall(sx, sy).color) : s, left, right, y0, wall(sx, sy).color, rule.look, shape); }
+  if (isFlat(shape)) {
+    // Poklop, kterým se na střechu vylézá; na jeho čtverci už nic jiného nestojí.
+    const lids = homeAt(w, sx, sy)?.hatches.filter((t) => here.has(t)) ?? [];
+    for (const t of lids) hatch(m, (t % w.w) + 0.5, Math.floor(t / w.w) + 0.5, y0, 0.2);
+    flatTop(m, plan, p, inset, y0, color, wall(sx, sy).color, (x, y) => lids.includes(w.tile(x, y)));
+  }
   if (!leaning && shape !== 'stepped') for (const r of gables) {
     const s = segFor(r);
     if (pitch * (s.len / 2) * (shape === 'halfhip' ? 0.52 : 0.7) > 0.2) atticWindow(m, s, s.len / 2, y0 + 0.06, wall(s.x, s.y).masonry);
@@ -494,7 +512,7 @@ export function dome(m: MeshBuilder, x: number, z: number, r: number, y: number,
 }
 
 /** Co stojí na ploché střeše: kupole, minaret, větrná věž, plachta, květináče. */
-function flatTop(m: MeshBuilder, plan: HousePlan, p: Part, inset: number, y0: number, color: THREE.Color, wall: THREE.Color): void {
+function flatTop(m: MeshBuilder, plan: HousePlan, p: Part, inset: number, y0: number, color: THREE.Color, wall: THREE.Color, lid: (x: number, y: number) => boolean): void {
   const { rule, unit } = plan;
   const inner = 0.5 - inset - 0.07;
   const windy = (x: number, y: number): boolean => plan.winds.some(([i, j]) => i === x && j === y);
@@ -537,7 +555,7 @@ function flatTop(m: MeshBuilder, plan: HousePlan, p: Part, inset: number, y0: nu
     for (const v of [-0.05, 0, 0.05]) { m.box(cx + v, cz, 0.022, 0.206, y0 + 0.24, y0 + 0.44, new THREE.Color('#33291f')); m.box(cx, cz + v, 0.206, 0.022, y0 + 0.24, y0 + 0.44, new THREE.Color('#33291f')); }
   }
   p.tiles.forEach(([x, y], i) => {
-    if (windy(x, y)) return;
+    if (windy(x, y) || lid(x, y)) return;
     const r = hash(unit, x, y, 93);
     const [cx, cz] = [x + 0.5, y + 0.5];
     if (r < 0.4) {

@@ -1,0 +1,28 @@
+{
+  "sides": [
+    { "name": "Modrá", "color": "#3566a8", "mark": "#f3ead2", "emblem": "pruh" },
+    { "name": "Červená", "color": "#b8392e", "mark": "#f3ead2", "emblem": "kriz" },
+    { "name": "Žlutá", "color": "#e0b02c", "mark": "#3b3128", "emblem": "krokev" },
+    { "name": "Zelená", "color": "#3f8a45", "mark": "#f3ead2", "emblem": "kosoctverec" }
+  ],
+  "healing": { "home": 1, "crafts": { "lekarnik": 3, "lazebnik": 3 } },
+  "wounded": { "below": 0.3333, "pace": 0.75 },
+  "march": { "run": 1.25, "gap": 3, "patience": 10, "breath": 3 },
+  "shooting": {
+    "falloff": 0.5, "least": 0.03, "most": 0.95,
+    "higher": 0.4, "highest": 2.5, "lower": 0.2, "lowest": 0.6,
+    "speed": 12, "armor": 1.5, "leastDamage": 2
+  },
+  "covers": {
+    "cimburi": { "hide": 0.3, "aim": 0.1, "gap": 0.14, "max": 0.9 },
+    "tenka": { "hide": 0.32, "aim": 0.17, "gap": 0.14, "max": 0.9 },
+    "strilna": { "hide": 0.38, "aim": 0.33, "gap": 0.1, "max": 0.9, "view": 30 },
+    "strecha": { "hide": 0.13, "aim": 0.13, "gap": 0.2, "max": 0.9 },
+    "zabradli": { "hide": 0.1, "aim": 0.1, "gap": 0.14, "max": 0.3 },
+    "sloup": { "hide": 0.38, "aim": 0.1, "gap": 0.14, "max": 0.5 },
+    "paveza": { "hide": 0.34, "aim": 0.12, "gap": 0.14, "max": 0.8 },
+    "stit": { "hide": 0.38, "aim": 0.38, "gap": 0.05, "max": 0.9 }
+  },
+  "skills": { "lead": 0.1, "blind": 0.5, "quickAim": 0.6667, "command": 0.05, "commandReach": 2, "through": 0.6, "smith": 0.5 },
+  "melee": { "reach": 0.6, "armor": 0.05, "most": 0.5 }
+}

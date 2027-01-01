@@ -3,6 +3,8 @@ import { cubic, METERS, survey } from '../render/survey';
 import type { Thing } from '../render/things';
 import { CENTER, clutterProblem, isWicket, SLOTS } from '../sim/clutter';
 import { LEVEL_H, MAX_LEVEL } from '../sim/constants';
+import { buildingAt } from '../sim/army/places';
+import { holdText, soldierText } from '../sim/army/holders';
 import { NO_CRAFT } from '../sim/crafts';
 import { canEaves, housePlan } from '../sim/housePlan';
 import { canTurret, type Eaves, EAVES, isCityTower, towerRise, NO_PLASTER, SIDES, unitTiles } from '../sim/houses';
@@ -35,8 +37,9 @@ export interface SelectionOptions {
   send: (x: number, y: number) => void;
   /** Od téhle chvíle poslouchá příkazy tahle postava. */
   pickUnit: (id: number) => void;
-  /** Vlastní část o lidech v domě; bez ní se spočítá ze světa. */
+  /** Vlastní část o lidech v domě a držiteli budovy (null = držet se nedá); bez nich se spočítají ze světa. */
   people?: HTMLElement[];
+  hold?: string | null;
 }
 
 const num = (v: number, n = 1): string => v.toLocaleString('cs-CZ', { maximumFractionDigits: n });
@@ -99,8 +102,8 @@ export function selectionPanel(o: SelectionOptions): HTMLElement[] {
     case 'unit': {
       const u = w.units.find((v) => v.id === t.id);
       const spot = u?.home ? spotOf(w, u.home) : null;
-      return [el('h3', {}, 'Dělník'), ...(u?.home ? [el('p', {}, `Je v domě${spot ? ` ${SPOTS[spot.kind]}` : ''}.`), button('Vyjít z domu', () => run({ type: 'leave', unit: u.id }))] : []),
-        button('Dávat mu příkazy', () => o.pickUnit(t.id)), el('p', {}, 'Klikni pak na místo, na strom, na skálu nebo na dům, do kterého má vejít.')];
+      return [el('h3', {}, w.rules.units[u?.kind ?? '']?.name ?? 'Postava'), ...(u ? [el('p', {}, soldierText(w.army.side(u), w.army.hp(u), w.army.maxHp(u), w.rules.combat))] : []), ...(u?.home ? [el('p', {}, `Je v domě${spot ? ` ${SPOTS[spot.kind]}` : ''}.`), button('Vyjít z domu', () => run({ type: 'leave', unit: u.id }))] : []),
+        button('Dávat příkazy', () => o.pickUnit(t.id)), el('p', {}, 'Klikni pak na místo, na strom, na skálu nebo na dům, kam má jít.')];
     }
     case 'clutter': return clutterPanel(o, t, gone);
     case 'fence': {
@@ -200,6 +203,8 @@ function buildingPanel(o: SelectionOptions, t: { type: string; x: number; y: num
     new StructureMenu(box).show({ world: w, tile, yaw: o.yaw, icons: o.icons, free: o.free, command: run, toggleGate: () => { o.toggleGate(tile); o.again(); }, send: () => o.send(t.x, t.y) });
     out.push(box);
   }
+  const hold = o.hold === undefined ? holdOf(o, t.x, t.y) : o.hold;
+  if (hold !== null) out.push(rows([['Drží', hold]]));
   const v = info.volume;
   if (v) out.push(el('div', { className: 'volume' }, el('span', {}, 'Objem'), el('strong', {}, cubic(v.total))));
   if (v && v.roof + v.open > 1) out.push(rows([['Podlaží', cubic(v.floors)], ...(v.roof > 1 ? [['Pod střechou', cubic(v.roof)] as [string, string]] : []), ...(v.open > 1 ? [['Z toho otevřené', cubic(v.open)] as [string, string]] : [])]));
@@ -207,6 +212,12 @@ function buildingPanel(o: SelectionOptions, t: { type: string; x: number; y: num
   if (info.features.length > 0) out.push(el('h3', {}, 'Zvláštnosti'), el('ul', {}, ...info.features.map((f) => el('li', {}, f))));
   out.push(el('p', {}, `Míry jsou orientační, hrana čtverce se počítá jako ${METERS} metry.`), ...gone(s?.type === 'house' ? 'Zbourat celý dům' : s?.type === 'wall' ? 'Zbourat tento díl' : 'Zbourat'));
   return out;
+}
+
+/** Která strana budovu drží; null, když se držet nedá. */
+function holdOf({ world: w }: SelectionOptions, x: number, y: number): string | null {
+  const place = buildingAt(w, x, y);
+  return place && holdText(w.army.holders().get(place.key), w.rules.combat);
 }
 
 /** Kdo v domě je a kolik se jich ještě vejde. */
@@ -217,7 +228,7 @@ function peoplePanel(o: SelectionOptions, x: number, y: number): HTMLElement[] {
   const all = peopleIn(w, home);
   const kinds = [...new Set(home.spots.map((s) => SPOTS[s.kind]))];
   return [el('h3', {}, 'Lidé'), rows([['V domě', `${all.length} z ${home.capacity}`], ...(kinds.length > 0 ? [['Můžou být i', kinds.join(', ')] as [string, string]] : [])]),
-    el('div', { className: 'pair' }, Object.assign(button('Poslat sem dělníka', () => o.send(x, y)), { disabled: w.units.length === 0 || all.length >= home.capacity }),
+    el('div', { className: 'pair' }, Object.assign(button('Poslat sem vybrané', () => o.send(x, y)), { disabled: w.units.length === 0 || all.length >= home.capacity }),
       Object.assign(button('Všichni ven', () => { for (const u of all) o.command({ type: 'leave', unit: u.id }); o.again(); }), { disabled: all.length === 0 }))];
 }
 

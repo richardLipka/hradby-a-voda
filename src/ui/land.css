@@ -13,9 +13,9 @@
 .sidebox label.check { display: block; }
 .sidebox .mira { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 0; font-variant-numeric: tabular-nums; }
 .sidebox dd { margin: 0; text-align: right; }
-.segments.pictured button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 4px 2px 3px; font-size: 12px; line-height: 1.15; }
+.segments.pictured button { display: grid; justify-items: center; align-content: start; gap: 2px; padding: 4px 0 3px; font-size: 12px; line-height: 1.15; }
 .segments.pictured .icon { width: 28px; height: 28px; }
-.segments.pictured button > span { overflow-wrap: anywhere; }
+.segments.pictured button > span { overflow-wrap: anywhere; letter-spacing: -0.25px; }
 label.check .icon { flex: none; width: 20px; height: 20px; margin-right: 3px; }
 .sidebox .segments { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 3px; }
 .sidebox .segments button { padding: 5px 2px; font-size: 12px; line-height: 1.15; }

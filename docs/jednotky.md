@@ -1,0 +1,312 @@
+# Jednotky, oddíly a střelba
+
+Stav: **hotových je všech pět kroků z kapitoly 12**, na klasické mapě i na křivé síti. Kapitoly 1 až 10 jsou původní návrh; v čem se hotová hra liší, říká kapitola 12.
+
+## 1. Co se rozhodlo a proč
+
+| Oblast | Návrh | Proč |
+|---|---|---|
+| Kde žije boj | jeden modul `src/sim/army/`, oba světy ho jen krmí polohami | chůze je dnes napsaná dvakrát (`world.ts`, `sit/postavy.ts`); boj podruhé psát nechceme. Stejně je udělaný požár (`fire.ts`) |
+| Náhoda | `hash(id střelce, pořadí výstřelu)` | stejná hra dá stejný výsledek i po načtení a na pořadí jednotek nezáleží |
+| Kryt | počítá se z výšky zábradlí a sklonu střely | výška sama ubírá kryt tomu dole a přidává tomu nahoře, není potřeba zvláštní tabulka |
+| Oddíl | nejvýš 9 lidí, jedna cesta pro všechny | devět je přesně jeden čtverec; dnes si každý hledá cestu sám |
+| Úroveň | jedno číslo 1 až 5 pro schopnost i výstroj | na postavě je hned vidět, jak je dobrá |
+| Vlajka | odvozuje se z toho, kdo v budově je, neukládá se | nemůže se rozejít se skutečností |
+
+## 2. Modul jednotek
+
+```
+src/sim/army/
+  army.ts       stav všech vojáků a oddílů, krok času, ukládání
+  squads.ts     tvary, přidělování míst, rozkazy oddílu
+  shooting.ts   dosah, dráha, šance na zásah, zranění
+  cover.ts      kryt z hradby, střechy, lodžie
+  ranks.ts      zkušenosti a povýšení
+  holders.ts    kdo drží kterou budovu
+src/units/druh/          vlastnosti, chování a vzhled jednoho druhu, viz kapitola 14
+public/data/combat.json  společná čísla střelby a krytu, strany a jejich znaky
+```
+
+Chůze zůstává tam, kde je. Modul zná vojáka jen podle `id` a na svět se ptá přes rozhraní:
+
+```ts
+export interface Battlefield {
+  /** Kde voják je; null = uvnitř domu, není vidět ani se nedá trefit. */
+  at(id: number): { x: number; y: number; h: number; still: boolean } | null;
+  /** Výška překážky: terén, hradba, dům. */
+  top(x: number, y: number): number;
+  /** Zábradlí nebo zub mezi vojákem a směrem, odkud se střílí. */
+  parapet(id: number, dx: number, dy: number): Parapet | null;
+  /** Budova, ve které nebo na které voják je. */
+  building(id: number): number | null;
+  /** Volná místa kolem uzlu, na kterých se dá stát. */
+  places(node: number, count: number): { node: number; post: number }[];
+  walk(ids: number[], node: number): boolean;
+}
+export interface Soldier { id: number; side: number; hp: number; rank: number; xp: number; squad?: number; shots: number; phase: 'cover' | 'aim'; wait: number }
+export interface Squad { id: number; side: number; members: number[]; shape: Shape; facing: number; order: Order; fire: 'free' | 'target' | 'hold'; target?: number }
+```
+
+- `World` i `Postavy` mají po jedné instanci `Army` a v každém kroku zavolají `army.step(dt)`.
+- Rozkazy jdou dál přes příkazy (`squad`, `squadMove`, `squadFire`, `promote`), aby zůstal záznam partie.
+- Ukládá se jeden blok `army`. Starší hry a mapy ho nemají: všichni patří první straně, mají plné životy a úroveň 1.
+- **Zpět a Znovu vrací stavby, ne bitvu.** Dnešní vrácení kroku by padlého oživilo (vezme ho z uloženého kroku), proto si modul pamatuje `id` padlých a ty nevrátí.
+
+## 3. Strany a vlajky
+
+Strany jsou nejvýš čtyři: modrá, červená, žlutá, zelená. Každá má i znak (pruh, kříž, krokev, kosočtverec), aby se poznala i bez barvy. Barvu strany nese u dělníka halena, u lučištníka suknice přes zelenou halenu.
+
+**Budova, ve které někdo je, má na střeše vlajku strany, která ji drží.**
+
+| Kdo je uvnitř, na střeše, v lodžii, na balkoně, v arkádě nebo v podloubí | Vlajka |
+|---|---|
+| nikdo | žádná |
+| lidé jedné strany | její vlajka |
+| lidé více stran | té, která jich má víc |
+| stejně z obou | vlajka na půl žerdi, zatím žádná strana nedrží |
+
+- Počítají se i dělníci. Platí to pro dům jako celek, tedy i s přístavbami, a také pro věže a věžové brány, kde stojí posádka.
+- Žerď stojí na nejvyšší části: na hřebeni šikmé střechy, v rohu ploché, na plošině věže mimo poklop. Kostelu zůstane kříž, vlajka jde na vedlejší část nebo na věž pod něj.
+- Kreslí se zvlášť, ne do modelu domu. Jinak by se při každém příchodu skládala budova znovu. Praporec už ve stanech je (`pennant` v `src/render/camp.ts`), použije se stejný tvar a vlaje podle větru.
+- V panelu Vybrat přibude u domu řádek „Drží: modrá strana, 6 lidí“.
+
+## 4. Životy
+
+| | Dělník | Lučištník | Kušičník |
+|---|---|---|---|
+| Životy na úrovni 1 → 5 | 40 | 50 → 62 | 50 → 62 |
+| Zbroj na úrovni 1 → 5 | 0 | 0 → 3 | 2 → 5 |
+
+- **Zranění** = `síla střely − 1,5 × max(0, zbroj − průraznost)`, nejméně 2.
+- **Proužek životů** je vidět jen u vybraných a zraněných, aby obraz nezaplnily čárky.
+- **Pod třetinou životů** jde voják o čtvrtinu pomaleji.
+- **Léčení:** v domě, který drží jeho strana, 1 život za sekundu; u lékárníka a lazebníka 3. Mimo boj na místě nic.
+- **Pád:** postava klesne, chvíli leží a zmizí. Bez krve.
+- Voda ani požár zatím nezraňují. Je to snadné doplnění, ale změnilo by hotové mapy.
+
+## 5. Oddíly
+
+**Vznik.** Vybereš až devět vojáků a dáš „Vytvořit oddíl“. V režimu Rozmístit přibude volba „celý oddíl“, která postaví devět najednou. Lučištníci a kušičníci smí být spolu, dělníci ne. Klik na jednoho vybere celý oddíl, další klik na téhož jen jeho. (Alt je na křivé síti obsazený mazáním.) Dva oddíly se sloučí, když se do devíti vejdou; velký jde rozdělit.
+
+**Tvary**
+
+| Tvar | Čtverců | K čemu |
+|---|---|---|
+| Čtverec 3 × 3 | 1 | přesun a stání; výchozí |
+| Řada | 3 vedle sebe, po třech | střelba, nikdo nestojí za druhým |
+| Volně | 4 až 5, po dvou | proti střelbě, hůř se zasahuje do houfu |
+| Zástup | jeden za druhým | sám se použije ve dveřích, na schodech, na lávce a v bráně |
+
+Na hradbě, věži a střeše určují tvar místa z `postsAt`. Devět lidí obsadí tři čtverce úzkého ochozu, jeden a půl širokého, nebo tři malé věže.
+
+**Pohyb**
+
+1. Cesta se hledá jednou, pro velitele (nejvyšší úroveň, při shodě nejnižší `id`). Ostatní jdou po stejných uzlech, každý na svém místě ve tvaru.
+2. Rychlost udává nejpomalejší. Když se poslední opozdí o víc než 3 čtverce, čelo počká.
+3. V úzkém místě se oddíl stáhne do zástupu a za ním se zase srovná.
+4. V cíli dostane každý nejbližší volné místo; dvojice, které by se křížily, si místa vymění. Místa se rezervují předem, takže se dva oddíly nehádají o jeden čtverec.
+5. Kdo se nedostane (zavřela se brána), zůstane na dosažitelné straně a hlásí se jako odříznutý. Oddíl kvůli němu nestojí donekonečna, počká 10 s.
+
+**Rozkazy** (ikony v panelu): jít, držet místo, ustoupit na zvolené místo, palba volná / na cíl / nestřílet. Tažením myši při rozkazu se určí, kam se oddíl postaví čelem, a předem se ukážou obrysy postav.
+
+## 6. Kryt
+
+Voják má dvě polohy: **kryje se a nabíjí**, nebo **se vykloní a míří** (lučištník 0,6 s, kušičník 0,8 s). Za cimbuřím stojí při nabíjení za zubem a při míření v mezeře.
+
+```
+sklon = (výška střelce − výška cíle) / vzdálenost
+kryt  = (výška zábrany − odstup od ní × sklon) / výška postavy     omezeno na 0 až max
+```
+
+| Zábrana | Nabíjí | Míří | Odstup |
+|---|---|---|---|
+| Cimbuří | zub 0,30 | parapet 0,10 | 0,14 |
+| Cimbuří tenké zdi, ochoz za zdí | 0,32 | 0,17 | 0,14 |
+| Střílna u ochozu | 0,38 | 0,33 | 0,10 |
+| Zídka ploché střechy | 0,13 | 0,13 | 0,20 |
+| Dřevěné zábradlí, balkon | 0,10, nejvýš třetina krytu | stejně | 0,14 |
+| Lodžie, arkáda, podloubí | sloup 0,38, nejvýš polovina krytu | 0,10 | 0,14 |
+
+- Výška postavy je asi 0,38. **Dnešní gotický zub je nad ochozem vysoký jen 0,12, sahá tedy postavě sotva po třetinu.** Aby kryl a vypadalo to tak, má se zvýšit na 0,30 a mezi zuby přidat parapet 0,10. Týká se to hradeb od šířky „pro pěší“, bran a věží; tenká zeď s cimbuřím už vysoká je (0,17 + 0,15).
+- Kryt platí jen z té strany, kde zábrana opravdu je. Hradba s ochozem na koruně má zuby po obou stranách a kryje i zezadu; ochoz za zdí je z města otevřený.
+- Střílna omezí výhled na 30° na každou stranu.
+- Kdo je uvnitř domu, nejde trefit a nestřílí. Střílí se ze střechy, z lodžie, balkonu, arkády a podloubí.
+
+## 7. Střelba
+
+```
+dosah  = dosah úrovně + převýšení × 0,4  (nejvýš +2,5);  když je cíl výš, − převýšení × 0,2 (nejvýš −0,6)
+šance  = přesnost × (1 − 0,5 × (vzdálenost / dosah)²) × (1 − kryt)     omezeno na 3 až 95 %
+```
+
+Převýšení je rozdíl skutečných výšek nohou, takže kopec, hradba, věž i střecha fungují stejně a sčítají se: hradba na kopci má obojí.
+
+**Dráha.** Šíp letí obloukem (vrchol 0,18 × vzdálenost), šipka z kuše skoro rovně (0,05). Podél dráhy se každých 0,2 čtverce porovná výška s terénem, hradbami a domy; co překáží, to střelu zastaví. Z toho samo vyjde, že
+
+- z kopce a z věže je vidět a střílí se přes nižší domy a hradby,
+- lučištník přestřelí nízkou zeď, kušičník ne,
+- pod patou vysoké hradby je mrtvý úhel.
+
+**Průběh.** O zásahu se rozhodne při výstřelu, zranění přijde až s doletem (12 čtverců za sekundu). Když cíl mezitím padne, střela propadne. Kdo jde, nestřílí. Vlastní vojáky střela nezraní.
+
+**Výběr cíle** třikrát za sekundu: nařízený cíl, jinak nejvyšší `šance × zranění`, s výhodou pro cíl, který jde dorazit. Oddíl si cíle rozdělí, aby na jednoho nestřílelo víc lidí, než je potřeba.
+
+## 8. Lučištník a kušičník
+
+Jeden rychlý a obloukem, druhý pomalý, přesný a proti zbroji.
+
+| Na úrovni 1 → 5 | Lučištník | Kušičník |
+|---|---|---|
+| Přesnost | 50 → 66 % | 62 → 74 % |
+| Dosah | 7 → 8 | 7 → 8 |
+| Síla střely | 12 → 13 | 24 → 27 |
+| Průraznost | 0 → 2 | 4 → 6 |
+| Nabíjení | 2,0 → 1,7 s | 6,0 → 5,0 s |
+| Míření | 0,6 s | 0,8 s |
+| Rychlost chůze | 2,0 | 1,7 |
+
+Kušičník má kroužkovou košili, železný klobouk, kuši přes prsa a toulec na šipky u pasu. Nabíjí s kuší opřenou o zem. Za zubem se kryje většinu času, proto je na hradbě nejsilnější, zato v poli proti lehkému nepříteli skoro vyrovnaný.
+
+## 9. Povyšování
+
+Zkušenost = způsobené zranění × (1 + 0,25 × (úroveň cíle − 1)). Jeden poražený nováček dá 50.
+
+| Úroveň | Zkušenost | Lučištník | Nová schopnost | Kušičník | Nová schopnost |
+|---|---|---|---|---|---|
+| 1 Nováček | 0 | lovecký luk, kápě | střelba | dřevěná kuše, klobouk | střelba |
+| 2 Střelec | 60 | tisový luk, chránič předloktí | **Salva**: oddíl vystřelí naráz | kuše s třmenem | **Salva** |
+| 3 Zkušený | 150 | dlouhý luk, prošívanice | **Přes hradbu**: střílí na cíl, který vidí jen spolubojovník, za poloviční přesnost | hever k napínání | **Pavéza**: postaví si velký štít, kryt i v poli |
+| 4 Mistr | 300 | kroužková kápě, bodkinové hroty | **Rychlé krytí**: míří o třetinu kratší dobu | ocelové lučiště | **Pevná ruka**: s cílem na mušce přesnost neklesá s dálkou |
+| 5 Hejtman | 550 | brigantina, péro, praporek na zádech | **Zápalné šípy** (zapálí přes `fire.ts`) a **Velení** | plátová hruď, péro, praporek | **Průstřel**: šipka zasáhne i druhého v řadě a **Velení** |
+
+- **Velení:** oddíl do 2 čtverců má přesnost +5 %. Víc hejtmanů se nesčítá.
+- Povýšení má dva kroky: zkušenost ho **umožní** a u postavy se ukáže šipka, výstroj se **vyzvedne** v domě, který drží jeho strana. Stojí dřevo a kámen; v kovárně nebo u kováře polovinu. Při „Stavět zdarma“ se povýší tlačítkem kdekoli.
+- Úroveň je vidět na výstroji. U vybraného oddílu se navíc ukážou krokve (1 až 5).
+- V režimu Rozmístit jde úroveň zvolit rovnou, aby se dala postavit připravená posádka.
+
+## 10. Obsazování budov
+
+Oba střelci mají dýku: 6 zranění za sekundu na vzdálenost do 0,6. Bez ní by nešlo budovu vzít a vlajka by se nikdy nezměnila.
+
+- Do domu, který drží soupeř, se smí vejít. Uvnitř se bojuje dýkami po dvojicích, dokud nezůstane jedna strana. Útočník vchází po jednom, obránce má proto výhodu.
+- Kdo stojí na střeše nebo v lodžii, sejde dovnitř pomoct.
+- Po boji se vlajka změní sama podle kapitoly 3.
+- Bránu otevře zevnitř jen strana, která ji drží. Prorážení bran a hradeb do tohoto návrhu nepatří.
+
+## 11. Vyvážení ověřené modelem
+
+Čísla výš nejsou od stolu. Vyzkoušel jsem je na 500 bojích pro každou dvojici ([model](jednotky-model.mjs), spustí se `node docs/jednotky-model.mjs`). Počítá životy, zbroj, kryt, výšku a rozptyl palby; nepočítá pohyb, překážky v dráze ani schopnosti z kapitoly 9. První odhad byl o hodně mimo: kušičník i úroveň 5 vyhrávali pokaždé, proto jsou rozdíly mírnější.
+
+| Střet na 5 čtverců | Vyhraje první strana | Zbude |
+|---|---|---|
+| 9 lučištníků : 9 lučištníkům, rovina | 50 % | 2 : 2 |
+| 9 na kopci (1,5) : 9 dole | 70 % | 4 : 1 |
+| 9 na hradbě s dnešními zuby : 12 dole | 29 % | 1 : 4 |
+| 9 na hradbě se zvýšenými zuby : 14 dole | 99 % | 7 : 0 |
+| 9 na hradbě se zvýšenými zuby : 18 dole | 64 % | 3 : 3 |
+| 9 na hradbě se zvýšenými zuby : 27 dole | 0 % | 0 : 20 |
+| 4 na věži : 9 dole (na 6 čtverců) | 77 % | 2 : 1 |
+| 9 kušičníků : 9 lučištníkům, rovina | 66 % | 3 : 2 |
+| 9 kušičníků na hradbě : 20 lučištníkům dole | 83 % | 4 : 1 |
+| 9 na úrovni 2 : 9 na úrovni 1 | 70 % | 4 : 1 |
+| 9 na úrovni 5 : 16 na úrovni 1 | 97 % | 6 : 0 |
+
+Hradba tedy vydá zhruba za dvojnásobek lidí, výška sama za málo a trojnásobná přesila hradbu vezme. Střet trvá půl až dvě minuty, takže se stihne manévrovat.
+
+## 12. Postup
+
+Každý krok jde vyzkoušet sám a dělá se hned pro obě varianty, se stejným panelem.
+
+**Co z kroku 1 vzniklo.** `src/sim/army/army.ts` (strany, životy, léčení, padlí, ukládání), `holders.ts` (kdo co drží), `places.ts` (budova na rovné mapě; na síti totéž dělá `budova` v `sit/postavy.ts`), `public/data/combat.json` (strany, léčení, zranění). Kreslí `render/figures.ts` (postavy, proužek životů, pád), `render/flags.ts` (vlajky) a `render/flagSpot.ts` (kde stojí žerď). Všechno je společné oběma mapám. Zraňovat zatím nemá co, to přijde se střelbou; `army.hurt` je připravené a vyzkoušené v testech.
+
+Do vlajky na věži se počítá jen ten, kdo na ní stojí, ne kdo jí prochází po hradbě.
+
+**Co z kroků 2 až 5 vzniklo.** Všechno je společné oběma mapám, každá jen dodá své bojiště (`Battlefield` ve `field.ts`): rovná v `worldField.ts`, síť metodou `bojiste` v `sit/postavy.ts`.
+
+| Soubor | Co dělá |
+|---|---|
+| `army/squads.ts` | oddíly, tvary, společný pochod a rozdělení míst |
+| `army/battle.ts`, `army/shooting.ts` | výběr cíle, míření, let střely, dýky, boj v domech, salvy; `shooting.ts` jsou jen vzorce |
+| `army/cover.ts` | kryt z hradby, střechy a lodžie a výška překážek v dráze střely |
+| `army/army.ts` | rozkazy, povyšování, léčení, ukládání |
+| `units/*/model.ts`, `render/unitParts.ts`, `render/shots.ts` | výstroj pěti úrovní; společné díly postav a koní; střely, prach při nárazu a obrysy míst pro oddíl |
+| `ui/units.ts`, `ui/unitClick.ts` | panel; co znamená klik na postavu, na soupeře a na bránu |
+
+Úrovně a výstroj jsou v `src/units/druh/rules.json` (`ranks`), kryt, schopnosti a pochod v `combat.json` (`covers`, `skills`, `march`, `melee`).
+
+**V čem se hra liší od návrhu nebo ho doplňuje**
+
+- **Dělník** se umí bránit, dává 3 zranění za sekundu (střelec 6). Do oddílu nesmí a neutočí na povel.
+- **Ústup** je běh: o čtvrtinu rychleji, bez čekání na ostatní, a po doběhnutí se 3 s nestřílí.
+- **Na cíl** dojde oddíl na dostřel sám. S rozkazem držet místo se nehne, a kdo na cíl nedostřelí, zůstane stát.
+- **Kapacita domu** platí pro každou stranu zvlášť, jinak by se do plného domu nedalo vtrhnout. Stejně tak soupeř na věži nezabírá místo útočníkům.
+- **Držet místo** platí i v domě: kdo má tenhle rozkaz a stojí na střeše nebo v lodžii, dolů bojovat nejde.
+- **Cizí bránu** postavy neotevřou. Nástroj Brána a procházka ano, ty patří staviteli.
+- **Zápalný šíp** zapálí místo dopadu zhruba ve třetině případů, jen když tam má co hořet.
+- **Výstroj** se zaplatí natrvalo, krok zpět ji nevrátí.
+- **Kdo zůstane odříznutý** zavřenou bránou, stojí na své straně. Zvláštní hlášení zatím není.
+
+Výsledky bitev hlídá `test/bitva.test.ts`, oddíly `test/oddily.test.ts`. Testy odehrají jen pár bitev, takže kontrolují pořadí sil, ne přesná procenta z tabulky v kapitole 11.
+
+| Krok | Obsah | Hotovo, když |
+|---|---|---|
+| 1 ✓ | modul, strany, životy, **vlajky na budovách**, volba strany v panelu | vejde-li někdo do domu, objeví se vlajka; po odchodu zmizí; uložení a mapa si strany pamatují |
+| 2 ✓ | oddíly, tvary, rozkazy, společná cesta | devět lidí projde bránou, vyjde na hradbu a rozestaví se bez překrývání |
+| 3 ✓ | vyšší zuby, kryt, střelba, kušičník | pořadí sil v testu odpovídá tabulce v kapitole 11 |
+| 4 ✓ | zkušenosti, povyšování, vzhled úrovní, schopnosti | pět úrovní je k rozeznání od pohledu |
+| 5 ✓ | dýky a dobývání budov | dobytý dům změní vlajku |
+
+Soupeř řízený počítačem přijde až potom. Do té doby hraješ za obě strany přepnutím v panelu a oddíly na sebe střílejí samy.
+
+## 13. Co je potřeba rozhodnout
+
+U každé otázky je volba, se kterou návrh počítá.
+
+1. **Zůstane vlajka, když posádka odejde?** Návrh: ne, podle zadání ji má budova, ve které někdo je.
+2. **Mají padlí zmizet, nebo se jen vyléčit doma?** Návrh: zmizí.
+3. **Smí střela zranit vlastní?** Návrh: ne.
+4. **Má se výstroj platit?** Návrh: ano, ale ne při „Stavět zdarma“.
+
+## 14. Druhy jednotek jako moduly
+
+Každý druh má vlastní složku `src/units/druh/` a v ní tři soubory:
+
+| Soubor | Co v něm je |
+|---|---|
+| `rules.json` | vlastnosti: jméno, popis, role, životy, rychlost, zbraň, pět úrovní, schopnosti, síla proti jiným rolím (`against`) |
+| `unit.ts` | chování: seznam věcí, které v boji zkouší, a výjimky z obecných pravidel |
+| `model.ts` | vzhled všech pěti úrovní a obrázek do panelu |
+
+**Jak přidat nový druh:** zkopíruj složku nejpodobnějšího, přejmenuj ji a uprav. Nikam jinam se nepíše: hra složku najde sama, zařadí ji do panelu podle `order`, umí ji uložit a na obou mapách funguje stejně. Chybu v číslech popíše česky při spuštění. `test/druhy.test.ts` ohlídá, že nic nechybí a že se úrovně liší vzhledem.
+
+Chování se skládá z hotových dílů v `src/sim/army/acts.ts`: `fight` (bije se), `fightPassing` (seká i za jízdy), `shoot` (střílí), `chase` (vyrazí na soupeře), `hunt` (vyrazí jen na jednu roli), `charge` (nájezd), `rideOn` (projede a najede znovu), `hold` (drží řadu), `evade` (ujíždí). Co všechno jde změnit, popisuje `UnitBehavior` v `src/sim/army/unit.ts`.
+
+### Kdo proti komu
+
+| Druh | Poráží | Prohrává s |
+|---|---|---|
+| Lučištník, kušičník | kopiníky | šermíři, jízdou |
+| Šermíř | střelce, kopiníky | jízdou |
+| Kopiník | jízdu | střelci, šermíři |
+| Těžký jezdec, lehký jezdec | střelce, šermíře | kopiníky |
+| Jízdní lučištník | střelce, šermíře | kopiníky, ostatní jízdou |
+
+Měřeno na bitvách devět na devět na rovině, osm pro každou dvojici a na úrovních 1, 3 a 5. Většina dvojic dopadla jednoznačně. Nejtěsnější jsou kopiníci proti těžké jízdě od třetí úrovně (vyhrají asi tři ze čtyř) a proti jízdním lučištníkům na páté (asi dva ze tří).
+
+### Nájezd
+
+Jezdec, který má rozjezd, vrazí do prvního před sebou a zraní ho jednou velkou ranou. Těžký potřebuje aspoň 1,6 čtverce a plnou sílu má po třech, lehký 1,2 a 2,5. Bez rozjezdu se jen bije. Kde došlo k nárazu, zvedne se prach.
+
+### Řada kopí
+
+Kopiníci ji postaví rozkazem v panelu. Oddíl se srovná do řady, sekundu stojí a skloní kopí. V úhlu 55° na každou stranu od směru pohledu zraní víc, dostanou míň a nájezd se o ně rozbije: zraněný je jezdec. Z boku a zezadu jsou naopak zranitelnější než bez řady. Za pochodu řada neplatí. Hejtman umí ježka, který kryje dokola.
+
+### Omezení jízdy
+
+- Jezdci nesmějí na hradby, na střechy ani do domů. Mosty a brány projedou.
+- Na čtverec se vejdou nejvýš čtyři.
+- Pěší a jezdci netvoří společný oddíl.
+
+### Boj zblízka
+
+Šermíři, kopiníci a jízda s kopím nebo šavlí vyrazí sami na soupeře, kterého mají na dohled a dojdou k němu. Po boji se oddíl zase srovná. „Držet místo“ nebo vypnuté „Útočit samostatně“ je nechá stát.

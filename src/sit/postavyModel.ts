@@ -1,63 +1,71 @@
 import * as THREE from 'three';
-import { workerGeometry } from '../render/structureModels';
-import { pole } from '../render/things';
+import { type Figure, Figures } from '../render/figures';
+import { Shots } from '../render/shots';
+import { type Flag, Flags } from '../render/flags';
+import { pole, unitPole } from '../render/things';
+import type { SideRule } from '../sim/rules';
 import type { Clovek, Postavy } from './postavy';
 import { rovny } from './scena';
 
-interface Figurka { root: THREE.Group; kruh: THREE.Mesh; nastroj: THREE.Mesh; faze: number; y: number }
-
-/** Dělníci na křivé síti; vypadají a hýbou se jako v klasické hře. */
+/** Lidé a vlajky na křivé síti; vypadají a hýbou se jako v klasické hře. */
 export class PostavyModel {
   readonly group = new THREE.Group();
-  private readonly figurky = new Map<number, Figurka>();
-  private readonly mat = rovny(new THREE.MeshLambertMaterial({ vertexColors: true }));
-  private readonly stin = rovny(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
-  private readonly tvar = workerGeometry();
+  private readonly figurky = new Map<number, Figure>();
+  private readonly tvary: Figures;
+  private readonly vlajky: Flags;
+  /** Střely a obrysy míst pro oddíl. */
+  readonly strely: Shots;
+  private kontrola = 0;
   /** Koho zrovna hráč vede. */
-  vybrany = -1;
+  vybrani: ReadonlySet<number> = new Set();
 
-  private nova(): Figurka {
-    const root = new THREE.Group();
-    const dil = (g: THREE.BufferGeometry): THREE.Mesh => { const m = new THREE.Mesh(g, this.mat); m.castShadow = true; m.customDepthMaterial = this.stin; return m; };
-    const nastroj = dil(this.tvar.tool);
-    nastroj.position.set(0.07, 0.17, 0.1);
-    const kruh = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.25, 24).rotateX(-Math.PI / 2), rovny(new THREE.MeshBasicMaterial({ color: '#ffe27a', depthTest: false, transparent: true, opacity: 0.8 })));
-    kruh.position.y = 0.03;
-    kruh.renderOrder = 3;
-    root.add(dil(this.tvar.body), nastroj, kruh);
-    root.scale.setScalar(1.15);
-    this.group.add(root);
-    return { root, kruh, nastroj, faze: 0, y: 0 };
+  constructor(strany: () => readonly SideRule[]) {
+    this.tvary = new Figures(strany, rovny);
+    this.vlajky = new Flags(strany, rovny);
+    this.strely = new Shots(rovny);
+    this.group.add(this.tvary.group, this.vlajky.group, this.strely.group);
+  }
+
+  /** Vlajky na budovách; vrátí true, když je třeba kreslit dál. Za bezvětří se nehýbou, aby stránka zbytečně nekreslila. */
+  vlaj(p: Postavy, dt: number, cas: number, vitr: readonly [number, number]): boolean {
+    let jine = false;
+    this.kontrola -= dt;
+    if (this.kontrola <= 0) { this.kontrola = 0.25; const l: Flag[] = p.vlajky(); jine = this.vlajky.set(l); }
+    return (this.vlajky.update(cas, vitr) && Math.hypot(...vitr) > 0.01) || jine;
   }
 
   /** Vrátí true, dokud se nějaká figurka hýbe. */
-  ukaz(p: Postavy, dt: number, cas: number): boolean {
+  ukaz(p: Postavy, dt: number, cas: number, kamera: THREE.Camera): boolean {
     const jsou = new Set(p.lide.map((u) => u.id));
-    for (const [id, f] of this.figurky) if (!jsou.has(id)) { this.group.remove(f.root); f.kruh.geometry.dispose(); this.figurky.delete(id); }
     let hybe = false;
+    for (const [id, f] of this.figurky) if (!jsou.has(id)) { this.tvary.drop(f, p.vojsko.fallen(id)); this.figurky.delete(id); hybe = true; }
+    hybe = this.tvary.update(dt) || hybe;
+    hybe = this.strely.update(p.vojsko.battle) || hybe;
     for (const u of p.lide) {
       let f = this.figurky.get(u.id);
       const [x, y, z] = u.misto;
-      if (!f) { this.figurky.set(u.id, f = this.nova()); f.root.position.set(x, f.y = y, z); }
-      const skryt = u.doma !== undefined && p.naMiste(u) === null;
-      f.kruh.visible = u.id === this.vybrany;
+      const strana = p.vojsko.side(u);
+      if (f && (f.side !== strana || f.rank !== p.vojsko.rank(u))) { this.tvary.drop(f, false); f = undefined; }
+      if (!f) { this.figurky.set(u.id, f = this.tvary.make(u.kind, strana, p.vojsko.rank(u))); f.root.position.set(x, f.floor = y, z); hybe = true; }
+      const skryt = p.vojsko.brawls(u) || (u.doma !== undefined && p.naMiste(u) === null);
       const { position: o, rotation } = f.root;
       // Na střechu nebo do lodžie rovnou vyjde, neproletí zdí; stejně tak po kroku zpět.
-      if (f.root.visible === skryt || Math.hypot(o.x - x, o.z - z) > 0.8) { f.root.visible = !skryt; o.set(x, f.y = y, z); }
+      if (f.root.visible === skryt || Math.hypot(o.x - x, o.z - z) > 0.8) { f.root.visible = !skryt; o.set(x, f.floor = y, z); }
       if (skryt) continue;
       const k = 1 - Math.exp(-dt * 18);
       const [ax, az] = [x - o.x, z - o.z];
       o.x += ax * k; o.z += az * k;
       const jde = u.cesta.length > 0;
-      if (jde) f.faze += dt * 11;
+      if (jde) f.phase += dt * 11;
       // Ve věži stoupá plynule, na zemi se drží přesně terénu.
-      f.y = u.up || Math.abs(f.y - y) > 0.3 ? f.y + (y - f.y) * Math.min(1, dt * 7) : y;
-      o.y = f.y + (jde ? Math.abs(Math.sin(f.faze)) * 0.045 : 0);
+      f.floor = u.up || Math.abs(f.floor - y) > 0.3 ? f.floor + (y - f.floor) * Math.min(1, dt * 7) : y;
+      o.y = f.floor + (jde && !f.horse ? Math.abs(Math.sin(f.phase)) * 0.045 : 0);
       const chce = -Math.atan2(u.smer[1], u.smer[0]);
       const rozdil = Math.atan2(Math.sin(chce - rotation.y), Math.cos(chce - rotation.y));
       rotation.y += rozdil * Math.min(1, dt * 12);
-      f.nastroj.rotation.z = u.pracuje ? -0.7 + Math.sin(cas * 9) * 0.7 : 0;
-      hybe ||= jde || u.pracuje || Math.hypot(ax, az) > 0.002 || Math.abs(rozdil) > 0.01 || Math.abs(f.y - y) > 0.002;
+      const mava = this.tvary.act(f, p.vojsko, u, u.pracuje, jde, dt, cas);
+      this.tvary.mark(f, this.vybrani.has(u.id), p.vojsko.health(u), kamera, p.vojsko.ready(u), p.vojsko.fights(u));
+      hybe ||= mava || jde || u.pracuje || Math.hypot(ax, az) > 0.002 || Math.abs(rozdil) > 0.01 || Math.abs(f.floor - y) > 0.002;
     }
     return hybe;
   }
@@ -67,9 +75,9 @@ export class PostavyModel {
     let best: Clovek | null = null;
     let kde = dal + 0.6;
     for (const u of p.lide) {
-      if (u.doma && p.naMiste(u) === null) continue;
+      if (p.vojsko.brawls(u) || (u.doma && p.naMiste(u) === null)) continue;
       const [x, y, z] = u.misto;
-      const at = pole(ray, x, z, y, y + 0.4, 0.2);
+      const at = pole(ray, x, z, y, ...unitPole(p.vojsko.mounted(u), y));
       if (at <= kde) { best = u; kde = at; }
     }
     return best;

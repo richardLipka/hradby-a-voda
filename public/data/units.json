@@ -1,3 +1,0 @@
-{
-  "worker": { "name": "Dělník", "speed": 1.8, "maxWade": 0.25, "chopSeconds": 2, "mineSeconds": 1.2 }
-}

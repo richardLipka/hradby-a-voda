@@ -1,0 +1,13 @@
+{
+  "order": 10,
+  "name": "Dělník",
+  "many": "Dělníci",
+  "about": "Kácí stromy, láme kámen a staví. V boji se jen brání.",
+  "role": "delnik",
+  "hp": 40,
+  "speed": 1.8,
+  "maxWade": 0.25,
+  "chopSeconds": 2,
+  "mineSeconds": 1.2,
+  "melee": 3
+}

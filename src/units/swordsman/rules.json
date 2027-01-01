@@ -1,0 +1,27 @@
+{
+  "order": 40,
+  "name": "Šermíř",
+  "many": "Šermíři",
+  "about": "Bojuje zblízka, štít ho chrání před šípy. Silný proti střelcům, slabý proti jízdě.",
+  "role": "sermir",
+  "against": {"strelec": 1.3},
+  "hp": 65,
+  "speed": 2.1,
+  "maxWade": 0.25,
+  "melee": 12,
+  "reach": 0.7,
+  "sight": 7,
+  "skills": {
+    "stit_vys": ["Štít výš", "štít zachytí víc střel"],
+    "vypad": ["Výpad", "první rána po doběhnutí je mnohem silnější"],
+    "odrazeni": ["Odražení", "rány zepředu zčásti odrazí"],
+    "ztec": ["Zteč", "poslední kroky k soupeři běží"]
+  },
+  "ranks": [
+    {"name": "Nováček", "gear": "krátký meč a dřevěný štít", "xp": 0, "hp": 65, "armor": 2, "melee": 12, "shield": 0.4},
+    {"name": "Šermíř", "gear": "okovaný štít a přilba", "xp": 60, "cost": {"wood": 3, "stone": 5}, "hp": 69, "armor": 3, "melee": 13, "shield": 0.45, "skill": "stit_vys"},
+    {"name": "Zkušený", "gear": "kroužková košile a dlouhý meč", "xp": 150, "cost": {"wood": 4, "stone": 10}, "hp": 73, "armor": 3, "melee": 14, "shield": 0.5, "skill": "vypad"},
+    {"name": "Mistr", "gear": "uzavřená přilba a pláty na ramenou", "xp": 300, "cost": {"wood": 4, "stone": 18}, "hp": 77, "armor": 4, "melee": 15, "shield": 0.5, "skill": "odrazeni"},
+    {"name": "Hejtman", "gear": "plátová zbroj, péro a praporek", "xp": 550, "cost": {"wood": 6, "stone": 28}, "hp": 82, "armor": 5, "melee": 16.5, "shield": 0.55, "skill": "ztec"}
+  ]
+}

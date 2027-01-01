@@ -57,6 +57,8 @@ function modelAt(w: World, name: string, items: [number, string][], fences: [num
   if (!m) { m = new THREE.Mesh(ghostGeometry(w, items, fences), both); models.set(name, m); }
   return m;
 }
+/** Výška a poloměr postavy pod myší; jezdec s koněm je větší. */
+export const unitPole = (mounted: boolean, h: number): [number, number] => (mounted ? [h + 0.62, 0.2] : [h + 0.4, 0.13]);
 
 /** Vzdálenost po paprsku k místu, kde nejblíž míjí svislou tyč; Infinity, když ji mine o víc než r. */
 export function pole(ray: THREE.Ray, x: number, z: number, y0: number, y1: number, r: number): number {
@@ -110,9 +112,9 @@ export function unitUnder(w: World, ray: THREE.Ray, hit: THREE.Vector3 | null): 
   const wall = hit ? hit.distanceTo(ray.origin) : Infinity;
   let best: { id: number; at: number } | null = null;
   for (const u of w.units) {
-    if (u.home && !spotOf(w, u.home)) continue;
+    if (w.army.brawls(u) || (u.home && !spotOf(w, u.home))) continue;
     const h = w.unitHeight(u);
-    const at = pole(ray, u.x, u.y, h, h + 0.4, 0.2);
+    const at = pole(ray, u.x, u.y, h, ...unitPole(w.army.mounted(u), h));
     if (at <= wall + 0.6 && at < (best?.at ?? Infinity)) best = { id: u.id, at };
   }
   return best?.id ?? null;
@@ -124,7 +126,7 @@ export function thingUnder(w: World, ray: THREE.Ray, hit: THREE.Vector3, buildin
   const [x, y] = [Math.floor(hit.x), Math.floor(hit.z)];
   let best: { thing: Thing; at: number } | null = clutterUnder(w, ray, hit);
   const offer = (at: number, thing: Thing): void => { if (at <= wall + 0.6 && at < (best?.at ?? Infinity)) best = { thing, at }; };
-  for (const u of w.units) { if (u.home && !spotOf(w, u.home)) continue; const h = w.unitHeight(u); offer(pole(ray, u.x, u.y, h, h + 0.4, 0.2) - 0.3, { type: 'unit', id: u.id }); }
+  for (const u of w.units) { if (w.army.brawls(u) || (u.home && !spotOf(w, u.home))) continue; const h = w.unitHeight(u); offer(pole(ray, u.x, u.y, h, ...unitPole(w.army.mounted(u), h)) - 0.3, { type: 'unit', id: u.id }); }
   for (const s of w.sources) {
     const top = w.water.surface(w.cellAt(s.x + 0.5, s.y + 0.5));
     offer(pole(ray, s.x + 0.5, s.y + 0.5, w.ground(s.x + 0.5, s.y + 0.5), top + 0.7, 0.28), { type: 'source', x: s.x, y: s.y });

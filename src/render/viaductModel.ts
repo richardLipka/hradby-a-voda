@@ -4,7 +4,7 @@ import { type BridgeTower, type Pier, pierHalf, piersOf, towerRoof, segments, sp
 import { crestMiddle, riseOf } from '../sim/walls';
 import { houseHeight, unitBase } from '../sim/houses';
 import type { World } from '../sim/world';
-import { hatch } from './battlement';
+import { hatch, SILL, TOOTH } from './battlement';
 import { endPlace, looseEnd } from './bridgeEnds';
 import { hash, MeshBuilder, type MeshPart, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
 import { surfaceFor } from './surfaces';
@@ -258,6 +258,9 @@ function arch(f: Frame, a: number, b: number, half: number, top: (s: number) => 
     const v = tone(base, 0.3, seed, i, 5).multiplyScalar(1.07);
     for (const side of [-1, 1]) {
       const o = side * (half + 0.012);
+      // Klenáky vystupují před zeď; spodní hrana je spojí s klenbou, aby zpod mostu nezůstala škvíra.
+      if (side < 0) m.quad(at(s0, -half, y0), at(s0, o, y0), at(s1, o, y1), at(s1, -half, y1), dark);
+      else m.quad(at(s1, half, y1), at(s1, o, y1), at(s0, o, y0), at(s0, half, y0), dark);
       if (side < 0) m.quad(at(s0, o, y0), at(p0, o, q0), at(p1, o, q1), at(s1, o, y1), v);
       else m.quad(at(s1, o, y1), at(p1, o, q1), at(p0, o, q0), at(s0, o, y0), v);
     }
@@ -491,8 +494,10 @@ function stoneTower(f: Frame, t: BridgeTower): void {
 function merlons(f: Frame, c: number, half: number, y: number, base: THREE.Color): void {
   const around = (length: number, put: (u: number, size: number) => void): void => { const n = Math.max(3, Math.round(length / 0.16) | 1); for (let i = 0; i < n; i += 2) put(-length / 2 + ((i + 0.5) * length) / n, length / n); };
   for (const side of [-1, 1]) {
-    around(half * 2, (u, size) => block(f, c + side * (DEPTH - 0.035), u, 0.07, size, y, y + 0.14, tone(base, 0.2, u, side)));
-    around(DEPTH * 2 - 0.14, (u, size) => block(f, c + u, side * (half - 0.035), size, 0.07, y, y + 0.14, tone(base, 0.2, side, u)));
+    block(f, c + side * (DEPTH - 0.035), 0, 0.066, half * 2 - 0.004, y, y + SILL, base);
+    block(f, c, side * (half - 0.035), DEPTH * 2 - 0.144, 0.066, y, y + SILL, base);
+    around(half * 2, (u, size) => block(f, c + side * (DEPTH - 0.035), u, 0.07, size, y, y + TOOTH, tone(base, 0.2, u, side)));
+    around(DEPTH * 2 - 0.14, (u, size) => block(f, c + u, side * (half - 0.035), size, 0.07, y, y + TOOTH, tone(base, 0.2, side, u)));
   }
 }
 

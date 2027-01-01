@@ -126,7 +126,7 @@ export class Menu {
     fill: { level: null, keep: true, all: true },
     terraceHigh: 1,
     terrace: { level: null, steps: 3, axis: 'auto', rise: null, walls: 'need', ramp: true },
-    eraseClutter: false, wholePart: true, quay: 'auto', quayLevel: null,
+    eraseClutter: false, unitMode: 'lead', unitKind: '', unitSide: 0, unitRank: 1, unitSquad: false, unitRun: false, wholePart: true, quay: 'auto', quayLevel: null,
     walk: 'none', crenel: false, merlon: null, loops: false,
     tool: 'inspect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   speed = 1;
@@ -644,7 +644,7 @@ export class Menu {
         check('Uprostřed nechat průchod', terrace.ramp, (v) => { terrace.ramp = v; }),
         el('p', {}, `Hradba: ${kind.name.toLowerCase()}, ${THICKNESS[this.s.thick]}.`),
         el('button', { type: 'button', onclick: () => this.setTool('wall') }, 'Změnit materiál a tloušťku…'),
-        tip('Průchod vznikne jen u schodu do dvou úrovní, vyšší by dělník nevyšel.'),
+        tip('Průchod vznikne jen u schodu do dvou úrovní, vyšší by nikdo nevyšel.'),
         cost,
       );
     }
@@ -907,7 +907,7 @@ export class Menu {
     const d = $<HTMLDialogElement>('dialog');
     const part = (title: string, rows: [string, string][]): HTMLElement[] => [el('h3', {}, title), el('dl', { className: 'keys' }, ...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]))];
     const keys = [
-      ...part('Myš', [['Levé tlačítko', 'použít vybraný nástroj'], ['Pravé tlačítko', this.lacks('unit') ? 'tažení posune mapu' : this.host.net ? 'klik pošle dělníka, tažení posune mapu' : 'klik pošle dělníka, na věži, bráně nebo mostu otevře nabídku; tažení posune mapu'], ['Prostřední tlačítko', 'otočit a naklonit kameru'], ['Kolečko', 'přiblížit']]),
+      ...part('Myš', [['Levé tlačítko', 'použít vybraný nástroj'], ['Pravé tlačítko', this.lacks('unit') ? 'tažení posune mapu' : this.host.net ? 'klik pošle vybrané postavy, tažení posune mapu' : 'klik pošle vybrané postavy, na věži, bráně nebo mostu otevře nabídku; tažení posune mapu'], ['Prostřední tlačítko', 'otočit a naklonit kameru'], ['Kolečko', 'přiblížit']]),
       ...part('Klávesy', [['W A S D, šipky', 'posun mapy'], ['Q a E', 'otáčení'], ['PageUp, PageDown', 'náklon'], ['Nástroje', 'klávesa je napsaná v rohu každého tlačítka'], ...(this.lacks('inspect') ? [] : [['Esc, Delete', 'nástroj Vybrat, smazat vybranou věc'] as [string, string]]), ['[ a ]', 'velikost štětce'], ['Ctrl + Z', 'zpět, vrátí poslední změnu'], ['Ctrl + Y, Ctrl + Shift + Z', 'znovu, zopakuje vrácenou změnu'], ['Mezerník', 'pauza'], ...(this.lacks('arrows') ? [] : [['T', 'šipky toku'] as [string, string]]), ...(this.lacks('drawings') ? [] : [['Shift + T', 'kreslené povrchy'] as [string, string]]), ['Alt', 'každý stavební nástroj maže'], ['R', 'mapa od začátku']]),
       ...(this.lacks('walk') ? [] : part('Procházka (V)', [['Myš, W A S D', 'rozhlížení a chůze'], ['Shift', 'běh'], ['Mezerník', 'skok, dvakrát létání'], ['F', 'létání: mezerník nahoru, C dolů'], ['E', 'otevřít bránu'], ['V nebo Esc', 'zpět k pohledu shora']])),
     ];

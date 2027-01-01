@@ -15,7 +15,11 @@ import { viaductTop } from './viaductModel';
 import { deckOf } from '../sim/viaducts';
 import { Works } from './works';
 import { drawSurfaces } from './surfaces';
-import { rockGeometry, structuresMeshes, workerGeometry } from './structureModels';
+import { type Figure, Figures } from './figures';
+import { Shots } from './shots';
+import { type Flag, Flags } from './flags';
+import { flagSpot } from './flagSpot';
+import { rockGeometry, structuresMeshes } from './structureModels';
 import { quayModel } from './quayModel';
 import { ROAD_FRAGMENT, ROAD_VERTEX, roadGeometry, tileCells } from './roadModel';
 import { snowOnTop } from './snow';
@@ -99,7 +103,11 @@ export class View {
   /** Větve jehličnanů udrží sníh i na strmých plochách. */
   private readonly treeMat = snowOnTop(new THREE.MeshLambertMaterial({ vertexColors: true }), this.snow, 0.17);
   /** Na lidech sníh neleží. */
-  private readonly unitMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private readonly figures = new Figures(() => this.world.rules.combat.sides);
+  /** Střely a obrysy míst pro oddíl. */
+  readonly shots = new Shots();
+  private readonly flags = new Flags(() => this.world.rules.combat.sides);
+  private camera: THREE.Camera = new THREE.PerspectiveCamera();
   private season = '';
   private readonly terrain: THREE.Mesh;
   private readonly terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -121,8 +129,8 @@ export class View {
   private readonly arrows: Arrows;
   private readonly springs = new THREE.Group();
   /** Postava, která poslouchá příkazy; svítí pod ní kroužek. */
-  active = -1;
-  private readonly units = new Map<number, { root: THREE.Group; ring: THREE.Mesh; tool: THREE.Mesh; phase: number; floor: number }>();
+  active: ReadonlySet<number> = new Set();
+  private readonly units = new Map<number, Figure>();
   private readonly clutter: ClutterView;
   private readonly works: Works;
   private readonly seen = { clutter: -1, terrain: -1, structures: -1, trees: -1, rocks: -1, sources: -1, soils: -1, roads: -1, lakes: -1, fire: -1 };
@@ -206,7 +214,7 @@ export class View {
     sun.shadow.camera.far = 120;
     sun.shadow.normalBias = 0.04;
     this.group.add(sun, sun.target, this.ambient, this.day.view.group);
-    this.group.add(this.terrain, this.roads, this.structures, this.tiles, this.quays, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows.mesh, this.sea, this.rain.lines, this.fires.group);
+    this.group.add(this.terrain, this.roads, this.structures, this.tiles, this.quays, this.clutter.group, this.works.group, this.forest.group, this.rocks, this.springs, water, this.arrows.mesh, this.sea, this.rain.lines, this.fires.group, this.figures.group, this.shots.group, this.flags.group);
     this.sea.add(this.farSea());
   }
 
@@ -286,7 +294,7 @@ export class View {
   }
 
   /** Připraví rostliny pro pohled kamery; volá se těsně před kreslením. */
-  aim(camera: THREE.PerspectiveCamera, height: number): void { this.day.view.follow(camera); this.forest.update(camera, height, this.shadowsDirty); }
+  aim(camera: THREE.PerspectiveCamera, height: number): void { this.camera = camera; this.day.view.follow(camera); this.forest.update(camera, height, this.shadowsDirty); }
 
   update(dt: number, time: number, center: THREE.Vector3): void {
     const { rev } = this.world;
@@ -376,6 +384,7 @@ export class View {
     if (moved) this.shadowsDirty = true;
     const { to, wind } = fireWeather(this.world.climate);
     this.fires.update(time, this.world.fire, [to[0] * wind, to[1] * wind], sky.light);
+    this.updateFlags(dt, time, [to[0] * wind, to[1] * wind]);
     this.rain.update(time, center, rain, this.world.snowing, sky.light, [to[0] * wind, to[1] * wind]);
     const winter = this.world.climate.season === 'winter';
     this.wetTimer -= dt;
@@ -436,34 +445,52 @@ export class View {
     return !p || Math.abs(p.x - x) + Math.abs(p.z - y) > 0.004;
   }
 
+  /** Vlajky na budovách, ve kterých někdo je. Kdo kde je, stačí zjistit čtyřikrát za sekundu. */
+  private updateFlags(dt: number, time: number, wind: [number, number]): void {
+    this.flagTimer -= dt;
+    if (this.flagTimer <= 0) {
+      this.flagTimer = 0.25;
+      const { world } = this;
+      const { terrain, structures, roads } = world.rev;
+      const rev = `${terrain},${structures},${roads}`;
+      if (rev !== this.poleRev) { this.poleRev = rev; this.poles.clear(); }
+      const list: Flag[] = [];
+      for (const { place, side } of world.army.holders().values()) {
+        let at = this.poles.get(place.key);
+        if (at === undefined) this.poles.set(place.key, at = flagSpot(world, place.key % world.w, Math.floor(place.key / world.w)));
+        if (at) list.push({ x: at.x, y: at.h, z: at.y, side, size: at.size });
+      }
+      if (this.flags.set(list)) this.shadowsDirty = true;
+    }
+    this.flags.update(time, wind);
+  }
+  private flagTimer = 0;
+  private poleRev = '';
+  private readonly poles = new Map<number, ReturnType<typeof flagSpot>>();
+
   private updateUnits(dt: number, time: number): void {
+    const { army } = this.world;
+    const here = new Set(this.world.units.map((u) => u.id));
+    for (const [id, v] of this.units) if (!here.has(id)) { this.figures.drop(v, army.fallen(id)); this.units.delete(id); this.shadowsDirty = true; }
+    if (this.figures.update(dt)) this.shadowsDirty = true;
+    this.shots.update(army.battle);
     for (const u of this.world.units) {
       let v = this.units.get(u.id);
+      const side = army.side(u);
+      if (v && (v.side !== side || v.rank !== army.rank(u))) { this.figures.drop(v, false); v = undefined; }
       if (!v) {
-        const { body, tool } = workerGeometry();
-        const root = new THREE.Group();
-        const bodyMesh = new THREE.Mesh(body, this.unitMat);
-        const toolMesh = new THREE.Mesh(tool, this.unitMat);
-        bodyMesh.castShadow = toolMesh.castShadow = true;
-        toolMesh.position.set(0.07, 0.17, 0.1);
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.25, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffe27a', depthTest: false, transparent: true, opacity: 0.8 }));
-        ring.position.y = 0.03;
-        ring.renderOrder = 3;
-        root.add(bodyMesh, toolMesh, ring);
-        root.scale.setScalar(1.15);
-        root.position.set(u.x, 0, u.y);
-        this.group.add(root);
-        v = { root, ring, tool: toolMesh, phase: 0, floor: this.world.unitHeight(u) };
+        v = this.figures.make(u.kind, side, army.rank(u));
+        v.root.position.set(u.x, v.floor = this.world.unitHeight(u), u.y);
         this.units.set(u.id, v);
+        this.shadowsDirty = true;
       }
       // V domě není vidět; na střechu nebo do lodžie rovnou vyjde, neproletí zdí.
-      const hidden = u.home !== undefined && spotOf(this.world, u.home) === null;
+      const hidden = army.brawls(u) || (u.home !== undefined && spotOf(this.world, u.home) === null);
       if (v.root.visible === hidden || (u.home && Math.hypot(v.root.position.x - u.x, v.root.position.z - u.y) > 0.05)) {
         v.root.visible = !hidden;
         v.root.position.set(u.x, v.floor = this.world.unitHeight(u), u.y);
         this.shadowsDirty = true;
       }
-      v.ring.visible = u.id === this.active;
       if (hidden) continue;
       // Simulace běží po krocích, obraz ji plynule dohání.
       const k = 1 - Math.exp(-dt * 18);
@@ -477,11 +504,12 @@ export class View {
       // Po schodech ve věži stoupá plynule, na zemi se drží přesně terénu.
       const floor = stairs?.h ?? this.world.unitHeight(u, v.root.position.x, v.root.position.z);
       v.floor = u.up || Math.abs(v.floor - floor) > 0.3 ? v.floor + (floor - v.floor) * Math.min(1, dt * 7) : floor;
-      v.root.position.y = v.floor + (moving ? Math.abs(Math.sin(v.phase)) * 0.045 : 0);
+      v.root.position.y = v.floor + (moving && !v.horse ? Math.abs(Math.sin(v.phase)) * 0.045 : 0);
       const want = stairs && Math.hypot(ax, az) > 0.004 ? -Math.atan2(az, ax) : -Math.atan2(u.heading[1], u.heading[0]);
       const diff = Math.atan2(Math.sin(want - v.root.rotation.y), Math.cos(want - v.root.rotation.y));
       v.root.rotation.y += diff * Math.min(1, dt * 12);
-      v.tool.rotation.z = u.working ? -0.7 + Math.sin(time * 9) * 0.7 : 0;
+      this.figures.act(v, army, u, u.working, moving, dt, time);
+      this.figures.mark(v, this.active.has(u.id), army.health(u), this.camera, army.ready(u), army.fights(u));
     }
   }
 
@@ -494,7 +522,9 @@ export class View {
     this.forest.dispose();
     this.waterMat.dispose();
     this.solidMat.dispose();
-    this.unitMat.dispose();
+    this.figures.dispose();
+    this.shots.dispose();
+    this.flags.dispose();
     this.treeMat.dispose();
     this.terrainMat.dispose();
     this.roads.geometry.dispose();

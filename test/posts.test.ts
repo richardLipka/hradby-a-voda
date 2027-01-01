@@ -10,7 +10,7 @@ const on = (w: World, x: number, y: number): number => w.units.filter((u) => u.u
 const gap = (w: World): number => Math.min(...w.units.flatMap((a, i) => w.units.slice(i + 1).map((b) => Math.hypot(a.x - b.x, a.y - b.y))));
 
 describe('místa na ochozu', () => {
-  it.each([['užší', { thick: 1 }, 2], ['dřevěný za zdí', { thick: 0, gallery: true, inner: 2 }, 2], ['dřevěný na konzolách', { thick: 0, gallery: true }, 2], ['pro povoz', { thick: 2 }, 4]] as const)('ochoz %s pojme správný počet lidí a další jdou vedle', (_, wall, room) => {
+  it.each([['užší', { thick: 1 }, 3], ['dřevěný za zdí', { thick: 0, gallery: true, inner: 2 }, 3], ['dřevěný na konzolách', { thick: 0, gallery: true }, 3], ['pro povoz', { thick: 2 }, 6]] as const)('ochoz %s pojme správný počet lidí a další jdou vedle', (_, wall, room) => {
     const w = fort(wall);
     expect(postsAt(w, 7, 8)).toHaveLength(room);
     send(w, room + 1, 7, 8);
@@ -22,28 +22,29 @@ describe('místa na ochozu', () => {
     const h = w.units.map((u) => w.unitHeight(u));
     expect(Math.max(...h) - Math.min(...h)).toBeLessThan(1e-6);
   });
-  it('na užším stojí dva vedle sebe podél zdi', () => {
-    const [a, b] = postsAt(fort({}), 7, 8)!;
+  it('na užším stojí tři vedle sebe podél zdi', () => {
+    const [a, b, c] = postsAt(fort({}), 7, 8)!;
     expect(a!.y).toBeCloseTo(b!.y);
     expect(Math.abs(a!.x - b!.x)).toBeCloseTo(0.44);
+    expect(c!.x).toBeCloseTo((a!.x + b!.x) / 2);
   });
   it('plná hradba další lidi odmítne', () => {
     const w = fort({}, 1);
-    send(w, 5, 5, 8);
-    // Dva na hradbě, dva na věži.
+    send(w, 7, 5, 8);
+    // Dva na konci hradby, čtyři na věži.
     expect(w.events.map((e) => e.text)).toEqual(['Na ochozu už není místo.']);
     run(w, 25);
-    expect(w.units.filter((u) => u.up)).toHaveLength(4);
+    expect(w.units.filter((u) => u.up)).toHaveLength(6);
     expect(gap(w)).toBeGreaterThan(0.2);
   });
   it('po zúžení hradby si přebyteční najdou místo vedle a po uložení stojí stejně', () => {
     const w = fort({ thick: 2 });
-    send(w, 4, 7, 8);
+    send(w, 6, 7, 8);
     run(w, 25);
-    expect(on(w, 7, 8)).toBe(4);
+    expect(on(w, 7, 8)).toBe(6);
     for (let x = 5; x < 10; x++) w.structureAt(x, 8)!.thick = 1;
     run(w, 5);
-    expect(on(w, 7, 8)).toBe(2);
+    expect(on(w, 7, 8)).toBe(3);
     const twin = World.load(w.save(), rules);
     run(w, 3); run(twin, 3);
     expect(twin.units).toEqual(w.units);

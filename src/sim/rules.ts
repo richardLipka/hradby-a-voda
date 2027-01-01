@@ -227,14 +227,74 @@ export interface TreeRule {
   wood: [number, number, number, number];
   survivesFlood: boolean;
 }
+/** Základní rozdělení jednotek; podle něj se počítá, kdo je proti komu silný. */
+export const ROLES = { delnik: 'dělníci', strelec: 'střelci', sermir: 'šermíři', kopinik: 'kopiníci', jizda: 'jízda' } as const;
+export type Role = keyof typeof ROLES;
+export const gathers = (u: UnitRule): boolean => u.chopSeconds !== undefined || u.mineSeconds !== undefined;
+export interface RankRule {
+  name: string; /** Výstroj, slovy do panelu. */ gear: string;
+  /** Kolik zkušeností je na úroveň potřeba a co výstroj stojí. */ xp: number; cost?: Record<string, number>;
+  hp: number; armor: number; /** Zranění za sekundu zblízka; bez údaje jako u druhu. */ melee: number;
+  /** Jakou část střel zepředu zachytí štít. */ shield?: number;
+  /** Zranění prvním nárazem při plném rozjezdu. */ charge?: number;
+  /** Střelba, u ostatních samé nuly: základní přesnost od 0 do 1, dosah ve čtvercích, zranění, průraznost a nabíjení v sekundách. */
+  accuracy: number; range: number; damage: number; pierce: number; reload: number;
+  /** Schopnost, kterou úroveň přináší; platí i na všech vyšších. Klíč ve skills. */ skill?: string;
+}
+/** Vlastnosti jednoho druhu postav, soubor src/units/druh/rules.json. */
 export interface UnitRule {
-  name: string;
+  /** Pořadí v nabídce; první druh je výchozí. */ order: number;
+  name: string; /** Množné číslo do hlášek. */ many: string; /** K čemu se hodí, věta do panelu. */ about: string;
+  role: Role;
+  /** Násobek zranění proti rolím, na které je druh silný. */ against?: Partial<Record<Role, number>>;
+  /** Životy na první úrovni. */
+  hp: number;
   /** Čtverců za sekundu. */
   speed: number;
   /** Nejhlubší voda, kterou přebrodí. */
   maxWade: number;
-  chopSeconds: number;
-  mineSeconds: number;
+  /** Jede na koni: potřebuje víc místa a nesmí do domů, na hradby ani na střechy. */ mounted?: boolean;
+  /** Nejmenší rozestup v oddílu ve čtvercích; bez údaje podle míst na čtverci. */ room?: number;
+  /** Jak dlouho kácí a láme kámen; kdo je nemá, netěží. */
+  chopSeconds?: number;
+  mineSeconds?: number;
+  /** Kolik zranění za sekundu rozdá zblízka zbraní, dýkou nebo nářadím a jak daleko dosáhne. */
+  melee: number; reach?: number;
+  /** Na kolik čtverců sám vyrazí na soupeře. */ sight?: number;
+  /** Čím střílí; vrchol dráhy je podíl vzdálenosti. riding = podíl přesnosti, když střílí za jízdy; bez něj musí stát. */
+  shot?: { missile: 'sip' | 'sipka'; aim: number; arc: number; riding?: number };
+  /** Nájezd: od jakého rozjezdu platí a kdy je plný, zrychlení před soupeřem a průraznost nárazu. */
+  charge?: { from: number; full: number; gallop: number; pierce: number };
+  /** Řada kopí: za jak dlouho stojí, kolik stupňů do stran kryje, násobky rozdaného a utrženého zepředu, utrženého odjinud, zranění toho, kdo na ni najede, a o kolik dál dosáhne. */
+  brace?: { after: number; angle: number; strike: number; guard: number; open: number; impale: number; reach: number };
+  /** Ujíždí před soupeřem: jak blízko ho pustí a o kolik čtverců ujede. */ evade?: { when: number; away: number };
+  /** Názvy a popisy schopností. */ skills?: Record<string, [name: string, about: string]>;
+  /** Pět úrovní; kdo je nemá, není voják a do oddílu nesmí. */
+  ranks?: RankRule[];
+}
+/** Znak na vlajce, aby se strany poznaly i bez barvy. */
+export const EMBLEMS = ['pruh', 'kriz', 'krokev', 'kosoctverec'] as const;
+export interface SideRule { name: string; color: string; /** Barva znaku. */ mark: string; emblem: (typeof EMBLEMS)[number] }
+/** Čím se dá krýt: výška nad nohama při nabíjení a při míření, odstup od zábrany a nejvyšší kryt. */
+export const COVERS = ['cimburi', 'tenka', 'strilna', 'strecha', 'zabradli', 'sloup', 'paveza', 'stit'] as const;
+export type CoverKind = (typeof COVERS)[number];
+export interface CoverRule { hide: number; aim: number; gap: number; max: number; /** Na kolik stupňů do stran je ze střílny vidět. */ view?: number }
+export interface CombatRules {
+  /** Nejvýš čtyři strany; první je výchozí. */
+  sides: SideRule[];
+  /** Kolik životů za sekundu se vrátí v domě, který drží vlastní strana, a v domě s řemeslem. */
+  healing: { home: number; crafts: Record<string, number> };
+  /** Pod jakým podílem životů a jak pomalu jde těžce zraněný. */
+  wounded: { below: number; pace: number };
+  /** Pochod oddílu: zrychlení při ústupu, o kolik čtverců se smí čelo vzdálit, jak dlouho čeká a jak dlouho se po běhu vydýchává. */
+  march: { run: number; gap: number; patience: number; breath: number };
+  /** Střelba: úbytek přesnosti na konci dosahu, meze šance, vliv převýšení na dosah, rychlost střely, váha zbroje. */
+  shooting: { falloff: number; least: number; most: number; higher: number; highest: number; lower: number; lowest: number; speed: number; armor: number; leastDamage: number };
+  covers: Record<CoverKind, CoverRule>;
+  /** Síla schopností: přesnost naslepo, zkrácení míření, velení a jeho dosah, průstřel, sleva v kovárně. */
+  skills: { /** Velení zblízka: o kolik víc zraní oddíl kolem hejtmana. */ lead: number; blind: number; quickAim: number; command: number; commandReach: number; through: number; smith: number };
+  /** Boj zblízka: obvyklý dosah, o kolik zranění ubere každý bod zbroje a nejvýš jak velký podíl. */
+  melee: { reach: number; armor: number; most: number };
 }
 export interface WaterRule {
   gravity: number;
@@ -350,6 +410,7 @@ export interface Rules {
   spans: Record<string, SpanRule>;
   trees: Record<string, TreeRule>;
   units: Record<string, UnitRule>;
+  combat: CombatRules;
   water: WaterRule;
   fire: FireRule;
 }
@@ -408,6 +469,53 @@ export function validateSoils(soils: Record<string, SoilRule>): string[] {
     codes.add(s.code);
   }
   return errors;
+}
+
+function validateCombat({ combat: c, houses }: Rules): string[] {
+  if (!c) return ['Chybí combat.json.'];
+  const out: string[] = [];
+  if (!Array.isArray(c.sides) || c.sides.length < 1 || c.sides.length > 4) out.push('combat.json: „sides“ musí mít jednu až čtyři strany.');
+  else c.sides.forEach((s, i) => {
+    if (typeof s.name !== 'string' || s.name.trim() === '') out.push(`combat.json: „sides[${i}]“ nemá název.`);
+    for (const k of ['color', 'mark'] as const) if (!/^#[0-9a-f]{6}$/i.test(String(s[k]))) out.push(`combat.json: „sides[${i}].${k}“ musí být barva jako #a1b2c3.`);
+    if (!EMBLEMS.includes(s.emblem)) out.push(`combat.json: „sides[${i}].emblem“ musí být ${EMBLEMS.join(', ')}.`);
+  });
+  for (const [k, v] of [['home', c.healing?.home], ...Object.entries(c.healing?.crafts ?? {})]) if (!(typeof v === 'number' && v >= 0)) out.push(`combat.json: léčení „${k}“ musí být nezáporné číslo.`);
+  for (const k of Object.keys(c.healing?.crafts ?? {})) if (!houses?.crafts?.[k]) out.push(`combat.json: léčení má neznámé řemeslo „${k}“.`);
+  if (!(c.wounded?.below >= 0 && c.wounded.below <= 1 && c.wounded.pace > 0 && c.wounded.pace <= 1)) out.push('combat.json: „wounded“ potřebuje below od 0 do 1 a kladné pace nejvýš 1.');
+  const plus = (group: string, x: object | undefined, keys: readonly string[]): void => { for (const k of keys) { const v = (x as Record<string, unknown> | undefined)?.[k]; if (!(typeof v === 'number' && v > 0)) out.push(`combat.json: „${group}.${k}“ musí být kladné číslo.`); } };
+  plus('march', c.march, ['run', 'gap', 'patience', 'breath']);
+  plus('shooting', c.shooting, ['falloff', 'least', 'most', 'higher', 'highest', 'lower', 'lowest', 'speed', 'armor', 'leastDamage']);
+  plus('skills', c.skills, ['lead', 'blind', 'quickAim', 'command', 'commandReach', 'through', 'smith']);
+  plus('melee', c.melee, ['reach', 'armor', 'most']);
+  for (const k of COVERS) plus(`covers.${k}`, c.covers?.[k], ['hide', 'aim', 'gap', 'max']);
+  return out;
+}
+/** Výzbroj a úrovně postav. */
+function validateSoldier(id: string, u: UnitRule, resources: Rules['resources']): string[] {
+  const out: string[] = [];
+  const bad = (t: string): void => { out.push(`units/${id}/rules.json: „${t}`); };
+  const plus = (group: string, x: object | undefined, keys: readonly string[]): void => { if (x) for (const k of keys) { const v = (x as Record<string, unknown>)[k]; if (!(typeof v === 'number' && v > 0)) bad(`${group}${k}“ musí být kladné číslo.`); } };
+  if (!u.name || !u.many || !u.about) bad('name“, „many“ a „about“ musí být vyplněné.');
+  if (!Object.hasOwn(ROLES, u.role)) bad(`role“ musí být ${Object.keys(ROLES).join(', ')}.`);
+  for (const [k, v] of Object.entries(u.against ?? {})) if (!Object.hasOwn(ROLES, k) || !(v > 0)) bad(`against.${k}“ musí být známá role a kladné číslo.`);
+  if (!(u.melee >= 0)) bad('melee“ musí být nezáporné číslo.');
+  if (u.shot && !u.ranks) bad('shot“ potřebuje i „ranks“.');
+  if (u.shot && (!['sip', 'sipka'].includes(u.shot.missile) || !(u.shot.aim > 0) || !(u.shot.arc >= 0))) bad('shot“ potřebuje missile sip nebo sipka, kladné aim a nezáporné arc.');
+  plus('charge.', u.charge, ['from', 'full', 'gallop', 'pierce']);
+  plus('brace.', u.brace, ['after', 'angle', 'strike', 'guard', 'open', 'impale', 'reach']);
+  plus('evade.', u.evade, ['when', 'away']);
+  if (u.ranks && (!Array.isArray(u.ranks) || u.ranks.length < 1 || u.ranks.length > 5)) { bad('ranks“ musí být jedna až pět úrovní.'); return out; }
+  u.ranks?.forEach((r, i) => {
+    if (!r.name || !r.gear) bad(`ranks[${i}]“ nemá název nebo výstroj.`);
+    plus(`ranks[${i}].`, r, ['hp', ...(u.shot ? ['accuracy', 'range', 'damage', 'reload'] : ['melee']), ...(u.charge ? ['charge'] : [])]);
+    for (const k of ['armor', 'xp', ...(u.shot ? ['pierce'] as const : [])] as const) if (!(r[k] >= 0)) bad(`ranks[${i}].${k}“ musí být nezáporné číslo.`);
+    if (r.shield !== undefined && !(r.shield >= 0 && r.shield <= 1)) bad(`ranks[${i}].shield“ musí být od 0 do 1.`);
+    if (i > 0 && !(r.xp > u.ranks![i - 1]!.xp)) bad(`ranks[${i}].xp“ musí být víc než na předchozí úrovni.`);
+    if (r.skill !== undefined && !u.skills?.[r.skill]) bad(`ranks[${i}].skill“ není popsaná ve „skills“.`);
+    for (const [k, v] of Object.entries(r.cost ?? {})) if (!resources[k] || !(v >= 0)) bad(`ranks[${i}].cost“ má neznámou surovinu nebo zápornou cenu.`);
+  });
+  return out;
 }
 
 function validateClutter(c: Rules['clutter']): string[] {
@@ -599,7 +707,12 @@ export function validateRules(r: Rules): string[] {
     errors.push(...validatePlant(id, t));
     if (!Array.isArray(t.wood) || t.wood.length !== 4) errors.push(`trees.json: „${id}.wood“ musí mít 4 čísla.`);
   }
-  for (const [id, u] of Object.entries(r.units)) num('units.json', `${id}.speed`, u.speed);
+  for (const [id, u] of Object.entries(r.units)) {
+    num(`units/${id}/rules.json`, 'speed', u.speed);
+    if (!(u.hp > 0)) errors.push(`units/${id}/rules.json: „hp“ musí být kladné číslo.`);
+    errors.push(...validateSoldier(id, u, r.resources));
+  }
+  errors.push(...validateCombat(r));
   errors.push(...validateSoils(r.soils), ...validateRoads(r.roads), ...validateClutter(r.clutter));
   r.weather.rain.forEach((x, i) => num('weather.json', `rain[${i}].rate`, x.rate));
   num('weather.json', 'soilEvaporation', r.weather.soilEvaporation);

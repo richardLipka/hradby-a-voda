@@ -1,0 +1,30 @@
+{
+  "order": 60,
+  "name": "Těžký jezdec",
+  "many": "Těžcí jezdci",
+  "about": "Najíždí s kopím, první náraz je nejsilnější. Silný proti střelcům a šermířům, slabý proti kopiníkům.",
+  "role": "jizda",
+  "against": {"strelec": 1.4, "sermir": 1.3},
+  "hp": 85,
+  "speed": 2.9,
+  "mounted": true,
+  "room": 0.45,
+  "maxWade": 0.25,
+  "melee": 11,
+  "reach": 0.75,
+  "sight": 8,
+  "charge": {"from": 1.6, "full": 3, "gallop": 1.3, "pierce": 4},
+  "skills": {
+    "klin": ["Klín", "k nájezdu stačí kratší rozjezd"],
+    "prurez": ["Průraz", "náraz zasáhne i druhého v řadě"],
+    "novy_najezd": ["Nový nájezd", "po nárazu odjede a najede znovu"],
+    "palcat": ["Palcát", "po nárazu bojuje palcátem, který zbroj nezastaví"]
+  },
+  "ranks": [
+    {"name": "Panoš", "gear": "kopí a kroužková košile", "xp": 0, "hp": 85, "armor": 3, "melee": 11, "charge": 38},
+    {"name": "Jezdec", "gear": "přilba a barevná čabraka", "xp": 60, "cost": {"wood": 6, "stone": 6}, "hp": 90, "armor": 4, "melee": 11.5, "charge": 41, "skill": "klin"},
+    {"name": "Rytíř", "gear": "hrncová přilba a štít", "xp": 150, "cost": {"wood": 8, "stone": 12}, "hp": 95, "armor": 4, "melee": 12, "charge": 44, "shield": 0.3, "skill": "prurez"},
+    {"name": "Rytíř s korouhví", "gear": "pláty a čelenka na koni", "xp": 300, "cost": {"wood": 8, "stone": 22}, "hp": 100, "armor": 5, "melee": 12.5, "charge": 47, "shield": 0.3, "skill": "novy_najezd"},
+    {"name": "Hejtman", "gear": "plná zbroj jezdce i koně", "xp": 550, "cost": {"wood": 10, "stone": 34}, "hp": 108, "armor": 6, "melee": 13.5, "charge": 51, "shield": 0.35, "skill": "palcat"}
+  ]
+}

@@ -233,3 +233,22 @@ export const arcadeFrom = (rule: HouseStyleRule): number => (rule.rank === 'cast
 export const PORCH_DEEP = 0.36;
 /** Šířka ochozu mezi cimbuřím a střechou. */
 export const GUTTER = 0.16;
+
+/** Jak je ozdobené průčelí městského a pouštního domu. */
+export type Facade = 'risalit' | 'oriel' | 'balcony' | null;
+export function facadeOf(rule: HouseStyleRule, tiles: number, n: number, unit: number): Facade {
+  if (n < 2 || rule.rank !== 'town') return null;
+  const r = hash(unit, 81);
+  if (tiles >= 2 && rule.look === 'town' && r < 0.45) return 'risalit';
+  return r < 0.6 ? 'oriel' : r < 0.8 ? 'balcony' : null;
+}
+
+/** Každé dřevěné a hrázděné patro vystupuje kousek nad ulici; na hradě ne. */
+export function insetsOf(w: World, tiles: [number, number][], rule: HouseStyleRule, top: number): number[] {
+  const light = (k: number): boolean => tiles.every(([x, y]) => w.structureAt(x, y)!.house!.floors.length <= k || !isMasonry(materialAt(w, x, y, k)));
+  let i = rule.inset;
+  return Array.from({ length: top }, (_, k) => {
+    if (k > 0 && rule.rank !== 'castle' && rule.rank !== 'church' && light(k)) i = Math.max(0.08, i - 0.045);
+    return i;
+  });
+}

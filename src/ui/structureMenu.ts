@@ -91,7 +91,7 @@ export class StructureMenu {
       this.box.append(el('label', {}, lane, ` Lávka na vratech${cost}`));
     }
     if (main && isPassage(main)) this.box.append(command(main.open ? 'Zavřít bránu' : 'Otevřít bránu', () => { this.close(); o.toggleGate(); }));
-    if (!s.ruined) this.box.append(command('Poslat sem dělníka', () => { this.close(); o.send(); }));
+    if (!s.ruined) this.box.append(command('Poslat sem vybrané', () => { this.close(); o.send(); }));
   }
 
   /** Nabídka mostu přes údolí: padací díl a mostní věž. */
@@ -120,7 +120,7 @@ export class StructureMenu {
       ...(v.draw < 0 && !tower ? [button('Vložit sem padací díl', () => o.command({ type: 'draw', tile, on: true, free: o.free() }))] : []),
       ...(here ? [button(v.open ? 'Zvednout padací díl' : 'Spustit padací díl', o.toggleGate)] : []),
       ...(v.draw >= 0 ? [button('Nahradit padací díl pevným', () => o.command({ type: 'draw', tile, on: false, free: o.free() }))] : []),
-      ...((here && !v.open) || tower?.open === false ? [] : [button('Poslat sem dělníka', o.send)]));
+      ...((here && !v.open) || tower?.open === false ? [] : [button('Poslat sem vybrané', o.send)]));
     if (!this.pinned) this.box!.querySelector('button')?.focus();
   }
 

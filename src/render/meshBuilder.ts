@@ -98,7 +98,7 @@ export class MeshBuilder {
     this.tri(a, c, d, color);
   }
 
-  /** Kvádr otočený kolem svislé osy. */
+  /** Kvádr otočený kolem svislé osy. Má i spodek: postava ho často vidí zdola. */
   box(cx: number, cz: number, sx: number, sz: number, y0: number, y1: number, color: THREE.Color, angle = 0): void {
     const co = Math.cos(angle);
     const si = Math.sin(angle);
@@ -112,6 +112,7 @@ export class MeshBuilder {
       this.quad(lo[j]!, lo[i]!, hi[i]!, hi[j]!, color);
     }
     this.quad(hi[0], hi[3], hi[2], hi[1], color);
+    this.quad(lo[0], lo[1], lo[2], lo[3], color);
   }
 
   /** Komolý jehlan či hranol s n stranami; r0 dole, r1 nahoře. */
@@ -126,10 +127,17 @@ export class MeshBuilder {
       else this.tri(at(i + 1, r0, y0, 0), at(i, r0, y0, 0), [cx + lean[0], y1, cz + lean[1]], c);
       if (cap && r1 > 1e-6) this.tri(at(i + 1, r1, y1, 1), at(i, r1, y1, 1), [cx + lean[0], y1, cz + lean[1]], c);
     }
+    if (cap && r0 > 1e-6) this.disc(cx, cz, n, r0, y0, color(0), turn);
   }
 
-  /** Větev: tenký jehlan mezi dvěma body; dvě strany dají plochou oboustrannou stuhu. */
-  branch(a: V3, b: V3, r0: number, r1: number, color: THREE.Color, sides = 4): void {
+  /** Spodek hranolu nebo střechy, která přečnívá: mnohoúhelník lícem dolů. */
+  disc(cx: number, cz: number, n: number, r: number, y: number, color: THREE.Color, turn = 0): void {
+    const at = (i: number): V3 => [cx + Math.cos(turn + (i / n) * Math.PI * 2) * r, y, cz + Math.sin(turn + (i / n) * Math.PI * 2) * r];
+    for (let i = 1; i + 1 < n; i++) this.tri(at(0), at(i), at(i + 1), color);
+  }
+
+  /** Větev: tenký jehlan mezi dvěma body; dvě strany dají plochou oboustrannou stuhu. S ends má i čela, třeba uříznuté poleno. */
+  branch(a: V3, b: V3, r0: number, r1: number, color: THREE.Color, sides = 4, ends = false): void {
     const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
     const s = new THREE.Vector3(Math.abs(dir.y) > 0.9 ? 1 : 0, Math.abs(dir.y) > 0.9 ? 0 : 1, 0).cross(dir).normalize();
     const t = new THREE.Vector3().crossVectors(dir, s);
@@ -140,6 +148,7 @@ export class MeshBuilder {
       return [o[0] + s.x * x + t.x * y, o[1] + s.y * x + t.y * y, o[2] + s.z * x + t.z * y];
     };
     for (let i = 0; i < sides; i++) this.quad(at(a, r0, i), at(a, r0, i + 1), at(b, r1, i + 1), at(b, r1, i), color);
+    if (ends) for (let i = 1; i + 1 < sides; i++) { this.tri(at(a, r0, 0), at(a, r0, i + 1), at(a, r0, i), color); this.tri(at(b, r1, 0), at(b, r1, i), at(b, r1, i + 1), color); }
   }
 
   /** Nepravidelný „kámen“ nebo chuchvalec listí: koule s náhodně posunutými vrcholy. */

@@ -12,7 +12,7 @@ export interface ToolInfo { id: ToolId; name: string; key: string; hint: string;
 
 export const TOOLS: ToolInfo[] = [
   { id: 'inspect', name: 'Vybrat', key: 'I', hint: 'Klikni na cokoli na mapě: dům, věž, hradbu, most, pramen, strom, lavičku nebo nábřeží. Ukáže se, co to je, a co na tom jde změnit.', more: 'Klávesa Delete vybranou věc smaže, Esc výběr zruší. Pravé tlačítko dál posílá dělníka.' },
-  { id: 'unit', name: 'Dělník', key: '1', hint: 'Klikni na zem nebo na ochoz a dělník tam dojde, klikni na strom nebo skálu a začne těžit, klikni na dům a vejde dovnitř. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.' },
+  { id: 'unit', name: 'Postavy', key: '1', hint: 'Dělníci, střelci, šermíři, kopiníci a jízda. Klikni na zem, plochou střechu nebo ochoz a postava tam dojde, klikni na strom nebo skálu a dělník začne těžit, klikni na dům a vejde dovnitř. V panelu přepneš na rozmisťování nových. Kliknutím na bránu nebo padací most je otevřeš či zavřeš.', more: 'Klik na postavu vybere celý její oddíl. Tažením myši určíš, kam se oddíl postaví čelem, klik na soupeře znamená útok. Znepřátelené strany na sebe zblízka útočí samy. Jízda poráží střelce a šermíře, kopiníci jízdu, šermíři střelce a střelci kopiníky.' },
   { id: 'house', name: 'Dům', key: '2', hint: 'Klikni na volné místo a postavíš dům, klikni na dům a přidáš podlaží. Tažením vznikne řada; sousední čtverce se spojí samy.' },
   { id: 'door', name: 'Dveře a okna', key: 'O', hint: 'Klikni na zeď domu a dostane tam dveře nebo okna, i v patře. Další klik na stejné místo vystřídá tvar, Alt + klik je zruší. Dům, který má dveře od tebe, si sám žádné další nepřidá. Zazdít se dají i okna.' },
   { id: 'loggia', name: 'Lodžie', key: 'N', hint: 'Klikni na blok domu, nad kterým je patro. Zeď zmizí a vznikne balkon dovnitř.', more: 'Patro nad lodžií ponesou podpěry. Dalším kliknutím se zase zazdí, nebo dostane jiný tvar, když jsi ho mezitím změnil.' },
@@ -129,6 +129,15 @@ export interface ToolSettings {
   houseBig: boolean;
   /** Mazat jen vybavení, ploty a pole; stavby, stromy a dlažba zůstanou. */
   eraseClutter: boolean;
+  /** Klik vede vybrané postavy, nebo staví nové. */
+  unitMode: 'lead' | 'place';
+  unitKind: string;
+  /** Ke které straně patří nově postavené postavy, jakou mají úroveň a jestli jich vznikne celý oddíl. */
+  unitSide: number;
+  unitRank: number;
+  unitSquad: boolean;
+  /** Další klik pošle vybrané na ústup. */
+  unitRun: boolean;
   /** Výběr mění celý úsek hradby, nábřeží nebo pole, ne jen jeden čtverec. */
   wholePart: boolean;
   /** Kde z dlažby vznikne nábřeží, a jeho úroveň; null = podle břehu. */

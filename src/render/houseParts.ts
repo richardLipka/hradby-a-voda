@@ -62,7 +62,12 @@ export const spot = (s: Seg, u: number, y: number, off = 0): V3 => {
   const [nx, nz] = SIDES[s.d]!;
   return [s.a[0] + nz * u + nx * off, y, s.a[1] - nx * u + nz * off];
 };
+/** Plocha na zdi, o off před lícem. Na nároží přesáhne o stejný kus, aby se potkala s plochou za rohem a nezůstala mezi nimi škvíra. */
 export const panel = (m: MeshBuilder, s: Seg, u0: number, u1: number, y0: number, y1: number, off: number, c: THREE.Color): void => {
+  if (off > 0 && off < 0.03) {
+    if (s.ends[0] && Math.abs(u0) < 1e-6) u0 = -off;
+    if (s.ends[1] && Math.abs(u1 - s.len) < 1e-6) u1 = s.len + off;
+  }
   m.quad(spot(s, u0, y0, off), spot(s, u1, y0, off), spot(s, u1, y1, off), spot(s, u0, y1, off), c);
 };
 /** Kvádr na zdi; o0 a o1 jsou vzdálenosti před lícem. */
@@ -617,6 +622,9 @@ export function arcade(m: MeshBuilder, w: World, s: Seg, e: ArcadeEnds, y0: numb
   if (!o.last) return;
   arcadePlate(m, s, e, D + 0.03, top + 0.03, y0 + h - 0.015, o.roof);
   arcadePlate(m, s, e, D + 0.03, top + 0.015, y0 + h - 0.04, tint(o.roof, 0.6), false);
+  // Čelo okapu mezi střechou a podhledem.
+  const lip = (i: 0 | 1, y: number): V3 => spot(s, e.back[i] + ((e.edge[i] - e.back[i]) * (D + 0.03)) / D, y, D + 0.03);
+  m.quad(lip(0, top + 0.015), lip(1, top + 0.015), lip(1, top + 0.03), lip(0, top + 0.03), tint(o.roof, 0.75));
   for (const i of [0, 1] as const) {
     if (!e.cap[i]) continue;
     const u = (off: number): number => e.back[i] + ((e.edge[i] - e.back[i]) * off) / D;
@@ -654,6 +662,7 @@ export function oriel(m: MeshBuilder, s: Seg, y0: number, h: number, floors: num
   // Stříška na tři strany.
   const [a, b, t0, t1] = [spot(s, u0 - 0.02, hi, D + 0.025), spot(s, u1 + 0.02, hi, D + 0.025), spot(s, u0 + 0.05, hi + 0.1, 0), spot(s, u1 - 0.05, hi + 0.1, 0)];
   m.quad(a, b, t1, t0, roof);
+  m.quad(spot(s, u0 - 0.02, hi, 0), spot(s, u1 + 0.02, hi, 0), b, a, tint(roof, 0.55));
   m.tri(b, spot(s, u1 + 0.02, hi, 0), t1, roof);
   m.tri(spot(s, u0 - 0.02, hi, 0), a, t0, roof);
 }

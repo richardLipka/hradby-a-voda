@@ -1,3 +1,6 @@
+import { Army, NO_RIDE, type ArmySave, type Order, type SoldierNote } from './army/army';
+import { SQUAD } from './army/squads';
+import { worldField } from './army/worldField';
 import { DEFAULT_MOSAIC, MAX_MOSAICS, type Mosaic, mosaicOf, sameMosaic } from './mosaic';
 import {
   DIRS, DX, LEVEL_H, MAX_LEVEL, MAX_TREES, MIN_LEVEL, MAX_WALK_STEP, OUTER_LEVEL, SEA_LEVEL, SUB, TICKS_PER_SECOND, WATER_SUBSTEPS,
@@ -10,7 +13,7 @@ import { centerItem, CENTER, type ClutterKinds, clutterProblem, edgeAt, edgeKey,
 import { type Area, furnish, type FurnishWish } from './furnish';
 import { type Basin, drain, dryOut, type Pool, poolAt, pour, resetBalance } from './lakes';
 import { Rng } from './rng';
-import { evaporationAt, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
+import { evaporationAt, gathers, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
 import { along, bridgeAt, bridgeDir, endToward, spanOf } from './bridges';
 import { type Merlon, MERLONS, BATTLEMENT, HEIGHTS, wallExtras, canRoof, riseOf, stepsOnto, isFort, isRound, arm, bankDoor, bankTower, towerCorner, towerGap, costOf, crest, crestMiddle, footprint, DOOR_AUTO, DOOR_NONE, gateSize, groundDoor, groupBase, hasWalk, isPassage, isTower, links, structure, towerTop, walkHeight, isGateSide, isWaterGate, walkwayCost, WATER_GATE, WIDE_WATER_GATE, waterGateTop, type WallSpec } from './walls';
 import {
@@ -18,8 +21,8 @@ import {
   houseOnSpan, housesOnSlice, type Viaduct, wallOnSpan,
 } from './viaducts';
 import { hash } from './hash';
-import { postsAt } from './posts';
-import { type Home, homeAt, peopleIn, spotOf, type Stay, threshold } from './homes';
+import { choosePost, fits, type Floor, postsAt, takes } from './posts';
+import { type Home, homeAt, peopleIn, roofAt, roofSteps, spotOf, type Stay, threshold } from './homes';
 import { type Eaves, HOUSE_FLAGS, type CutExtra, type CutLook, cutAt, cutProblem, inBody, churchBody, type Door, type DoorKind, doorProblem, shapesOf, waysOf, exitsOf, floorCost, NO_PLASTER, passages, floorProblem, type HouseTile, houseCovers, houseHeight, houseTile, joinHouse, leanOf, SIDES, unitBase, unitTiles, wallMeetsHouse } from './houses';
 import { fillGap, gapOf, type Stair, stairHeight, stairOf } from './stairs';
 import { baseOf, edgeOf, pierAt } from './edges';
@@ -82,7 +85,7 @@ export interface Lake { x: number; y: number; level: number }
 export const TO_RIM = -99;
 export type Job = { type: 'idle' } | { type: 'move' } | { type: 'gather'; x: number; y: number; what: 'tree' | 'rock'; timer: number }
   /** Jde do domu, který stojí na čtverci tile. */
-  | { type: 'enter'; tile: number };
+  | { type: 'enter'; tile: number; /** Na které místo domu ho hráč staví, viz homes.ts. */ spot?: number };
 export interface Unit {
   id: number;
   kind: string;
@@ -91,23 +94,29 @@ export interface Unit {
   heading: [number, number];
   /** Zbývající uzly cesty: index čtverce, na ochozu zvětšený o počet čtverců mapy. */
   path: number[];
-  /** Stojí na ochozu nebo ve věži. */
+  /** Stojí na ochozu, ve věži nebo na střeše. */
   up?: boolean;
+  /** Je na ploché střeše domu. */
+  roof?: boolean;
   job: Job;
   working: boolean;
   /** Je v domě: uvnitř, na střeše, v lodžii nebo v arkádě. */
   home?: Stay;
   /** Které místo na ochozu má (viz posts.ts), −1 = žádné nezbylo. */
   post?: number;
+  /** Které místo má podle oddílu zabrat, až dojde. */
+  seat?: number;
 }
 
 /** Příznaky řezu čtverce nad čtyřmi bity pravoúhlých ramen: vede jím šikmá hradba, nebo se jí jen dotýká rohem. */
 const SLANTED = 16;
 const BESIDE = 32;
 /** Kolik dělníků nejvýš může být na mapě. */
-export const MAX_UNITS = 60;
+export const MAX_UNITS = 150;
 /** Jak dlouho v tikách je člověk uvnitř domu, než někam vyjde. */
 export const INDOORS = 60;
+/** Jak dlouho v tikách trvá cesta domem mezi dveřmi a střechou. */
+export const STAIRWELL = 30;
 /** Rohy čtverce v pořadí SZ, SV, JV, JZ: posun bodu a směr od středu. */
 const CORNER_AT = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
 const CORNER_DIR = [5, 7, 1, 3];
@@ -196,11 +205,20 @@ export type Command =
   | { type: 'refill'; empty: boolean }
   | { type: 'erase'; tiles: number[]; /** Dům zbourat celý, jinak se strhne jen horní podlaží. */ whole?: boolean; /** Jen vybavení, ploty a pole, i na hradbách. */ clutterOnly?: boolean }
   /** Pošle postavu do domu, nebo ji z něj vyvede před dveře. */
-  | { type: 'enter'; unit: number; tile: number }
+  /** Do domu; spot = místo na balkoně, v lodžii či arkádě, kde má zůstat stát. */
+  | { type: 'enter'; unit: number; tile: number; spot?: number }
   | { type: 'leave'; unit: number }
+  | { type: 'dismiss'; units: number[] }
+  /** Postavy přejdou k jiné straně. */
+  | { type: 'side'; units: number[]; side: number }
   /** Přivede nového dělníka co nejblíž k místu. */
-  | { type: 'recruit'; x: number; y: number; kind?: string }
-  | { type: 'move'; unit: number; x: number; y: number; up?: boolean }
+  /** Bez place na nejbližší volnou zem; jinak přesně na čtverec v daném patře, nebo na místo v domě. */
+  | { type: 'recruit'; x: number; y: number; kind?: string; side?: number; /** Úroveň od 1. */ rank?: number; /** Postaví rovnou celý oddíl. */ squad?: boolean; place?: { floor: Floor; spot?: number } }
+  /** Rozkaz oddílu nebo skupině, viz army.ts. */
+  | { type: 'order'; units: number[]; order: Order }
+  /** Společný pochod; node je čtverec a jeho patro jako v cestě, facing úhel, kam se pak postaví čelem. */
+  | { type: 'march'; units: number[]; node: number; facing?: number; run?: boolean }
+  | { type: 'move'; unit: number; x: number; y: number; up?: boolean; roof?: boolean }
   | { type: 'gather'; unit: number; tile: number };
 
 export interface LaidMosaic { design: Mosaic; tiles: number[] }
@@ -262,7 +280,7 @@ export interface MapFile {
   forest?: { x: number; y: number; count: number; species: string[]; dense?: boolean; size?: [number, number] }[];
   trees?: { x: number; y: number; tree: Tree }[];
   rocks?: { x: number; y: number; amount: number }[];
-  units?: { kind: string; x: number; y: number }[];
+  units?: { kind: string; x: number; y: number; /** Na ochozu nebo na střeše. */ floor?: Floor; /** Místo v domě, kde stojí. */ spot?: number; /** Strana, když není první, a životy zraněného. */ side?: number; hp?: number }[];
 }
 
 export interface SaveFile {
@@ -295,6 +313,8 @@ export interface SaveFile {
   sources: Source[];
   lakes?: Lake[];
   units: Unit[];
+  /** Strany a životy; starší hry je nemají. */
+  army?: ArmySave;
   nextUnit: number;
   water: { depth: string; px: string; py: string; initial: number; added: number; drained: number; moisture?: string; rained?: number; evaporated?: number; percolated?: number; fromSea?: number };
 }
@@ -304,7 +324,7 @@ export interface Mark {
   levels: Int8Array; soils: Uint8Array; roads: Uint8Array; inlay: Uint8Array; quays: Int8Array; fields: Uint8Array; rocks: Int32Array;
   mosaics: Mosaic[]; clutter: [number, string][]; fences: [number, string][]; stairFeet: [number, number][];
   soilRules: Rules['soils']; wallRules: Rules['walls']; soilIds: string[]; climate: Climate; fire: FireState | null;
-  structures: (Structure | null)[]; viaducts: Viaduct[]; trees: Tree[][]; sources: Source[]; lakes: Lake[]; poured: number; units: Unit[]; paid: Record<string, number>;
+  structures: (Structure | null)[]; viaducts: Viaduct[]; trees: Tree[][]; sources: Source[]; lakes: Lake[]; poured: number; units: Unit[]; army: ArmySave; paid: Record<string, number>;
   water: { depth: Float32Array; moisture: Float32Array; sums: number[] };
 }
 const SUMS = ['initial', 'added', 'drained', 'fromSea', 'rained', 'evaporated', 'percolated'] as const;
@@ -359,6 +379,8 @@ export class World {
   /** Kolikrát hráč vodu napustil nebo vypustil; podle toho Zpět pozná, že má vrátit i ji. */
   private poured = 0;
   units: Unit[] = [];
+  /** Strany, životy a držení budov, společné s křivou sítí. */
+  readonly army = new Army<Unit>(worldField(this), () => this.rules);
   stock: Record<string, number> = {};
   readonly water: Water;
   /** Vyšlapaný sníh po buňkách vody: 0 = netknutý, 1 = udusaný až na zem. */
@@ -436,7 +458,9 @@ export class World {
     for (const u of map.units ?? []) {
       this.units.push({
         id: this.nextUnit++, kind: u.kind, x: u.x + 0.5, y: u.y + 0.5, heading: [0, 1], path: [], job: { type: 'idle' }, working: false,
+        ...(u.floor ? { up: true } : {}), ...(u.floor === 2 ? { roof: true } : {}), ...(u.spot === undefined ? {} : { home: { tile: this.tile(u.x, u.y), spot: u.spot, until: 0, kept: true } }),
       });
+      this.army.enlist(this.units.at(-1)!, u);
     }
     this.refreshBed(0, 0, this.w - 1, this.h - 1);
     this.dropLoose(0, 0, this.w - 1, this.h - 1);
@@ -1551,6 +1575,7 @@ export class World {
     const up = node >= tiles;
     const x = (node % tiles) % this.w;
     const y = Math.floor((node % tiles) / this.w);
+    if (node >= 2 * tiles) { roofSteps(this, x, y, (i, j, cost) => visit(2 * tiles + this.tile(i, j), cost)); return; }
     if (!up) {
       for (const [d, [dx, dy]] of DIRS.entries()) {
         const ahead = this.viaductAt(x, y) ? null : this.viaductAt(x + dx, y + dy);
@@ -1675,6 +1700,7 @@ export class World {
 
   /** Výška nohou jednotky; kdo ve věži zůstane stát, vyjde až nahoru. */
   unitHeight(u: Unit, x = u.x, y = u.y): number {
+    if (u.roof && !u.home) { const h = roofAt(this, Math.floor(x), Math.floor(y)); if (h !== null) return h; }
     if (u.home) return spotOf(this, u.home)?.h ?? unitBase(this, u.home.tile % this.w, Math.floor(u.home.tile / this.w));
     const stairs = climbSpot(this, x, y);
     if (stairs) return stairs.h;
@@ -2318,17 +2344,24 @@ export class World {
         const [x, y] = [c.tile % this.w, Math.floor(c.tile / this.w)];
         const home = homeAt(this, x, y);
         const say = (text: string): void => { this.events.push({ tile: c.tile, text }); };
+        if (this.rules.units[u.kind]!.mounted) { say(NO_RIDE); break; }
         if (!home) { say(this.structures[c.tile]?.type === 'house' ? 'V troskách se bydlet nedá.' : 'Tady žádný dům nestojí.'); break; }
-        if (u.home && this.homeOf(u) === home) break;
-        if (peopleIn(this, home).length >= home.capacity) { say(`Dům je plný, vejde se do něj ${home.capacity} lidí.`); break; }
+        const spot = c.spot === undefined ? null : this.freeSpot(home, c.spot, u);
+        // Z oddílu si na lodžii stoupnou, kolik se jich vejde, ostatní zůstanou uvnitř.
+        if (c.spot !== undefined && spot === null && !this.army.squadOf(u.id)) { say('Na tomhle místě už někdo stojí.'); break; }
+        if (u.home && this.homeOf(u) === home) { u.path = []; if (spot !== null) this.standAt(u, home, spot); break; }
+        if (this.isFull(home, u)) { say(`Dům je plný, vejde se do něj ${home.capacity} lidí.`); break; }
         const goals = new Set(this.entries(home, this.rules.units[u.kind]!.maxWade).map((e) => e.node));
+        if (u.roof) for (const t of home.hatches) goals.add(t + 2 * this.w * this.h);
         if (goals.size === 0) { say('Do domu se teď nedá vejít, dveře nemá nebo k nim nevede cesta.'); break; }
         const path = this.route(u, (n) => goals.has(n), x, y);
         if (!path) { say('K domu se nedá dojít.'); break; }
         this.goOut(u, path);
-        u.job = { type: 'enter', tile: c.tile };
+        u.job = { type: 'enter', tile: c.tile, ...(spot === null ? {} : { spot }) };
         break;
       }
+      case 'dismiss': this.units = this.units.filter((u) => !c.units.includes(u.id)); break;
+      case 'side': for (const u of this.units) if (c.units.includes(u.id)) this.army.setSide(u, c.side); break;
       case 'leave': {
         const u = this.units.find((v) => v.id === c.unit);
         if (!u?.home) break;
@@ -2343,7 +2376,23 @@ export class World {
         const kind = c.kind ?? Object.keys(this.rules.units)[0]!;
         const rule = this.rules.units[kind];
         if (!rule) break;
-        if (this.units.length >= MAX_UNITS) { this.events.push({ tile: this.tile(c.x, c.y), text: `Víc než ${MAX_UNITS} dělníků na mapě být nemůže.` }); break; }
+        if (this.units.length >= MAX_UNITS) { this.events.push({ tile: this.tile(c.x, c.y), text: `Víc než ${MAX_UNITS} lidí na mapě být nemůže.` }); break; }
+        const n = this.units.length;
+        const note: SoldierNote = { ...(c.side === undefined ? {} : { side: c.side }), ...(c.rank === undefined ? {} : { rank: c.rank }) };
+        const sign = (): void => { if (this.units.length > n) this.army.enlist(this.units.at(-1)!, note); };
+        if (c.place) {
+          const men = c.squad && rule.ranks ? Math.min(SQUAD, MAX_UNITS - n) : 1;
+          for (let i = 0; i < men; i++) {
+            const [before, said] = [this.units.length, this.events.length];
+            this.settle(kind, Math.floor(c.x), Math.floor(c.y), c.place, note);
+            if (this.units.length > before) continue;
+            // Kolik se jich vejde, tolik jich je.
+            if (i > 0) this.events.length = said;
+            break;
+          }
+          if (this.units.length > n + 1) this.army.order(this.units.slice(n).map((u) => u.id), { do: 'form' });
+          break;
+        }
         let best: [number, number] | null = null;
         let least = Infinity;
         for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
@@ -2351,15 +2400,32 @@ export class World {
           if (far < least && this.walkable(x, y, rule.maxWade)) { least = far; best = [x, y]; }
         }
         if (best) this.units.push({ id: this.nextUnit++, kind, x: best[0] + 0.5, y: best[1] + 0.5, heading: [0, 1], path: [], job: { type: 'idle' }, working: false });
+        sign();
+        break;
+      }
+      case 'order': {
+        const why = this.army.order(c.units, c.order, (cost) => {
+          // Výstroj není stavba, krok zpět ji nevrací, proto se nepočítá mezi zaplacené.
+          if (Object.entries(cost).some(([r, n]) => (this.stock[r] ?? 0) < n)) return false;
+          for (const [r, n] of Object.entries(cost)) this.stock[r]! -= n;
+          return true;
+        });
+        if (why) this.events.push({ tile: -1, text: why });
+        break;
+      }
+      case 'march': {
+        const why = this.army.march(c.units, c.node, c.facing ?? null, c.run ?? false);
+        if (why) this.events.push({ tile: c.node % (this.w * this.h), text: why });
         break;
       }
       case 'move': {
         const u = this.units.find((v) => v.id === c.unit);
         if (!u) break;
-        const wish = this.tile(c.x, c.y) + (c.up ? this.w * this.h : 0);
-        // Na plném ochozu se postaví na nejbližší volné místo vedle.
-        const goal = c.up ? this.freePost(u, wish) : wish;
-        if (goal === null) { this.events.push({ tile: this.tile(c.x, c.y), text: 'Na ochozu už není místo.' }); break; }
+        const wish = this.tile(c.x, c.y) + (c.roof ? 2 : c.up ? 1 : 0) * this.w * this.h;
+        if (!this.rides(u.kind, wish)) { this.events.push({ tile: this.tile(c.x, c.y), text: NO_RIDE }); break; }
+        // Na plném čtverci nebo ochozu se postaví na nejbližší volné místo vedle.
+        const goal = this.freePost(u, wish);
+        if (goal === null) { this.events.push({ tile: this.tile(c.x, c.y), text: c.roof ? 'Na střeše už není místo.' : 'Na ochozu už není místo.' }); break; }
         const path = this.route(u, (n) => n === goal, goal % this.w, Math.floor((goal % (this.w * this.h)) / this.w));
         u.working = false;
         if (path) { this.goOut(u, path); u.job = { type: 'move' }; } else this.events.push({ tile: this.tile(c.x, c.y), text: 'Tam se nedá dojít.' });
@@ -2369,6 +2435,7 @@ export class World {
         const u = this.units.find((v) => v.id === c.unit);
         if (!u) break;
         const what = this.rocks[c.tile]! > 0 ? 'rock' : 'tree';
+        if (!gathers(this.rules.units[u.kind]!)) { this.events.push({ tile: c.tile, text: `${this.rules.units[u.kind]!.name} netěží, pošli tam dělníka.` }); break; }
         if (what === 'tree' && !this.hasWood(c.tile)) break;
         if (!this.startGather(u, c.tile, what)) this.events.push({ tile: c.tile, text: 'K surovině se nedá dojít.' });
         break;
@@ -2436,10 +2503,18 @@ export class World {
     }
   }
 
-  private route(u: Unit, goal: (node: number) => boolean, gx: number, gy: number): number[] | null {
+  route(u: Unit, goal: (node: number) => boolean, gx: number, gy: number): number[] | null {
     const wade = this.rules.units[u.kind]!.maxWade;
-    const start = this.tile(Math.floor(u.x), Math.floor(u.y)) + (u.up ? this.w * this.h : 0);
-    const from = (node: number): number[] | null => findPath(this.w, this.h, node, goal, gx, gy, (n, visit) => this.steps(n, wade, visit));
+    const start = this.nodeOf(u);
+    const roofs = 2 * this.w * this.h;
+    // Domem se jde jen na jeho střechu a z ní, nikdy skrz.
+    const [here, there] = [u.roof ? homeAt(this, Math.floor(u.x), Math.floor(u.y)) : this.homeOf(u), homeAt(this, gx, Math.floor(gy))];
+    const climbs = new Map<number, number[]>();
+    for (const h of new Set([here, there])) if (h) {
+      const doors = this.entries(h, wade).map((e) => e.node);
+      for (const t of h.hatches) { climbs.set(roofs + t, doors); if (h === there) for (const n of doors) climbs.set(n, [...(climbs.get(n) ?? []), roofs + t]); }
+    }
+    const from = (node: number): number[] | null => findPath(this.w, this.h, node, goal, gx, gy, this.rules.units[u.kind]!.mounted ? (n, visit) => this.steps(n, wade, (k, cost) => { if (this.rides(u.kind, k)) visit(k, cost); }) : (n, visit) => { this.steps(n, wade, visit); for (const c of climbs.get(n) ?? []) visit(c, 4); });
     // Z domu se vychází kterýmikoli dveřmi, rozhodne nejkratší cesta. Kdo stojí na prahu, je na tom stejně.
     const home = this.homeOf(u) ?? (u.up || this.walkable(Math.floor(u.x), Math.floor(u.y), wade) ? null : homeAt(this, Math.floor(u.x), Math.floor(u.y)));
     if (!home) return from(start);
@@ -2448,9 +2523,85 @@ export class World {
       const rest = from(e.node);
       if (rest && (!best || rest.length + 1 < best.length)) best = [e.node, ...rest];
     }
+    for (const t of home.hatches) {
+      const rest = from(roofs + t);
+      if (rest && (!best || rest.length + 1 < best.length)) best = [roofs + t, ...rest];
+    }
     return best;
   }
 
+  /** Smí druh postavy do uzlu? Jezdec jen na zem a na mosty. */
+  rides(kind: string, node: number): boolean {
+    const tiles = this.w * this.h;
+    if (!this.rules.units[kind]!.mounted || node < tiles) return true;
+    const [x, y] = [(node % tiles) % this.w, Math.floor((node % tiles) / this.w)];
+    const s = this.structureAt(x, y);
+    return node < 2 * tiles && (s ? s.type === 'bridge' : this.viaductAt(x, y) !== null);
+  }
+  /** Uzel cesty, ve kterém postava stojí. */
+  nodeOf(u: Unit): number { return this.tile(Math.floor(u.x), Math.floor(u.y)) + (u.roof ? 2 : u.up ? 1 : 0) * this.w * this.h; }
+  /** Dá se v uzlu stát? */
+  private stands(node: number, wade: number): boolean {
+    const tiles = this.w * this.h;
+    const [x, y] = [(node % tiles) % this.w, Math.floor((node % tiles) / this.w)];
+    return node >= 2 * tiles ? roofAt(this, x, y) !== null : node >= tiles ? this.hasUp(x, y) : this.walkable(x, y, wade);
+  }
+  /** Kde na čtverci střechy je poklop: v rohu místa mezi řadami. */
+  private onHatch(u: Unit, node: number): void {
+    const t = node % (this.w * this.h);
+    [u.x, u.y] = [(t % this.w) + 0.5, Math.floor(t / this.w) + 0.5];
+    u.up = u.roof = true;
+  }
+  /** Volné místo v domě nejblíž tomu, na které se kliklo; kdo tam jen odpočívá, ustoupí. */
+  private freeSpot(home: Home, spot: number, u: Unit | null): number | null {
+    const want = home.spots[spot];
+    if (!want) return null;
+    const taken = new Set(this.units.filter((o) => o !== u).flatMap((o) => (o.home?.kept && this.homeOf(o) === home ? [o.home.spot] : o.job.type === 'enter' && o.job.spot !== undefined && home.tiles.some(([x, y]) => this.tile(x, y) === (o.job as { tile: number }).tile) ? [o.job.spot] : [])));
+    const near = home.spots.map((s, i): [number, number] => [s.kind === want.kind && Math.abs(s.h - want.h) < 0.05 ? Math.hypot(s.x - want.x, s.y - want.y) : Infinity, i]).filter(([d, i]) => d < 0.6 && !taken.has(i)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    return near[0]?.[1] ?? null;
+  }
+  /** Postaví člověka v domě na místo, kde zůstane. */
+  private standAt(u: Unit, home: Home, spot: number): void {
+    for (const o of peopleIn(this, home)) if (o !== u && o.home!.spot === spot) { o.home!.spot = -1; o.home!.until = this.tick + INDOORS; }
+    u.home = { tile: this.tile(...home.tiles[0]!), spot, until: this.tick, kept: true };
+    u.job = { type: 'idle' };
+    u.path = [];
+    this.stayHome(u, u.home);
+  }
+  /** Postaví nového člověka rovnou na čtverec, na ochoz, na střechu nebo na místo v domě. */
+  private settle(kind: string, x: number, y: number, place: { floor: Floor; spot?: number }, note: SoldierNote): void {
+    if (!this.isLand(x, y)) return;
+    const t = this.tile(x, y);
+    const say = (text: string): void => { this.events.push({ tile: t, text }); };
+    const { maxWade } = this.rules.units[kind]!;
+    const u: Unit = { id: this.nextUnit, kind, x: x + 0.5, y: y + 0.5, heading: [0, 1], path: [], job: { type: 'idle' }, working: false };
+    if (place.spot !== undefined ? this.rules.units[kind]!.mounted : !this.rides(kind, t + place.floor * this.w * this.h)) { say(NO_RIDE); return; }
+    this.army.enlist(u, note);
+    if (place.spot !== undefined) {
+      const home = homeAt(this, x, y);
+      if (!home) return;
+      const spot = this.freeSpot(home, place.spot, null);
+      if (spot === null) { say('Na tomhle místě už někdo stojí.'); return; }
+      if (this.isFull(home, u)) { say(`Dům je plný, vejde se do něj ${home.capacity} lidí.`); return; }
+      this.units.push(u);
+      this.standAt(u, home, spot);
+    } else {
+      const wish = t + place.floor * this.w * this.h;
+      if (!this.stands(wish, maxWade)) { say('Tady se nedá stát.'); return; }
+      if (place.floor > 0) u.up = true;
+      if (place.floor === 2) u.roof = true;
+      const goal = this.freePost(u, wish);
+      if (goal === null) { say('Tady už není místo.'); return; }
+      const n = goal % (this.w * this.h);
+      [u.x, u.y] = [(n % this.w) + 0.5, Math.floor(n / this.w) + 0.5];
+      this.units.push(u);
+      this.takePost(u, 9);
+    }
+    this.nextUnit++;
+  }
+
+  /** Je dům plný vlastních lidí? Soupeři místo nebrání, do obsazeného domu se dá vtrhnout. */
+  private isFull(home: Home, u: Unit): boolean { return peopleIn(this, home).filter((o) => o !== u && this.army.side(o) === this.army.side(u)).length >= home.capacity; }
   /** Dům, ve kterém postava je. */
   homeOf(u: Unit): Home | null { return u.home ? homeAt(this, u.home.tile % this.w, Math.floor(u.home.tile / this.w)) : null; }
 
@@ -2471,12 +2622,35 @@ export class World {
   }
 
   /** Vyvede postavu z domu na práh dveří, kterými cesta začíná. */
+  /** Pošle člena oddílu po cestě a určí mu místo v cíli. Kdo na místě už stojí, jen přejde. */
+  send(u: Unit, path: number[], seat: number | undefined): void {
+    this.goOut(u, path);
+    u.job = path.length > 0 || u.home ? { type: 'move' } : { type: 'idle' };
+    delete u.post;
+    if (seat !== undefined) u.seat = seat;
+  }
+  /** Je v uzlu dost místa, aby šli lidé vedle sebe? Na ochozu, na mostě a ve dveřích ne. */
+  roomy(node: number): boolean {
+    const tiles = this.w * this.h;
+    if (node >= tiles) return node >= 2 * tiles;
+    const [x, y] = [node % this.w, Math.floor(node / this.w)];
+    return !this.structures[node] && this.over[node] === 0 && this.viaductAt(x, y) === null && this.bevels[node] === 0 && !climbSpot(this, x + 0.5, y + 0.5) && !this.stairs.has(node);
+  }
+  /** Zápalný šíp zapálí, co je v místě dopadu; co nehoří, zůstane. */
+  catchFire(x: number, y: number): void {
+    const [i, j] = [Math.floor(x), Math.floor(y)];
+    if (this.isLand(i, j) && this.kindle().ignite(this.tile(i, j)) === null) this.rev.fire++;
+  }
   private goOut(u: Unit, path: number[]): void {
+    delete u.seat;
     u.path = path;
     u.working = false;
     const home = this.homeOf(u);
+    // Na střechu se jde domem po schodech; u.home zůstane, dokud nevyleze poklopem.
+    if (home && path[0]! >= 2 * this.w * this.h) { u.home = { tile: u.home!.tile, spot: -1, until: this.tick + STAIRWELL }; return; }
     delete u.home;
     if (!home) return;
+    delete u.roof;
     const e = this.entries(home, this.rules.units[u.kind]!.maxWade).find((o) => o.node === path[0]);
     if (e?.door) { [u.x, u.y] = threshold(this, e.door); u.up = false; return; }
     const t = path[0]! % (this.w * this.h);
@@ -2489,7 +2663,8 @@ export class World {
   /** Došel k domu: přejde práh a zůstane uvnitř, když je ještě místo. */
   private comeIn(u: Unit, tile: number, go: number): void {
     const home = homeAt(this, tile % this.w, Math.floor(tile / this.w));
-    const full = home !== null && peopleIn(this, home).length >= home.capacity;
+    const spot = u.job.type === 'enter' ? u.job.spot : undefined;
+    const full = home !== null && this.isFull(home, u);
     if (!home || full) {
       u.job = { type: 'idle' };
       this.events.push({ tile, text: home ? 'Dům se mezitím zaplnil.' : 'Dům už tu nestojí.' });
@@ -2499,7 +2674,7 @@ export class World {
       return;
     }
     const near = home.doors.map((e) => threshold(this, e)).sort((a, b) => Math.hypot(a[0] - u.x, a[1] - u.y) - Math.hypot(b[0] - u.x, b[1] - u.y))[0];
-    const far = near && !u.up ? Math.hypot(near[0] - u.x, near[1] - u.y) : near && this.viaductAt(Math.floor(u.x), Math.floor(u.y)) ? Math.hypot(near[0] - u.x, near[1] - u.y) : 0;
+    const far = u.roof ? 0 : near && !u.up ? Math.hypot(near[0] - u.x, near[1] - u.y) : near && this.viaductAt(Math.floor(u.x), Math.floor(u.y)) ? Math.hypot(near[0] - u.x, near[1] - u.y) : 0;
     if (near && far > go) {
       u.heading = [(near[0] - u.x) / far, (near[1] - u.y) / far];
       u.x += u.heading[0] * go;
@@ -2507,20 +2682,34 @@ export class World {
       return;
     }
     u.up = false;
+    delete u.roof;
+    delete u.post;
     u.job = { type: 'idle' };
     u.home = { tile, spot: -1, until: this.tick + INDOORS };
+    const kept = spot === undefined ? null : this.freeSpot(home, spot, u);
+    if (kept !== null) this.standAt(u, home, kept);
   }
 
   /** V domě se střídá chvíle uvnitř s pobytem na střeše, v lodžii nebo v arkádě. Každé místo má jen jednoho člověka. */
   private stayHome(u: Unit, stay: Stay): void {
     const home = homeAt(this, stay.tile % this.w, Math.floor(stay.tile / this.w));
     if (!home) { delete u.home; return; }
-    if (stay.spot >= home.spots.length) { stay.spot = -1; stay.until = this.tick + INDOORS; }
-    if (this.tick >= stay.until) {
+    if (u.path.length > 0) {
+      if (this.tick < stay.until) return;
+      const next = u.path[0]!;
+      if (next < 2 * this.w * this.h) { this.goOut(u, u.path); return; }
+      delete u.home;
+      if (this.stands(next, 0)) this.onHatch(u, next); else { u.path = []; u.job = { type: 'idle' }; u.home = { ...stay, spot: -1, until: this.tick + INDOORS }; }
+      return;
+    }
+    if (stay.spot >= home.spots.length) { stay.spot = -1; stay.until = this.tick + INDOORS; delete stay.kept; }
+    if (this.tick >= stay.until && !stay.kept) {
       const last = stay.spot;
       if (last >= 0) { stay.spot = -1; stay.until = this.tick + INDOORS; } else {
         const taken = new Set(peopleIn(this, home).map((o) => o.home!.spot));
-        const free = home.spots.map((_, i) => i).filter((i) => !taken.has(i));
+        // Na čtverci střechy, který obsadili lidé postavení hráčem, už nikdo neodpočívá.
+        const held = new Set(this.units.flatMap((o) => (o.roof && !o.home ? [this.tile(Math.floor(o.x), Math.floor(o.y))] : [])));
+        const free = home.spots.map((_, i) => i).filter((i) => !taken.has(i) && !(home.spots[i]!.kind === 'strecha' && held.has(this.tile(Math.floor(home.spots[i]!.x), Math.floor(home.spots[i]!.y)))));
         const luck = (n: number): number => hash(u.id, this.tick % 1e6, n);
         if (free.length > 0) stay.spot = free[Math.floor(luck(1) * free.length)]!;
         stay.until = this.tick + Math.round((15 + 25 * luck(2)) * TICKS_PER_SECOND);
@@ -2568,6 +2757,7 @@ export class World {
       this.stepUnit(u, dt);
       this.tread(u, from);
     }
+    if (this.army.step(dt)) this.units = this.units.filter((u) => !this.army.fallen(u.id));
     this.refreshStairs();
     if (this.fire && this.tick % FIRE_TICKS === 0) this.fire.step(FIRE_TICKS * dt, fireWeather(climate));
     if (this.tick % 30 === 10) this.updateShores();
@@ -2721,45 +2911,51 @@ export class World {
     return ok;
   }
 
-  /** Nejbližší uzel ochozu od uzlu from, kde na postavu zbývá místo; počítají se i ti, kdo tam teprve jdou. */
+  /** Nejbližší uzel stejného patra od uzlu from, kde na postavu zbývá místo; počítají se i ti, kdo tam teprve jdou. */
   private freePost(u: Unit, from: number): number | null {
     const tiles = this.w * this.h;
     const count = new Map<number, number>();
     for (const o of this.units) {
-      if (o === u || o.home) continue;
-      const end = o.path.length > 0 ? o.path[o.path.length - 1]! : this.tile(Math.floor(o.x), Math.floor(o.y)) + (o.up ? tiles : 0);
-      count.set(end, (count.get(end) ?? 0) + 1);
+      if (o === u || o.home || this.army.side(o) !== this.army.side(u)) continue;
+      if (o.job.type === 'gather' || o.job.type === 'enter') continue;
+      const end = o.path.length > 0 ? o.path[o.path.length - 1]! : this.nodeOf(o);
+      count.set(end, (count.get(end) ?? 0) + takes(this.rules.units[o.kind]!));
     }
     const queue = [from];
     const seen = new Set(queue);
+    const floor = Math.floor(from / tiles) as Floor;
+    const mine = takes(this.rules.units[u.kind]!);
     for (let i = 0; i < queue.length; i++) {
       const n = queue[i]!;
-      const posts = postsAt(this, (n % tiles) % this.w, Math.floor((n % tiles) / this.w));
+      const posts = postsAt(this, (n % tiles) % this.w, Math.floor((n % tiles) / this.w), floor);
       // Mosty a domy místa nepočítají: kdo klikl přímo na ně, dojde tam, jinak se přes ně hledá dál.
-      if (posts ? (count.get(n) ?? 0) < posts.length : n === from) return n;
-      this.steps(n, this.rules.units[u.kind]!.maxWade, (next) => { if (next >= tiles && !seen.has(next)) { seen.add(next); queue.push(next); } });
+      if (posts ? fits(posts.length, count.get(n) ?? 0, mine) : n === from) return n;
+      this.steps(n, this.rules.units[u.kind]!.maxWade, (next) => { if (Math.floor(next / tiles) === floor && !seen.has(next) && this.rides(u.kind, next)) { seen.add(next); queue.push(next); } });
     }
     return null;
   }
 
-  /** Kdo na ochozu zůstane stát, zabere si volné místo, aby se lidé nepřekrývali. */
+  /** Kdo někde zůstane stát, zabere si volné místo, aby se lidé nepřekrývali. */
   private takePost(u: Unit, go: number): void {
     const [x, y] = [Math.floor(u.x), Math.floor(u.y)];
-    const posts = u.up ? postsAt(this, x, y) : null;
+    const posts = postsAt(this, x, y, u.roof ? 2 : u.up ? 1 : 0);
     if (!posts) { delete u.post; return; }
     if (u.post === undefined || u.post < 0 || u.post >= posts.length) {
       // Na plném ochozu stačí hledat jednou za vteřinu.
       if (u.post === -1 && this.tick % TICKS_PER_SECOND !== 0) return;
-      const taken = new Set(this.units.filter((o) => o !== u && o.up && o.path.length === 0 && Math.floor(o.x) === x && Math.floor(o.y) === y).map((o) => o.post));
-      const far = (i: number): number => Math.hypot(posts[i]!.x - u.x, posts[i]!.y - u.y);
-      const free = posts.map((_, i) => i).filter((i) => !taken.has(i)).sort((a, b) => far(a) - far(b) || a - b);
-      if (free.length === 0) {
-        const goal = this.freePost(u, this.tile(x, y) + this.w * this.h);
+      const here = this.nodeOf(u);
+      const side = this.army.side(u);
+      const others = this.units.filter((o) => o !== u && !o.home && o.path.length === 0 && o.job.type !== 'gather' && this.nodeOf(o) === here).map((o) => ({ at: [o.x, o.y] as const, room: this.rules.units[o.kind]!.room ?? 0, post: this.army.side(o) === side ? o.post : null }));
+      const wish = u.seat;
+      delete u.seat;
+      const free = choosePost(posts.map((p) => [p.x, p.y] as const), [u.x, u.y], this.rules.units[u.kind]!.room ?? 0, wish, others, this.army.soldier(u).alert <= 0);
+      if (free === undefined) {
+        const goal = this.freePost(u, here);
         const path = goal === null ? null : this.route(u, (n) => n === goal, goal % this.w, Math.floor((goal % (this.w * this.h)) / this.w));
         if (path && path.length > 0) { u.path = path; u.job = { type: 'move' }; delete u.post; } else u.post = -1;
         return;
       }
-      u.post = free[0]!;
+      u.post = free;
     }
     const p = posts[u.post]!;
     const d = Math.hypot(p.x - u.x, p.y - u.y);
@@ -2770,13 +2966,46 @@ export class World {
     }
   }
 
+  private roofStep(u: Unit, next: number): boolean {
+    if (this.nodeOf(u) === next) return true;
+    let ok = false;
+    this.steps(this.nodeOf(u), 0, (n) => { if (n === next) ok = true; });
+    return ok;
+  }
+  /** Cesta domem na jeho střechu nebo z ní: ke dveřím nebo k poklopu dojde, pak ho chvíli není vidět. */
+  private throughHouse(u: Unit, onto: boolean, nx: number, ny: number, go: number): void {
+    const home = onto ? homeAt(this, nx, ny) : homeAt(this, Math.floor(u.x), Math.floor(u.y));
+    const here = this.nodeOf(u);
+    const e = home && this.entries(home, this.rules.units[u.kind]!.maxWade).find((o) => (onto ? o.node === here || (o.door !== null && this.tile(o.door.x, o.door.y) === here % (this.w * this.h)) : o.node === u.path[0]!));
+    if (!home || !e || !home.hatches.includes((onto ? u.path[0]! : here) % (this.w * this.h))) {
+      const last = u.path[u.path.length - 1]!;
+      const n = last % (this.w * this.h);
+      const path = this.route(u, (k) => k === last, n % this.w, Math.floor(n / this.w));
+      u.path = path && path[0] !== u.path[0] ? path : [];
+      if (u.path.length === 0) { u.job = { type: 'idle' }; this.events.push({ tile: n, text: 'Cesta je zahrazená.' }); }
+      return;
+    }
+    const [gx, gy] = !onto ? [Math.floor(u.x) + 0.5, Math.floor(u.y) + 0.5] : e.door ? threshold(this, e.door) : [u.x, u.y];
+    const far = Math.hypot(gx - u.x, gy - u.y);
+    if (far > go) { u.heading = [(gx - u.x) / far, (gy - u.y) / far]; u.x += u.heading[0] * go; u.y += u.heading[1] * go; return; }
+    u.up = false;
+    delete u.roof;
+    u.home = { tile: this.tile(...home.tiles[0]!), spot: -1, until: this.tick + STAIRWELL };
+  }
+
   private stepUnit(u: Unit, dt: number): void {
     const rule = this.rules.units[u.kind]!;
+    const speed = rule.speed * this.army.pace(u);
     if (u.home) { this.stayHome(u, u.home); return; }
     // Hradba pod nohama zmizela: jednotka je zpátky na zemi.
     // (Kdo zrovna vychází dveřmi věže, má jako další uzel přízemí a jde dál.)
     const leaving = u.path.length > 0 && u.path[0]! < this.w * this.h;
-    if (u.up && !leaving && !this.hasUp(Math.floor(u.x), Math.floor(u.y)) && (u.path.length === 0 || towerCorner(this, Math.floor(u.x), Math.floor(u.y)) === null)) { u.up = false; u.path = []; if (u.job.type === 'move') u.job = { type: 'idle' }; }
+    if (u.roof && u.path.length === 0 && roofAt(this, Math.floor(u.x), Math.floor(u.y)) === null) {
+      // Střecha se změnila pod nohama: kdo stál na domě, je uvnitř, jinak spadl na zem.
+      delete u.roof; u.up = false; delete u.post;
+      if (homeAt(this, Math.floor(u.x), Math.floor(u.y))) u.home = { tile: this.tile(Math.floor(u.x), Math.floor(u.y)), spot: -1, until: this.tick + INDOORS };
+    }
+    if (u.up && !u.roof && !leaving && !this.hasUp(Math.floor(u.x), Math.floor(u.y)) && (u.path.length === 0 || towerCorner(this, Math.floor(u.x), Math.floor(u.y)) === null)) { u.up = false; u.path = []; if (u.job.type === 'move') u.job = { type: 'idle' }; }
     if (u.path.length > 0) {
       delete u.post;
       u.working = false;
@@ -2785,7 +3014,9 @@ export class World {
       const nextUp = next >= tiles;
       const nx = (next % tiles) % this.w;
       const ny = Math.floor((next % tiles) / this.w);
-      if ((nextUp ? !this.hasUp(nx, ny) : !this.walkable(nx, ny, rule.maxWade)) || !this.bridgeStep(u, next, rule.maxWade)) {
+      const onRoof = next >= 2 * tiles;
+      if (onRoof !== (u.roof === true)) { this.throughHouse(u, onRoof, nx, ny, speed * dt); return; }
+      if (!this.stands(next, rule.maxWade) || (onRoof ? !this.roofStep(u, next) : !this.bridgeStep(u, next, rule.maxWade))) {
         // Cestu mezitím něco zahradilo: najdi jinou, nebo zůstaň stát.
         const last = u.path[u.path.length - 1]!;
         const path = this.route(u, (n) => n === last, (last % tiles) % this.w, Math.floor((last % tiles) / this.w));
@@ -2793,13 +3024,20 @@ export class World {
         if (!path) { u.job = { type: 'idle' }; this.events.push({ tile: next % tiles, text: 'Cesta je zahrazená.' }); }
         return;
       }
-      const over = nextUp && !this.structureAt(nx, ny) ? this.viaductAt(nx, ny) : null;
-      const [ox, oy] = nextUp && !over ? innerShift(this, nx, ny) : [0, 0];
-      const [gx, gy] = over ? deckSpot(this.spanRule(over), over, nx, ny) : [nx + 0.5 + ox, ny + 0.5 + oy];
+      const over = nextUp && !onRoof && !this.structureAt(nx, ny) ? this.viaductAt(nx, ny) : null;
+      const [ox, oy] = nextUp && !over && !onRoof ? innerShift(this, nx, ny) : [0, 0];
+      let [gx, gy] = over ? deckSpot(this.spanRule(over), over, nx, ny) : [nx + 0.5 + ox, ny + 0.5 + oy];
+      // Oddíl jde vedle sebe, kde je místo; jinak středem jeden za druhým.
+      const lane = !over && this.roomy(next) && this.roomy(this.nodeOf(u)) ? this.army.squads.lane(u) : null;
+      if (lane) {
+        const [ex, ey] = [nx - Math.floor(u.x), ny - Math.floor(u.y)];
+        const l = Math.hypot(ex, ey) || 1;
+        [gx, gy] = [gx + (ex * lane[0] - ey * lane[1]) / l, gy + (ey * lane[0] + ex * lane[1]) / l];
+      }
       const dx = gx - u.x;
       const dy = gy - u.y;
       const d = Math.sqrt(dx * dx + dy * dy);
-      const go = rule.speed * dt * (!u.up && this.depthAt(u.x, u.y) > 0.05 && this.deckAt(u.x, u.y) === null ? 0.5 : 1) * (climbSpot(this, u.x, u.y) ? 0.25 : 1);
+      const go = speed * dt * (!u.up && this.depthAt(u.x, u.y) > 0.05 && this.deckAt(u.x, u.y) === null ? 0.5 : 1) * (climbSpot(this, u.x, u.y) ? 0.25 : 1);
       if (d <= go) { u.x = gx; u.y = gy; u.up = nextUp; u.path.shift(); } else {
         u.heading = [dx / d, dy / d];
         const from = this.tile(Math.floor(u.x), Math.floor(u.y));
@@ -2814,8 +3052,8 @@ export class World {
       return;
     }
     if (u.job.type === 'move') u.job = { type: 'idle' };
-    if (u.job.type === 'enter') { this.comeIn(u, u.job.tile, rule.speed * dt); return; }
-    if (u.job.type !== 'gather') { u.working = false; this.takePost(u, rule.speed * dt); return; }
+    if (u.job.type === 'enter') { this.comeIn(u, u.job.tile, speed * dt); return; }
+    if (u.job.type !== 'gather') { u.working = false; this.takePost(u, speed * dt); return; }
 
     const job = u.job;
     const t = this.tile(job.x, job.y);
@@ -2831,7 +3069,7 @@ export class World {
     const hd = Math.sqrt(hx * hx + hy * hy);
     if (hd > 0.01) u.heading = [hx / hd, hy / hd];
     job.timer += dt;
-    if (job.timer < (job.what === 'tree' ? rule.chopSeconds : rule.mineSeconds)) return;
+    if (job.timer < ((job.what === 'tree' ? rule.chopSeconds : rule.mineSeconds) ?? Infinity)) return;
     job.timer = 0;
     if (job.what === 'tree') {
       const tree = this.trees[t]!.find((tr) => this.canChop(tr))!;
@@ -2865,7 +3103,7 @@ export class World {
     return structuredClone({
       format: 'hradby-hra' as const, version: 1 as const, map: this.map, tick: this.tick, rng: this.rng.state, stock: this.stock,
       levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
-      ...this.savedFire(), sources: this.sources, lakes: this.lakes, units: this.units, nextUnit: this.nextUnit,
+      ...this.savedFire(), sources: this.sources, lakes: this.lakes, units: this.units, army: this.army.save(), nextUnit: this.nextUnit,
       water: {
         depth: pack(this.water.depth), px: pack(this.water.px), py: pack(this.water.py),
         initial: this.water.initial, added: this.water.added, drained: this.water.drained,
@@ -2897,6 +3135,7 @@ export class World {
     w.sources = f.sources;
     w.lakes = f.lakes ?? [];
     w.units = f.units;
+    w.army.load(f.army);
     w.nextUnit = f.nextUnit;
     // Všechno, co si svět dopočítal z původní mapy, přestává platit.
     for (const k of Object.keys(w.rev) as (keyof World['rev'])[]) w.rev[k]++;
@@ -2927,7 +3166,7 @@ export class World {
       levels: this.levels.slice(), soils: this.soils.slice(), roads: this.roads.slice(), inlay: this.inlay.slice(), quays: this.quays.slice(), fields: this.fields.slice(), rocks: this.rocks.slice(),
       mosaics: [...this.mosaics], clutter: [...this.clutter], fences: [...this.fences], stairFeet: [...this.stairFeet],
       soilRules: this.rules.soils, wallRules: this.rules.walls, soilIds: this.soilIds, climate: { ...this.climate }, fire: this.fire?.save() ?? null,
-      structures: structuredClone(this.structures), viaducts: structuredClone(this.viaducts), trees: structuredClone(this.trees), sources: structuredClone(this.sources), lakes: structuredClone(this.lakes), poured: this.poured, units: structuredClone(this.units), paid: { ...this.paid },
+      structures: structuredClone(this.structures), viaducts: structuredClone(this.viaducts), trees: structuredClone(this.trees), sources: structuredClone(this.sources), lakes: structuredClone(this.lakes), poured: this.poured, units: structuredClone(this.units), army: this.army.save(), paid: { ...this.paid },
       water: { depth: Float32Array.from(water.depth), moisture: Float32Array.from(water.moisture), sums: SUMS.map((k) => water[k]) },
     };
   }
@@ -2967,7 +3206,8 @@ export class World {
     this.climate = { ...m.climate, time: this.climate.time, flows: this.climate.flows };
     if (built) { m.structures.forEach((s, t) => { this.structures[t] = s; }); rev.structures++; }
     if (spans) this.setViaducts(m.viaducts);
-    this.units = m.units.map((u) => this.units.find((o) => o.id === u.id) ?? u);
+    this.units = m.units.filter((u) => !this.army.fallen(u.id)).map((u) => this.units.find((o) => o.id === u.id) ?? u);
+    this.army.restore(m.army);
     for (const [r, n] of Object.entries(this.paid)) this.stock[r] = (this.stock[r] ?? 0) + n - (m.paid[r] ?? 0);
     for (const [r, n] of Object.entries(m.paid)) if (this.paid[r] === undefined) this.stock[r] = (this.stock[r] ?? 0) - n;
     this.paid = { ...m.paid };
@@ -3004,11 +3244,14 @@ export class World {
       bridges: this.viaducts,
       trees: this.trees.flatMap((l, t) => l.map((tree) => ({ ...at(t), tree }))),
       rocks: [...this.rocks].flatMap((amount, t) => (amount > 0 ? [{ ...at(t), amount }] : [])),
-      // Mapa zná jen postavy pod širým nebem: kdo je v domě, začne přede dveřmi.
+      // Koho hráč postavil na místo v domě, stojí tam i na mapě; kdo v domě jen je, začne přede dveřmi.
       units: this.units.map((u) => {
+        const note = this.army.note(u);
+        if (u.home?.kept) return { kind: u.kind, ...note, x: u.home.tile % this.w, y: Math.floor(u.home.tile / this.w), spot: u.home.spot };
+        if (u.up && !u.home) return { kind: u.kind, ...note, x: Math.floor(u.x), y: Math.floor(u.y), floor: u.roof ? 2 as const : 1 as const };
         const e = this.homeOf(u)?.doors[0];
         const [x, y] = e ? [e.x + SIDES[e.d]![0], e.y + SIDES[e.d]![1]] : [Math.floor(u.x), Math.floor(u.y)];
-        return { kind: u.kind, x: Math.min(this.w - 2, Math.max(1, x)), y: Math.min(this.h - 2, Math.max(1, y)) };
+        return { kind: u.kind, ...note, x: Math.min(this.w - 2, Math.max(1, x)), y: Math.min(this.h - 2, Math.max(1, y)) };
       }),
     });
   }

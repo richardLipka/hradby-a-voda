@@ -1,5 +1,5 @@
 /**
- * A* po uzlech. Uzel je čtverec v přízemí (index), nebo na ochozu (index + počet čtverců).
+ * A* po uzlech. Uzel je čtverec v přízemí (index), na ochozu (index + počet čtverců), nebo na ploché střeše (index + dvakrát počet čtverců).
  * Vrací uzly bez startu, [] když už jsme v cíli, null když cesta není.
  */
 export function findPath(
@@ -8,7 +8,7 @@ export function findPath(
   steps: (node: number, visit: (next: number, cost: number) => void) => void,
 ): number[] | null {
   const tiles = w * h;
-  const n = 2 * tiles;
+  const n = 3 * tiles;
   const cost = new Float64Array(n).fill(Infinity);
   const from = new Int32Array(n).fill(-1);
   const closed = new Uint8Array(n);

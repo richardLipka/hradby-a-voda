@@ -4,13 +4,11 @@ import { climbKind } from '../sim/climbs';
 import { towerAt } from '../sim/viaducts';
 import type { World } from '../sim/world';
 import { houseKey, houseModel } from './houseModel';
-import { joinParts, joinTiles, MeshBuilder, type MeshPart, paint, Surface, wood } from './meshBuilder';
+import { joinParts, joinTiles, MeshBuilder, type MeshPart, paint, Surface } from './meshBuilder';
 import { laundryAt, laundryModel } from './laundry';
 import { bridgeModel } from './bridgeModel';
 import { viaductKey, viaductModel } from './viaductModel';
 import { wallModel } from './wallModels';
-
-const TIMBER = wood('#5a3f2b');
 
 /** Na jak vzdálených sousedech může vzhled čtverce záviset. */
 const REACH = 3;
@@ -91,20 +89,4 @@ export function rockGeometry(): THREE.BufferGeometry {
   m.blob(0.2, 0.06, 0.16, 0.16, 0.15, 0.17, 0.25, 8, paint(new THREE.Color('#7d8084'), Surface.Rock));
   m.blob(0.14, 0.05, -0.2, 0.14, 0.12, 0.13, 0.25, 12, paint(new THREE.Color('#999ba0'), Surface.Rock), 0);
   return m.build();
-}
-
-/** Symbolický dělník: tělo, hlava, klobouk a nářadí. Dívá se ve směru +x. */
-export function workerGeometry(): { body: THREE.BufferGeometry; tool: THREE.BufferGeometry } {
-  const b = new MeshBuilder();
-  const c = (hex: string): (() => THREE.Color) => { const k = new THREE.Color(hex); return () => k; };
-  b.box(0, -0.05, 0.07, 0.06, 0, 0.13, new THREE.Color('#4b4034'));
-  b.box(0, 0.05, 0.07, 0.06, 0, 0.13, new THREE.Color('#4b4034'));
-  b.prism(0, 0, 8, 0.1, 0.075, 0.12, 0.32, c('#3566a8'));
-  b.blob(0, 0.38, 0, 0.065, 0.07, 0.065, 0, 1, new THREE.Color('#e2b48c'));
-  b.prism(0, 0, 8, 0.11, 0.1, 0.41, 0.425, c('#c9a14a'));
-  b.prism(0, 0, 8, 0.065, 0.045, 0.425, 0.49, c('#c9a14a'));
-  const t = new MeshBuilder();
-  t.branch([0, 0, 0], [0.02, 0.26, 0], 0.012, 0.012, TIMBER);
-  t.box(0.05, 0, 0.09, 0.02, 0.2, 0.27, new THREE.Color('#c7ccd1'));
-  return { body: b.build(), tool: t.build() };
 }

@@ -8,6 +8,10 @@ const PLANK = wood('#7d5636');
 const FRAME = wood('#573c28');
 const IRON = new THREE.Color('#4b4f55');
 
+/** Zídka mezi zuby a vršek zubu nad ochozem: v mezeře se dá střílet, za zubem se střelec schová celý. Stejná čísla má kryt v combat.json. */
+export const SILL = 0.1;
+export const TOOTH = 0.3;
+
 export interface MerlonAt { /** Střed zubu. */ x: number; z: number; /** Osová vzdálenost sousedních zubů podél zdi. */ step: number; depth: number; y: number; high: number; /** Směr zdi. */ angle: number; /** Šířka gotického zubu jako podíl rozteče. */ share?: number }
 
 /** Jeden zub: gotický kvádr, islámské stupňovité schůdky, nebo benátský vlaštovčí ocas. */

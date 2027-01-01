@@ -5,7 +5,7 @@ import type { World } from '../sim/world';
 import { boatOf, BOATS, mooring, punt } from './boats';
 import { HUB, SAIL_OFF } from './craftModels';
 import { ARCADE_DEPTH, block, type Seg, segOf, shifted, spot, STONE, TILE, TIMBER, tint } from './houseParts';
-import { insetsOf } from './houseModel';
+import { insetsOf } from '../sim/housePlan';
 import { hash, MeshBuilder, type V3, wood } from './meshBuilder';
 import { FLAME } from './snow';
 import { frontKey, waterfront } from '../sim/waterfront';

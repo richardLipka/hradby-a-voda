@@ -56,7 +56,7 @@ describe('postavy v domech', () => {
       for (const [i, s] of spots.entries()) if (s) { seen.add(s.kind); expect(w.unitHeight(w.units[i]!)).toBe(s.h); expect(w.units[i]!.x).toBe(s.x); }
       if (spots[0] && spots[1]) expect(spots[0]).not.toBe(spots[1]);
     });
-    expect([...seen]).toEqual(['strecha']);
+    expect(seen.has('strecha')).toBe(true);
     const [s] = homeAt(w, 6, 6)!.spots;
     expect(tops(w, s!.x, s!.y).some((h) => Math.abs(h - s!.h) < 0.04)).toBe(true);
   });
@@ -141,6 +141,6 @@ describe('místa pro lidi na ukázkových mapách', () => {
   }, 30000);
   it('mapy mají dohromady střechy, ochozy, lodžie, arkády i podloubí', () => {
     const kinds = new Set(mapIds.flatMap((id) => { const w = new World(loadMap(id), rules); return w.structures.flatMap((s, t) => (s?.type === 'house' ? homeAt(w, t % w.w, Math.floor(t / w.w))?.spots.map((o) => o.kind) ?? [] : [])); }));
-    expect([...kinds].sort()).toEqual(['arkada', 'lodzie', 'ochoz', 'podloubi', 'strecha']);
+    expect([...kinds].sort()).toEqual(['arkada', 'balkon', 'lodzie', 'ochoz', 'podloubi', 'strecha']);
   });
 });
