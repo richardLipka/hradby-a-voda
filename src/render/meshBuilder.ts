@@ -10,6 +10,8 @@ export type V3 = [number, number, number];
 /** Co se na plochu kreslí; vzory jsou v surfaces.ts. */
 export const enum Surface {
   Plain, Roof, Plaster, Blocks, Grass, Brick, Wood, Rock, Sand, Clay, Packed, Cyclopean,
+  /** Krytiny: štípaný šindel a došky. Kreslí se jen na šikmé plochy jako tašky (Roof). */
+  Shingle, Thatch,
   /** Dřevo s léty svisle, na vodorovné ploše od severu k jihu. Rozhoduje o něm delší strana trámu nebo prkna. */
   WoodUp,
   /** Dřevěná stěna složená z krátkých kusů: léta vždy vodorovně. */
@@ -71,6 +73,7 @@ function ball(detail: number): THREE.BufferAttribute | THREE.InterleavedBufferAt
   return pos;
 }
 
+export type Rgb = [number, number, number];
 /** Skládá model z trojúhelníků s barvou; výsledek je jedna plošně stínovaná síť. */
 export class MeshBuilder {
   private readonly p: number[] = [];
@@ -97,6 +100,19 @@ export class MeshBuilder {
   points(from: number, to = this.p.length): readonly number[] { return this.p.slice(from, to); }
   /** Barvy vrcholů, po třech číslech na vrchol. */
   shades(): readonly number[] { return this.c; }
+  /** Model domu bez střech: jen zdi pro ruinu (ruinModel.ts). */
+  bare = false;
+  /** Projde hotové trojúhelníky; povrch už je bez značky úkrytu. */
+  each(f: (a: V3, b: V3, c: V3, color: Rgb, surface: number) => void): void {
+    const { p, c, s } = this;
+    for (let t = 0, i = 0; t < s.length; t++, i += 9) f([p[i]!, p[i + 1]!, p[i + 2]!], [p[i + 3]!, p[i + 4]!, p[i + 5]!], [p[i + 6]!, p[i + 7]!, p[i + 8]!], [c[i]!, c[i + 1]!, c[i + 2]!], s[t]! % SHELTERED);
+  }
+  /** Přidá trojúhelník s hotovou barvou a povrchem. */
+  put(a: V3, b: V3, c: V3, color: Rgb, surface: number): void {
+    this.p.push(...a, ...b, ...c);
+    this.c.push(...color, ...color, ...color);
+    this.s.push(surface);
+  }
   mark(what: string): void { this.marks.set(what, (this.marks.get(what) ?? 0) + 1); }
 
   tri(a: V3, b: V3, c: V3, color: THREE.Color): void {

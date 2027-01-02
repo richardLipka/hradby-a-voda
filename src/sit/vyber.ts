@@ -34,6 +34,7 @@ export type Vec =
   | { typ: 'clovek'; b: number; id: number };
 
 export interface VyberHost {
+  hlas(text: string): void;
   readonly rules: Rules; readonly osada: Osada; readonly obec: Obec; readonly teren: Teren; readonly krajina: Krajina; readonly postavy: Postavy;
   S: Scena;
   whole(): boolean; setWhole(v: boolean): void; free(): boolean;
@@ -140,7 +141,7 @@ export class Vyber {
     const { obec, osada: { g } } = this.h;
     const klic = (b: number): string | null => {
       const s = obec.hradby.get(b)?.s;
-      if (v.typ === 'stavba') return s?.type === 'wall' ? [s.kind, s.thick, s.high, !s.gallery, s.inner === undefined, !s.crenel, !s.loops, s.merlon, s.ruined].join() : null;
+      if (v.typ === 'stavba') return s?.type === 'wall' ? [s.kind, s.thick, s.high, !s.gallery, s.inner === undefined, !s.crenel, !s.loops, s.merlon, s.level, s.ruined].join() : null;
       if (v.typ === 'pole') return obec.pole.get(b) ?? null;
       return obec.cesty.has(b) ? `${obec.nabrezi.has(b) ? `n${obec.nabrezi.get(b)}` : obec.cesty.get(b)}` : null;
     };
@@ -214,7 +215,7 @@ export class Vyber {
       icons: (r) => h.rules.resources[r]?.icon ?? r, free: () => h.free(),
       command: (c) => this.prikaz(c, v, m, bunky),
       again: (next) => { if (next) { this.vec = this.zThing(next, v, m); } h.prekresliPanel(); },
-      toggleGate: () => this.prepni(v), send: () => h.posli(v.b), pickUnit: () => {}, people: v.typ === 'stavba' && h.obec.domy.has(v.b) ? this.obyvatele(v.b) : [], hold: v.typ === 'stavba' ? h.postavy.drzi(v.b) : null,
+      toggleGate: () => this.prepni(v), send: () => h.posli(v.b), pickUnit: () => {}, toast: h.hlas, people: v.typ === 'stavba' && h.obec.domy.has(v.b) ? this.obyvatele(v.b) : [], hold: v.typ === 'stavba' ? h.postavy.drzi(v.b) : null,
     }));
     if (!cela) box.append(el('p', {}, 'Hradba je delší, než se vejde na jednu rovnou mapku. Délka a objem platí pro část kolem vybraného dílu.'));
   }
@@ -287,6 +288,7 @@ export class Vyber {
     else if (c.type === 'dry') h.zmenZem((t) => { t.prameny.delete(v.b); }, 'voda');
     else if (c.type === 'soil') { const prvni = Object.keys(h.rules.soils)[0]; h.zmenZem((t) => { if (c.soil === prvni) t.pudy.delete(v.b); else t.pudy.set(v.b, c.soil); }, 'zem'); }
     else h.zmen((o) => this.proved(o, c, v, m, bunky), ['quay', 'rock', 'treeSet'].includes(c.type) ? c.type : '');
+    if (c.type === 'ruin' && c.level === 0) h.krajina.ohen?.heal(bunky);
     // Panel čte svět hned po příkazu, proto se mu podá znovu už po změně.
     if (this.zije(v)) { const { osada: ted } = h; if (ted === osada) this.svet(m); }
   }

@@ -1,6 +1,6 @@
 import { SIDES } from './houses';
 import { BIG_R, crestMiddle, gateSize, hasRoof, hasWalk, isPassage, isTower, isWaterGate, links, riseOf, TOWER_R, towerTop, walkHalf, walkReach } from './walls';
-import { innerToward } from './innerWalk';
+import { innerToward, laneSide } from './innerWalk';
 import { climbProblem } from './climbs';
 import { roofClimbProblem } from './roofClimbs';
 import type { World } from './world';
@@ -19,6 +19,7 @@ export function rampartProblem(w: World, x: number, y: number, d: number, kind?:
   if (s.type !== 'wall' && hasRoof(w.rules.walls[s.kind]!, s) && (isTower(s) || s.size > 0)) return 'Pod střechu oheň nepatří. V nabídce stavby ji můžeš zrušit.';
   if (isTower(s)) return null;
   if (s.type === 'wall' && s.inner !== undefined && !innerToward(w, x, y, d * 2)) return 'Ochoz je za zdí z druhé strany.';
+  if (s.type === 'gate' && s.gallery && laneSide(w, x, y, (d * 2 + 6) % 8) < 0) return 'Ochoz je za zdí z druhé strany.';
   const across = isPassage(s) ? (d % 2 === 0) === (s.dir === 0) : links(w, x, y)[d * 2];
   return across ? 'Tudy ochoz pokračuje, oheň by stál v cestě.' : null;
 }
@@ -38,8 +39,8 @@ export function rampartSpot(w: World, x: number, y: number, d: number): { x: num
     }
     return at(TOWER_R - 0.15, towerTop(w, x, y));
   }
-  if (isPassage(s)) { const g = gateSize(rule, s); return at(g.depth - 0.11, crestMiddle(w, x, y) + g.top); }
-  return at((s.type === 'wall' ? walkReach(w, x, y, d * 2) : walkHalf(rule, s)) - 0.1, crestMiddle(w, x, y) + riseOf(rule, s.high));
+  if (isPassage(s)) { const g = gateSize(rule, s); return at((s.gallery ? walkReach(w, x, y, d * 2) : g.depth) - 0.11, crestMiddle(w, x, y) + g.top); }
+  return at((s.type === 'wall' || s.gallery ? walkReach(w, x, y, d * 2) : walkHalf(rule, s)) - 0.1, crestMiddle(w, x, y) + riseOf(rule, s.high));
 }
 
 /** Volná strana ochozu, která je nejblíž bodu (u, v) od středu čtverce; když žádná není, tak prostě nejbližší. */

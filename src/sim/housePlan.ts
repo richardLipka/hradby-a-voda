@@ -1,6 +1,6 @@
 import { roofClimbKind } from './roofClimbs';
 import { endToward } from './bridges';
-import { AISLES, type Body, bridgeFloor, canTurret, type Eaves, isCityTower, towerRise, churchBody, type Door, doorsOf, exitsOf, inBody, courtyards, houseStyle, housesMeet, isHouseTower, isMasonry, innerYards, isShed, SHED_HIGH, type Lean, leanOf, type Way, waysOf, naveOf, SIDES, unitBase } from './houses';
+import { AISLES, seedOf, type Body, bridgeFloor, canTurret, type Eaves, isCityTower, towerRise, churchBody, type Door, doorsOf, exitsOf, inBody, courtyards, houseStyle, housesMeet, isHouseTower, isMasonry, innerYards, isShed, SHED_HIGH, type Lean, leanOf, type Way, waysOf, naveOf, SIDES, unitBase } from './houses';
 import type { HouseMaterialRule, HouseStyleRule, RoofShape } from './rules';
 import { type Porch, porchOf, roadAt, townGround } from './roads';
 import { craftOf, waterStyle } from './crafts';
@@ -67,7 +67,7 @@ function isGrand(w: World, rule: HouseStyleRule, tiles: [number, number][]): boo
   if (h.tall !== undefined) return h.tall;
   if (tiles.length < GRAND || (rule.rank === 'town' && !h.big)) return false;
   const main = tiles.filter(([x, y]) => !isHouseTower(w, x, y)).map(([x, y]) => w.structureAt(x, y)!.house!.floors.join());
-  return main.length >= GRAND && main.every((f) => f === main[0]) && hash(h.unit, 58) < 0.75;
+  return main.length >= GRAND && main.every((f) => f === main[0]) && hash(seedOf(h), 58) < 0.75;
 }
 
 /** Kůlna je nižší než dům a střechu má ze šindele. */
@@ -118,7 +118,7 @@ export function housePlan(w: World, tiles: [number, number][]): HousePlan {
   const first = w.structureAt(ax, ay)!;
   const shed = isShed(w, ax, ay);
   const rule = shed ? shedRule(houseStyle(w, first)) : houseStyle(w, first);
-  const unit = first.house!.unit;
+  const unit = seedOf(first.house!);
   const base = unitBase(w, ax, ay);
   const floors = (x: number, y: number): number => w.structureAt(x, y)!.house!.floors.length;
   const nave = naveOf(w, tiles);
@@ -207,7 +207,7 @@ export function planKey(w: World, tiles: [number, number][]): string {
   const lean = leanOf(w, tiles);
   if (lean) key += `o${lean.d},${lean.reach},${lean.top};`;
   const first = w.structureAt(...tiles[0]!)!.house!;
-  key += `${craftOf(w, ...tiles[0]!)}${first.plaster ?? ''}${first.quoins}${first.tall}${first.tower}${first.roofed}${first.eaves}${isShed(w, ...tiles[0]!)}`;
+  key += `${craftOf(w, ...tiles[0]!)}${first.plaster ?? ''}${first.quoins}${first.tall}${first.tower}${first.roofed}${first.eaves}${first.roofing}${JSON.stringify(first.details)}${first.ruin ?? ''}${isShed(w, ...tiles[0]!)}`;
   const all = new Set(tiles.map(([x, y]) => w.tile(x, y)));
   for (const v of waysOf(w).list) if (all.has(w.tile(...v.tiles[0]!))) key += `p${v.tiles},${v.out},${v.inner},${v.outer};`;
   const inner = innerYards(w);
@@ -218,6 +218,8 @@ export function planKey(w: World, tiles: [number, number][]): string {
   for (const [x, y] of tiles) {
     // Kolik věže vyčnívá, záleží i na výšce sousedů, kteří stojí dál.
     key += `t${towerRise(w, x, y)}`;
+    const { proto } = w.structureAt(x, y)!.house!;
+    if (proto) key += `k${JSON.stringify(proto)}`;
     key += `u${w.structureAt(x, y)!.house!.gone ?? 0}`;
     for (const v of w.structureAt(x, y)!.house!.vines ?? []) key += `l${v.d}${v.kind}${w.climate.season}`;
     if (w.clutter.size > 0) for (let d = 0; d < 4; d++) { const kind = roofClimbKind(w, x, y, d); if (kind) key += `z${d}${kind}`; }

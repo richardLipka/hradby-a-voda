@@ -1,6 +1,7 @@
 import { DIRS } from '../constants';
 import { type Home, homeAt, type Spot } from '../homes';
 import { SIDES, unitBase } from '../houses';
+import { ruinTop } from '../ruins';
 import { armsOn, innerShift } from '../innerWalk';
 import { BATTLEMENT, hasWalk, isTower, isWaterGate, towerTop, walkHalf, walkHeight, crestMiddle, riseOf } from '../walls';
 import type { World } from '../world';
@@ -55,7 +56,7 @@ export function coversOfSpot(s: Pick<Spot, 'kind' | 'd'>): Cover[] {
 /** Výška domu bez krovu a s ním. */
 function houseTop(w: World, x: number, y: number, home: Home | null): number {
   const { house, ruined } = w.structureAt(x, y)!;
-  if (ruined) return w.ground(x + 0.5, y + 0.5) + 0.5;
+  if (ruined) return Math.max(w.ground(x + 0.5, y + 0.5) + 0.5, unitBase(w, x, y) + ruinTop(w.rules, house!));
   const flat = home?.roof.get(w.tile(x, y));
   return flat !== undefined ? flat + 0.02 : unitBase(w, x, y) + house!.floors.length * w.rules.houses.styles[house!.style]!.floorHeight + 0.25;
 }

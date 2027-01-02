@@ -130,8 +130,12 @@ export interface HouseStyleRule {
   /** Vzhled oken, dveří a střílen. */
   look: 'village' | 'town' | 'castle' | 'desert';
   /** shapes = tvary, z nichž si dům vybere podle svého čísla; dormers = podíl domů s vikýři, terraces = podíl nižších zděných částí s terasou. */
-  roof: { shapes: RoofShape[]; /** Výška na délku. */ pitch: number; colors: string[]; dormers: number; terraces: number };
+  roof: { shapes: RoofShape[]; /** Výška na délku. */ pitch: number; colors: string[]; dormers: number; terraces: number; /** Jak často má dům z kterého materiálu (wood, frame…) kterou krytinu; bez údaje tašky. */ covers?: Partial<Record<HouseMaterialRule['style'], Partial<Record<Roofing, number>>>> };
 }
+/** Krytina šikmé střechy: pálené tašky nebo břidlice, dřevěný šindel, slaměné došky. */
+export const ROOFINGS = ['taska', 'sindel', 'doska'] as const;
+export type Roofing = (typeof ROOFINGS)[number];
+export interface RoofingRule { name: string; /** Palivo z fire.json, roofs. */ fuel: RoofFuel; /** Vlastní barvy; bez nich platí barvy zástavby. */ colors?: string[] }
 /** Most přes údolí. */
 export interface SpanRule {
   name: string;
@@ -463,7 +467,7 @@ export interface Rules {
   soils: Record<string, SoilRule>;
   weather: WeatherRule;
   resources: Record<ResourceId, ResourceRule>;
-  houses: { materials: Record<string, HouseMaterialRule>; styles: Record<string, HouseStyleRule>; plasters: Record<string, { name: string; color: string }>; crafts: Record<string, CraftRule> };
+  houses: { roofings: Record<Roofing, RoofingRule>; materials: Record<string, HouseMaterialRule>; styles: Record<string, HouseStyleRule>; plasters: Record<string, { name: string; color: string }>; crafts: Record<string, CraftRule> };
   buildings: { house: RuinRule; tower: RuinRule; bridge: { name: string; cost: Record<string, number> }; walkway: { name: string; cost: Record<string, number> }; /** Dřevěný ochoz na díl tenké hradby. */ gallery: { name: string; cost: Record<string, number> } };
   walls: Record<string, WallRule>;
   spans: Record<string, SpanRule>;
@@ -476,6 +480,7 @@ export interface Rules {
 
 /** Palivo: jak dlouho hoří (s), jak snadno se vznítí (suchá tráva 1), kolik dává žáru a jisker. */
 export interface FireFuel { burn: number; ignite: number; heat: number; embers: number }
+export type RoofFuel = 'straw' | 'shingle' | 'tiles' | 'flat';
 export type FireLayer = 'ground' | 'trees' | 'building' | 'roof';
 export interface FireRule {
   /** Kolik žáru za sekundu předá plný plamen sousední buňce. */ spread: number;
@@ -505,8 +510,8 @@ export interface FireRule {
   crops: Record<'ripe' | 'grown' | 'stubble', FireFuel>;
   plants: Record<(typeof PLANT_KINDS)[number], FireFuel>;
   /** Suchý strom: nejmenší zápalnost a kolikrát se změní ostatní. */ deadPlant: FireFuel;
-  roofs: Record<'straw' | 'tiles' | 'flat', FireFuel>;
-  /** Jakou střechu má která zástavba. */ styles: Record<string, 'straw' | 'tiles' | 'flat'>;
+  roofs: Record<RoofFuel, FireFuel>;
+  /** Zástavby, u kterých o střeše nerozhoduje krytina domu: pouštní jsou ploché. */ styles: Record<string, RoofFuel>;
   materials: Record<string, FireFuel>;
   ruin: FireFuel;
   timber: Record<'wall' | 'tower' | 'gate' | 'bridge' | 'walkway' | 'roof' | 'door' | 'road', FireFuel>;
@@ -717,7 +722,9 @@ function validateHouses(r: Rules): string[] {
   }
   if (Object.keys(plasters).length === 0) errors.push('houses.json: chybí barvy omítek („plasters“).');
   for (const [id, x] of Object.entries(plasters)) color(`plasters.${id}.color`, x.color);
+  for (const id of ROOFINGS) { const x = r.houses.roofings?.[id]; if (!x?.name) bad(`roofings.${id}“ chybí nebo nemá „name“.`); else x.colors?.forEach((c, i) => color(`roofings.${id}.colors[${i}]`, c)); }
   for (const [id, x] of Object.entries(styles)) {
+    for (const [m, list] of Object.entries(x.roof?.covers ?? {})) for (const [k, v] of Object.entries(list)) { if (!(ROOFINGS as readonly string[]).includes(k)) bad(`${id}.roof.covers.${m}“ nezná krytinu „${k}“.`); within(`${id}.roof.covers.${m}.${k}`, v, 0, 1); }
     if (!['village', 'town', 'castle', 'church'].includes(x.rank)) bad(`${id}.rank“ musí být village, town, castle nebo church.`);
     within(`${id}.minFloors`, x.minFloors, 1, 9, true);
     within(`${id}.maxFloors`, x.maxFloors, 1, 9, true);
@@ -841,7 +848,8 @@ function validateFire(r: Rules): string[] {
   for (const s of SEASONS) pos(`moisture.grass.${s}`, f.moisture?.grass?.[s]);
   group('crops', f.crops, ['ripe', 'grown', 'stubble']);
   group('plants', f.plants, PLANT_KINDS);
-  group('roofs', f.roofs, ['straw', 'tiles', 'flat']);
+  group('roofs', f.roofs, ['straw', 'shingle', 'tiles', 'flat']);
+  for (const [id, x] of Object.entries(r.houses?.roofings ?? {})) if (!f.roofs?.[x.fuel]) out.push(`houses.json: „roofings.${id}.fuel“ neznámá střecha „${x.fuel}“.`);
   group('materials', f.materials, Object.keys(r.houses?.materials ?? {}));
   group('timber', f.timber, ['wall', 'tower', 'gate', 'bridge', 'walkway', 'roof', 'door', 'road']);
   group('clutterKinds', f.clutterKinds, []);

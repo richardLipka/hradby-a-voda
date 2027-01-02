@@ -1,3 +1,4 @@
+import { FROZEN } from '../sim/world';
 import * as THREE from 'three';
 import { nearestTrim, siteTrims, type Trim, trimsAround } from '../render/trims';
 import { CENTER, clutterProblem, edgeKey, fenceProblem, fieldProblem, slotKey, SLOTS } from '../sim/clutter';
@@ -321,6 +322,7 @@ export function smazBunku(os: Osada, o: Obec, b: number, cely: boolean, naMost: 
   const most = mostNad(o, b);
   const veci = uklidVybaveni(os, o, [b], false) === null;
   if (o.hradby.has(b)) { smazHradbu(os, o, b); return null; }
+  if (!cely && o.domy.get(b)?.frozen) return FROZEN;
   if (o.domy.has(b)) { os.smaz(o, b, cely); uklid(os, o); return null; }
   if (most && naMost) return smazZMostu(os, o, b);
   if (veci) return null;

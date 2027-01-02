@@ -195,6 +195,11 @@ export class Fire {
     this.rev++;
     return n;
   }
+  /** Opravená stavba: spáleniště zmizí a může zase chytnout. */
+  heal(cells: Iterable<number>): void {
+    for (const i of cells) { this.scorch[i] = 0; this.burned.delete(i); }
+    this.scorchRev++;
+  }
   quenchAll(): number { return this.quench([...new Set([...this.active].map((k) => Math.floor(k / LAYERS)))]); }
 
   /** Hořící buňky. */

@@ -6,8 +6,8 @@ import { platform } from './church';
 import { bridgeAt, endToward } from '../sim/bridges';
 import { PIPE_HEIGHT } from '../sim/water';
 import { climbKind, climbOf, LANDING } from '../sim/climbs';
-import { armsOn, CROSS, crossing, INNER_OUT } from '../sim/innerWalk';
-import { bankTower, towerGap, wallMeets, type Merlon, merlonOf, hatchSpot, BATTLEMENT, GALLERY_HALF, walkHalf, BIG_R, isRound, levelSide, riseOf, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
+import { armsOn, CROSS, crossing, INNER_MID, INNER_OUT, innerSide, laneSide } from '../sim/innerWalk';
+import { bankDoor, bankTower, towerGap, wallMeets, type Merlon, merlonOf, hatchSpot, BATTLEMENT, GALLERY_HALF, walkHalf, BIG_R, isRound, levelSide, riseOf, TOWER_R, towerFace, arm, type Arm, armOfStructure, crest, crestMiddle, footMiddle, gateEnds, gateRise, GATE_STEPS, towerFaceAt, gateSize, groundDoor, hasWalk, isPassage, isTower, links, towerTop, walkHeight, footprint, hasRoof, isGateSide, isWaterGate, WATER_GATE, WIDE_WATER_GATE, waterGateTop } from '../sim/walls';
 import { deckOf } from '../sim/viaducts';
 import type { Structure, World } from '../sim/world';
 import { hash, type MeshBuilder, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
@@ -50,10 +50,13 @@ export function wallModel(m: MeshBuilder, w: World, x: number, y: number, s: Str
   // Od středu vede rameno ke každému sousedovi a končí přesně na hraně čtverce, kde ho převezme rameno souseda.
   DIRS.forEach((_, d) => {
     const a = arm(w, x, y, d, on[d]!);
-    if (!a) return;
+    if (!a || (s.walkway && passage)) return; // pilíř vodní brány s lávkou zabere celý zbytek čtverce
     if (a.thick === 0 && a.rule.style === 'wood') palisade(m, w, x, y, d, a, low, passage ? 0.2 : 0);
     else wallArm(m, w, x, y, d, a, low, passage ? (s.size === 0 ? 0.17 : 0.36) : 0);
+    // Dvířka z ochozu do mostní věže.
+    if (bankDoor(w, x, y, d)) door(m, x, y, d, (0.5 + beyond(w, x, y, d) - 0.02) * Math.hypot(...DIRS[d]!), 0, crest(w, x, y, d, 0.5) + a.height, k, false, a.side * INNER_MID);
   });
+  if (s.type === 'wall') for (let d = 0; d < 8; d++) gateStairs(m, w, x, y, d, k.rule, s);
   if (s.type === 'wall' && s.inner !== undefined) crossDeck(m, w, x, y, k.rule, s);
   if (s.type === 'wall') SIDES.forEach(([dx, dy], i) => {
     const e = beside(w, x, y, i * 2);
@@ -72,6 +75,25 @@ export function wallModel(m: MeshBuilder, w: World, x: number, y: number, s: Str
 }
 
 // ---------------------------------------------------------------- zeď
+
+/** Nad vrátky v tenké hradbě vede dřevěný ochoz dál; začíná proto už uprostřed brány, ne až za jejím průchodem. */
+const deckFrom = (s: Structure, from: number): number => (s.type === 'gate' && s.gallery ? 0 : from);
+
+/** Dřevěné schody z ochozu na vršek brány, která hradbu převyšuje. */
+function gateStairs(m: MeshBuilder, w: World, x: number, y: number, d: number, rule: WallRule, s: Structure): void {
+  const up = gateRise(w, x, y, d);
+  if (up === 0) return;
+  const [dx, dy] = DIRS[d]!;
+  const side = innerSide(w, x, y, d);
+  const mid = side * (0.06 + INNER_OUT - 0.04) / 2;
+  const wide = side ? INNER_OUT - 0.1 : Math.min(0.5, walkHalf(rule, s) * 2 - 0.16);
+  const n = Math.max(2, Math.round(up / 0.085));
+  const floor = crest(w, x, y, d, 0.5) + riseOf(rule, s.high);
+  for (let i = 0; i < n; i++) {
+    const t = 0.5 - GATE_STEPS + ((i + 0.5) / n) * GATE_STEPS + 0.01;
+    m.box(x + 0.5 + dx * t - dy * mid, y + 0.5 + dy * t + dx * mid, GATE_STEPS / n + 0.012, wide, floor - 0.01, floor + (up * (i + 1)) / n, tone(DECKING, 0.25, x, y, d, i), Math.atan2(dy, dx));
+  }
+}
 
 /** Hradba s ochozem i tenká zděná zeď. Vršek sleduje terén; na útesu přejde ve schody. */
 function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: Arm, low: number, from: number): void {
@@ -119,6 +141,7 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
   const angle = Math.atan2(uz, ux);
   const top = (dist: number): number => g(dist / len) + a.height;
   const wall = w.structureAt(x, y)?.type === 'wall';
+  const deck0 = deckFrom(w.structureAt(x, y)!, from);
   /** Podesta schodiště na straně side (−1, 1) tohohle ramene. */
   const landing = (side: number): boolean => { const e = (d + side * 2 + 8) % 8; return wall && d % 2 === 0 && climbKind(w, x, y, e / 2) !== null && DIRS[d]![0] === climbOf(w, x, y, e / 2).along[0] * climbOf(w, x, y, e / 2).up && DIRS[d]![1] === climbOf(w, x, y, e / 2).along[1] * climbOf(w, x, y, e / 2).up; };
   // S dřevěným ochozem se střílí z něj, u paty zdi střílny nejsou.
@@ -129,15 +152,15 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
   }
   if (a.side !== 0) {
     // Zeď nad podlahou: plná do pasu nebo se střílnami, nahoře krycí deska nebo zuby.
-    innerGallery(m, w, x, y, d, a, from);
+    innerGallery(m, w, x, y, d, a, deck0);
     const end = 0.5 * len + more * len;
-    const begin = open ? CROSS : from * len;
+    const begin = open ? CROSS : deck0 * len;
     const n = Math.max(1, Math.round((end - begin) / 0.25));
     const step = (end - begin) / n;
     const out = (d - a.side * 2 + 8) % 8;
     for (let i = 0; i < n; i++) {
       const dist = begin + (i + 0.5) * step;
-      if (wall && dist < 0.22 && bridgeAt(w, x, y, out, 1)) continue;
+      if ((wall || deck0 < from) && dist < 0.22 && bridgeAt(w, x, y, out, 1)) continue;
       const [px, h, pz] = [cx + ux * dist, top(dist), cz + uz * dist];
       const solid = h + (a.crenel ? 0.17 : BREAST);
       m.box(px, pz, step, a.half * 2, h - 0.01, solid, tone(k.base, k.vary * 0.6, x * 8 + d, y * 8 + i, 7), angle);
@@ -157,7 +180,7 @@ function wallArm(m: MeshBuilder, w: World, x: number, y: number, d: number, a: A
     // Na konci zdi podlahu uzavře příčné zábradlí; u podesty schodiště je v něm mezera.
     const stairs = d % 2 === 0 && climbKind(w, x, y, back / 2) ? climbOf(w, x, y, back / 2) : null;
     const across = (o: number): boolean => (d % 2 === 0 && free(back)) || (stairs !== null && Math.abs(o) > LANDING && Math.sign(o) === Math.sign((-uz * stairs.along[0] + ux * stairs.along[1]) * stairs.up));
-    gallery(m, wall ? null : from * len, (0.5 + more) * len, (dist, o, up) => [cx + ux * dist - uz * o, top(Math.max(0, dist)) + up, cz + uz * dist + ux * o], a, angle, x * 64 + y * 8 + d, [turn(-1), turn(1)], gap, across);
+    gallery(m, wall ? null : deck0 * len, (0.5 + more) * len, (dist, o, up) => [cx + ux * dist - uz * o, top(Math.max(0, dist)) + up, cz + uz * dist + ux * o], a, angle, x * 64 + y * 8 + d, [turn(-1), turn(1)], gap, across);
     return;
   }
   if (a.thick === 0) {
@@ -327,11 +350,16 @@ function innerGallery(m: MeshBuilder, w: World, x: number, y: number, d: number,
     m.box(px, pz, 0.036, o1 - o0 - 0.01, h - 0.06, h - 0.016, BEAMS, angle);
     m.branch(at(dist, a.half * 0.9, -0.3), at(dist, o1 - 0.04, -0.05), 0.018, 0.018, BEAMS, 4);
   }
+  // U věže zábradlí končí sloupkem a krátkým příčným kusem až k její stěně.
+  if (!wall && isTower(w.structureAt(x, y)!)) {
+    const [px, h, pz] = at(base + 0.018, o1 - 0.05, 0);
+    m.box(px, pz, 0.036, 0.1, h - 0.03, h + 0.205, BEAMS, angle);
+  }
   // Zábradlí s mezerou proti padacímu mostu a u podesty schodiště.
   const edge = (d + a.side * 2 + 8) % 8;
   const climb = wall && d % 2 === 0 && climbKind(w, x, y, edge / 2) !== null ? climbOf(w, x, y, edge / 2) : null;
   const stairs = climb !== null && climb.along[0] * climb.up === dx && climb.along[1] * climb.up === dy;
-  const bridge = wall && d % 2 === 0 && bridgeAt(w, x, y, edge, 1) !== null;
+  const bridge = (wall || w.structureAt(x, y)!.type === 'gate') && d % 2 === 0 && bridgeAt(w, x, y, edge, 1) !== null;
   const r0 = Math.max(start(o1), bridge ? 0.22 : -Infinity);
   const r1 = stairs ? LANDING : end;
   const count = Math.max(1, Math.round((r1 - r0) / 0.25));
@@ -435,7 +463,8 @@ function palisade(m: MeshBuilder, w: World, x: number, y: number, d: number, a: 
     stake(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, low, crest(w, x, y, d, 0.5) + high, a.half * 0.62, x * 8 + d, y * 8 + n + i);
   }
   if (a.side !== 0) {
-    innerGallery(m, w, x, y, d, a, from);
+    innerGallery(m, w, x, y, d, a, deckFrom(w.structureAt(x, y)!, from));
+    if (deckFrom(w.structureAt(x, y)!, from) < from) for (let i = 0, q = Math.round(from / 0.1); i < q; i++) stake(m, k, x + 0.5 + dx * (i + 0.5) * 0.1, y + 0.5 + dy * (i + 0.5) * 0.1, crestMiddle(w, x, y) + high - 0.03, crestMiddle(w, x, y) + high + (door ? -0.07 : BREAST), a.half * 0.62, x * 8 + d, y * 8 + i + 20);
     if (a.loops && !door && !open) for (const t of [0.15, 0.35]) if (t > from) loophole(m, k, x + 0.5 + dx * t, y + 0.5 + dy * t, crest(w, x, y, d, t) + high + 0.07, false, angle, a.half * 1.5, 0.13, DECKING);
   }
   if (open) from = CROSS / len; else if (a.side !== 0 && !door && from < 0.1) from = 0;
@@ -540,8 +569,9 @@ function culvert(m: MeshBuilder, w: World, x: number, y: number, s: Structure, o
 
 function gate(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: Skin, low: number): void {
   const size = gateSize(k.rule, s);
-  const base = crestMiddle(w, x, y);
-  const top = base + size.top;
+  const base = footMiddle(w, x, y);
+  // V zarovnané hradbě dosáhne brána stejně vysoko jako ona, průchod zůstane u země.
+  const top = crestMiddle(w, x, y) + size.top;
   const clear = base + size.clear;
   const turn = s.dir === 0 ? 0 : Math.PI / 2;
   // u podél zdi, v napříč (směr průchodu)
@@ -606,6 +636,8 @@ function waterGate(m: MeshBuilder, w: World, x: number, y: number, s: Structure,
   const wide = s.size !== WATER_GATE;
   const { opening } = size;
   const planks = wide ? 7 : 3;
+  // Na které straně osy vede ochoz za zdí; lávka na něj navazuje rovně.
+  const lane = s.walkway ? laneSide(w, x, y, s.dir === 0 ? 0 : 2) : 0;
   // Vrata přes dva čtverce mají střed na hraně mezi nimi.
   const shift = s.size === WIDE_WATER_GATE ? 0.5 : 0;
   const low = Math.min(lowHere, ...footprint('gate', s.size, s.dir).map(([ox, oy]) => w.lowest(x + ox, y + oy)).map((h) => h - 0.15));
@@ -615,7 +647,25 @@ function waterGate(m: MeshBuilder, w: World, x: number, y: number, s: Structure,
   for (const side of [-1, 1]) {
     const [px, pz] = at(side * (opening + 0.1), 0);
     for (let i = Math.floor(low / k.course); i * k.course < top; i++) m.box(px, pz, 0.2, size.depth * 2, Math.max(low, i * k.course), Math.min(top, (i + 1) * k.course), tone(k.base, k.vary, x * 32 + y, side, i), angle);
-    m.box(px, pz, 0.23, size.depth * 2 + 0.04, top, top + 0.04, tone(k.walk, 0.14, x, y, side), angle);
+    if (!s.walkway) { m.box(px, pz, 0.23, size.depth * 2 + 0.04, top, top + 0.04, tone(k.walk, 0.14, x, y, side), angle); continue; }
+    // Ochoz přejde z hradby přes pilíř na lávku, proto je jeho vršek rovný.
+    m.box(px, pz, 0.2, size.depth * 2 + 0.04, top - 0.05, top + 0.002, tone(k.walk, 0.14, x, y, side), angle);
+    const end = gateEnds(s, x, y)[side > 0 ? 0 : 1]!;
+    const o = w.structureAt(end[0], end[1]);
+    if (o?.type !== 'wall' || !o.gallery) continue;
+    const half = k.rule.widths[s.thick]! / 2;
+    const [o0, o1] = lane === 0 ? [-GALLERY_HALF, GALLERY_HALF] : lane > 0 ? [half * 0.62, INNER_OUT] : [-INNER_OUT, -half * 0.62];
+    const at2 = (u: number, v: number): [number, number] => at(side * (opening + u), v);
+    for (let i = 0; i < 2; i++) { const [qx, qz] = at2(0.05 + i * 0.1, (o0 + o1) / 2); m.box(qx, qz, 0.095, o1 - o0, top - 0.016, top + 0.014, tone(DECKING, 0.3, x, side, i), angle); }
+    // Lávka vedle osy končí kvůli klínu vrat kousek před pilířem, mezeru překryje prkno.
+    if (lane !== 0) { const gap = wide ? 0.05 : 0.09; const [qx, qz] = at2(-gap / 2, (o0 + o1) / 2); m.box(qx, qz, gap, o1 - o0, top - 0.016, top + 0.012, tone(DECKING, 0.3, x, side, 2), angle); }
+    for (const v of lane === 0 ? [o0 + 0.018, o1 - 0.018] : [lane > 0 ? o1 - 0.018 : o0 + 0.018]) { const [qx, qz] = at2(0.1, v); breastwork(m, [qx, top, qz], 0.2, false, angle, x * 64 + y * 8 + side); }
+    if (lane !== 0) {
+      // Zeď, která ochoz kryje, končí na vnějším kraji pilíře.
+      const [qx, qz] = at2(0.1, 0);
+      m.box(qx, qz, 0.2, half * 2, top - 0.01, top + BREAST, tone(k.base, k.vary * 0.6, x, y, side, 7), angle);
+      if (k.rule.style !== 'wood') m.box(qx, qz, 0.2, half * 2 + 0.05, top + BREAST, top + BREAST + 0.035, tone(k.walk, 0.16, x, y, side), angle);
+    }
   }
   { const [px, pz] = at(0, 0); m.box(px, pz, opening * 2, 0.16, low, floor + 0.012, tone(BEAMS, 0.2, x, y), angle); }
   // Zavřená křídla se opírají do sebe v mírném klínu, otevřená stojí podél pilířů.
@@ -631,11 +681,11 @@ function waterGate(m: MeshBuilder, w: World, x: number, y: number, s: Structure,
     for (const h of [0.2, 0.8]) part(len / 2, len * 0.96, 0.06, floor + (top - floor) * h, floor + (top - floor) * h + 0.04, IRON);
     if (s.walkway) {
       // Lávka je připevněná ke křídlu a otáčí se s ním; při zavřených vratech navazuje na ochoz.
-      const lane = 0.05; // posun k ose zdi, od které klín vrat uhýbá
+      const mid = 0.05 + lane * (INNER_MID - 0.045); // posun k ose zdi, od které klín vrat uhýbá, a k ochozu za zdí
       const boards = Math.round(len / 0.1);
-      for (let i = 0; i < boards; i++) part(((i + 0.5) / boards) * len, len / boards - 0.01, 0.32, top - 0.03, top + 0.004, tone(PLANK, 0.3, x, side, i, 4), lane);
-      for (const o of [lane - 0.1, lane + 0.1]) part(len / 2, len, 0.04, top - 0.08, top - 0.03, BEAMS, o);
-      for (const o of [lane - 0.145, lane + 0.145]) {
+      for (let i = 0; i < boards; i++) part(((i + 0.5) / boards) * len, len / boards - 0.01, 0.32, top - 0.03, top + 0.004, tone(PLANK, 0.3, x, side, i, 4), mid);
+      for (const o of [mid - 0.1, mid + 0.1]) part(len / 2, len, 0.04, top - 0.08, top - 0.03, BEAMS, o);
+      for (const o of [mid - 0.145, mid + 0.145]) {
         const posts = wide ? 3 : 2;
         for (let i = 0; i < posts; i++) part(0.03 + ((len - 0.06) * i) / (posts - 1), 0.03, 0.03, top - 0.03, top + 0.2, tone(BEAMS, 0.2, side, i), o);
         part(len / 2, len, 0.028, top + 0.17, top + 0.2, tone(BEAMS, 0.2, side, o), o);
@@ -678,33 +728,35 @@ function tower(m: MeshBuilder, w: World, x: number, y: number, s: Structure, k: 
   }
   if (s.ruined) return;
   if (main && !hasRoof(k.rule, s)) { const at = hatchSpot(s); hatch(m, cx + at[0], cz + at[1], top, at[2]); }
+  // Do oblé stěny velké věže se dveře dívají šikmo, proto mají hlubší portál.
+  const porch = big && round ? 0.2 : 0;
   // Dveře v úrovni ochozu tam, kde navazuje hradba, po které se dá chodit.
   on.forEach((yes, d) => {
     if (!yes) return;
     const [dx, dy] = DIRS[d]!;
     const o = w.structureAt(x + dx, y + dy);
     if (!o || !hasWalk(o) || isTower(o)) return;
-    door(m, x, y, d, towerFace(w, s, d), big && round, walkHeight(w, x + dx, y + dy), k, false);
+    // K ochozu za zdí vedou dvířka vedle osy, tam, kde je jeho podlaha.
+    const side = o.type === 'wall' ? -innerSide(w, x + dx, y + dy, (d + 4) % 8) * (round && !big ? 0.2 : INNER_MID) : 0;
+    door(m, x, y, d, towerFaceAt(w, s, d, side), !round ? 0 : big ? 0.2 : side ? 0.1 : 0, crest(w, x + dx, y + dy, (d + 4) % 8, 0.5) + walkHeight(w, x + dx, y + dy) - crestMiddle(w, x + dx, y + dy), k, false, side);
   });
   for (const d of [0, 2, 4, 6]) {
     const e = endToward(w, x, y, d, 1);
-    if (e) door(m, x, y, d, towerFace(w, s, d), big && round, e.h, k, false);
+    if (e) door(m, x, y, d, towerFace(w, s, d), porch, e.h, k, false);
   }
   const g = groundDoor(w, x, y);
   if (g && g.x === x && g.y === y) {
     const [dx, dy] = DIRS[g.d]!;
     const e = endToward(w, x, y, g.d, 0);
-    door(m, x, y, g.d, towerFace(w, s, g.d), big && round, e?.h ?? Math.max(w.ground(x + 0.5 + dx * 0.42, y + 0.5 + dy * 0.42), low + 0.15), k, true);
+    door(m, x, y, g.d, towerFace(w, s, g.d), porch, e?.h ?? Math.max(w.ground(x + 0.5 + dx * 0.42, y + 0.5 + dy * 0.42), low + 0.15), k, true);
   }
 }
 
-function door(m: MeshBuilder, x: number, y: number, d: number, r: number, porch: boolean, h: number, k: Skin, ground: boolean): void {
+function door(m: MeshBuilder, x: number, y: number, d: number, r: number, deep: number, h: number, k: Skin, ground: boolean, side = 0): void {
   const [dx, dy] = DIRS[d]!;
   const l = Math.hypot(dx, dy);
-  // Do oblé stěny velké věže se dveře dívají šikmo, proto mají hlubší portál.
-  const deep = porch ? 0.2 : 0;
-  const px = x + 0.5 + (dx / l) * r;
-  const pz = y + 0.5 + (dy / l) * r;
+  const px = x + 0.5 + (dx * r - dy * side) / l;
+  const pz = y + 0.5 + (dy * r + dx * side) / l;
   const angle = Math.atan2(dy, dx);
   const wide = ground ? 0.2 : 0.17;
   const high = ground ? 0.44 : 0.36;

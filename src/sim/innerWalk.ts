@@ -1,5 +1,5 @@
 import { DIRS } from './constants';
-import { links, wallMeets } from './walls';
+import { gateEnds, hasWalk, isTower, links, wallMeets } from './walls';
 import type { Structure, World } from './world';
 
 /**
@@ -83,6 +83,22 @@ export function innerSide(w: World, x: number, y: number, d: number, on = armsOn
   // Na rozvinutém kusu křivé sítě není vidět celý tah hradby, strany spočítala celá síť.
   const known = w.net?.sides?.[w.tile(x, y) * 8 + d] ?? 0;
   return known !== 0 ? known : sideOf(flat(w), w.tile(x, y), d, on);
+}
+/**
+ * Strana, na které ochoz za zdí pokračuje přes bránu: 1 po směru hodin od směru d podél zdi, −1 proti, 0 když vede středem.
+ * Řídí se hradbou na tom konci, kam d míří, a když tam žádná s ochozem za zdí není, tak tou na druhém. U hradby samé je to innerSide.
+ */
+export function laneSide(w: World, x: number, y: number, d: number): number {
+  const s = w.structureAt(x, y);
+  if (s?.type === 'wall') return innerSide(w, x, y, d);
+  if (s?.type !== 'gate' || s.size === 2) return 0;
+  const ends = gateEnds(s, x, y);
+  for (const way of [0, 4]) for (const [i, j, e] of ends) {
+    if (e !== (d + way) % 8 || w.structureAt(i, j)?.type !== 'wall') continue;
+    const side = -innerSide(w, i, j, back(e));
+    if (side !== 0) return way === 0 ? side : -side;
+  }
+  return 0;
 }
 export function sideOf(g: Walls, t: number, d: number, on = g.arms(t)): number {
   const s = g.at(t);
@@ -182,12 +198,26 @@ function through(arms: readonly CrossArm[]): [number, number] {
 /** O kolik je střed ochozu posunutý od středu čtverce; v rohu leží na průsečíku obou pruhů, na křížení tam, kde se přechází. */
 export function innerShift(w: World, x: number, y: number): [number, number] {
   const s = w.structureAt(x, y);
+  if (s?.type === 'gate' || s?.type === 'tower') return forwardShift(w, x, y, s);
   if (s?.inner === undefined) return [0, 0];
   const cross = crossing(w, x, y);
   if (cross) return through(cross.arms);
   const on = armsOn(w, x, y);
   const sides = on.flatMap((v, d) => (v ? [unit(d + innerSide(w, x, y, d, on) * 2)] : []));
-  const first = sides[0] ?? unit(s.inner);
+  return meet(sides, sides[0] ?? unit(s.inner));
+}
+/** Do věže i přes bránu se z ochozu za zdí pokračuje rovně, tedy mimo jejich osu. */
+function forwardShift(w: World, x: number, y: number, s: Structure): [number, number] {
+  if (!isTower(s)) {
+    const d = s.dir === 0 ? 0 : 2;
+    const side = hasWalk(s) ? laneSide(w, x, y, d) : 0;
+    return side === 0 ? [0, 0] : meet([], unit(d + side * 2));
+  }
+  const sides = links(w, x, y).flatMap((v, d) => { const [i, j] = [x + DIRS[d]![0], y + DIRS[d]![1]]; return v && w.structureAt(i, j)?.type === 'wall' && w.structureAt(i, j)!.inner !== undefined ? [unit(d - innerSide(w, i, j, back(d)) * 2)] : []; });
+  return sides.length === 0 ? [0, 0] : meet(sides, sides[0]!);
+}
+/** Průsečík pruhů ochozu, které leží na stranách sides. */
+function meet(sides: readonly [number, number][], first: [number, number]): [number, number] {
   const other = sides.find((n) => Math.abs(n[0] * first[0] + n[1] * first[1]) < 0.99);
   const k = INNER_MID / (other ? Math.max(0.6, 1 + first[0] * other[0] + first[1] * other[1]) : 1);
   const clamp = (v: number): number => Math.min(0.42, Math.max(-0.42, v));

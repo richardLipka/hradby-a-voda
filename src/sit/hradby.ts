@@ -2,7 +2,7 @@ import { spanOf } from '../sim/bridges';
 import { DIRS } from '../sim/constants';
 import { flipped, INNER_AUTO, orient } from '../sim/innerWalk';
 import { cleanVines, type Vine } from '../sim/houses';
-import { DOOR_AUTO, footprint, structure, WIDE_WATER_GATE } from '../sim/walls';
+import { carriesGallery, DOOR_AUTO, footprint, galleryAcross, startLevel, structure, WIDE_WATER_GATE } from '../sim/walls';
 import type { BuildSpec, Structure, World } from '../sim/world';
 import { MAPKA, type Misto } from './mapka';
 import type { Obec, Osada } from './osada';
@@ -100,6 +100,11 @@ const PROC: Record<Druh, string> = {
   bridge: 'Padací most potřebuje z obou stran ochoz, věž nebo patrový dům a aspoň na jedné straně něco vyššího, na čem bude viset.',
 };
 
+/** Podle jaké výšky se drží vršek zarovnané hradby, která začíná na téhle buňce. */
+export function vrsekOd(os: Osada, o: Obec, i: number, sama: boolean): number {
+  const m = os.mapka([i])!;
+  return startLevel(os.nahraj(m, o, true), m.pole[0]! % S, Math.floor(m.pole[0]! / S), sama);
+}
 /** Postaví díl podle pravidel hry; vrátí důvod, proč to nejde. */
 export function postavHradbu(os: Osada, o: Obec, i: number, type: Druh, { napric, ruined, ...prani }: Prani): string | null {
   const m = os.mapka([i])!;
@@ -140,6 +145,9 @@ function prevezmi(os: Osada, o: Obec, w: World, bunka: Int32Array, druhy: (strin
   const rohy = new Set(nove.flatMap((b) => os.g.quads[b]!));
   w.structures.forEach((s, t) => {
     const b = bunka[t]!;
+    // Ochoz tenké hradby pokračuje přes její vrátka a kraje vodní brány.
+    const ted = b < 0 || nove.includes(b) ? undefined : o.hradby.get(b)?.s;
+    if (s?.type === 'gate' && ted?.type === 'gate' && s.gallery !== ted.gallery && os.g.quads[b]!.some((p) => rohy.has(p))) nahrad(o, b, { gallery: s.gallery });
     if (!s?.auto || b < 0 || s.kind === druhy[t] || nove.includes(b) || !o.hradby.get(b)?.s.auto || !os.g.quads[b]!.some((p) => rohy.has(p))) return;
     nahrad(o, b, { kind: s.kind });
   });
@@ -207,5 +215,11 @@ export function nactiHradby(os: Osada, o: Obec, x: unknown): void {
     }
   }
   srovnejOchozy(os, o);
+  // Starší města o ochozu na vrátkách nevědí.
+  for (const [b, d] of [...o.hradby]) {
+    if (d.hlavni !== b || !carriesGallery(d.s) || d.s.gallery) continue;
+    const m = os.mapka([b])!;
+    if (galleryAcross(os.nahraj(m, o), m.pole[0]! % S, Math.floor(m.pole[0]! / S))) nahrad(o, b, { gallery: true });
+  }
   uklid(os, o);
 }

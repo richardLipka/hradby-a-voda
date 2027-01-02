@@ -130,7 +130,7 @@ export class ClutterView {
       for (let y = cy - 1; y <= cy + CHUNK; y++) for (let x = cx - 1; x <= cx + CHUNK; x++) {
         if (!w.isLand(x, y)) continue;
         const s = w.structureAt(x, y);
-        near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof, s.gallery, s.inner].join()) : '');
+        near += w.corners(x, y).map((v) => Math.round(v * 20)).join('.') + (w.bevels[w.tile(x, y)] || '') + (s ? s.type[0]! + (s.house?.style ?? [s.thick, s.high, s.size, s.kind, s.at, s.roof, s.gallery, s.inner, s.level].join()) : '');
       }
       const sign = `${w.climate.season}|${near}|${l.items.sort((a, b) => a[0] - b[0]).map(([i, kind]) => i + kind + (w.rules.clutter.items[kind]?.cut ? JSON.stringify(w.stairs.get(Math.floor(i / SLOTS))) : pools.has(i) ? JSON.stringify(pools.get(i)) : w.rules.clutter.items[kind]?.water ? levelOf(Math.floor(i / SLOTS)).toFixed(2) : w.rules.clutter.items[kind]?.pier && onPier(w, i) ? `${this.feet.get(i)?.toFixed(2)}m${levelOf(Math.floor(i / SLOTS)).toFixed(2)}` : this.feet.has(i) && w.rules.clutter.items[kind]?.edge ? this.feet.get(i)!.toFixed(2) : '')).join()}|${l.fences.map(([e, kind]) => `${e}${kind}${w.fences.has(e - 2)}${w.fences.has(e + 2)}`).join()}|${l.fields.map((t) => `${t}:${w.fields[t]}~${w.worn.get(t) ?? 0}${terraces.sign(t)}`).join()}`;
       const old = this.chunks.get(k);

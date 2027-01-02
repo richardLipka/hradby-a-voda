@@ -1,5 +1,5 @@
 import { openShore, waterStyle } from './crafts';
-import { houseStyle, isMasonry, isShed, unitBase } from './houses';
+import { houseStyle, isMasonry, isShed, seedOf, spotSeed, unitBase } from './houses';
 import type { World } from './world';
 import { hash } from './hash';
 
@@ -26,7 +26,7 @@ export function waterfront(w: World, tiles: [number, number][]): Map<string, Fro
   const [x0, y0] = tiles[0]!;
   const first = w.structureAt(x0, y0)!;
   if (first.ruined || houseStyle(w, first).rank !== 'town' || isShed(w, x0, y0) || w.viaductAt(x0, y0)) return out;
-  const { unit } = first.house!;
+  const unit = seedOf(first.house!);
   const base = unitBase(w, x0, y0);
   const floors = (x: number, y: number): string[] => w.structureAt(x, y)!.house!.floors;
   const quay = (x: number, y: number, d: number): boolean => w.structureAt(x, y)!.house!.shore?.some((e) => e.d === d && e.kind === 'molo') ?? false;
@@ -49,11 +49,11 @@ export function waterfront(w: World, tiles: [number, number][]): Map<string, Fro
         const n = floors(x, y).length;
         const gate = quay(x, y, d);
         const from = Math.max(1, arcade);
-        const oriel: number = !north && !gate && !hung && n > from && hash(unit, x, y, d, 104) < 0.4 ? from : -1;
+        const oriel: number = !north && !gate && !hung && n > from && hash(unit, ...spotSeed(w, x, y, d), 104) < 0.4 ? from : -1;
         hung = oriel >= 0;
         const key = frontKey(x, y, d);
         // Jeřáb patří nad molo; v nízkém domě je tam sál, tak visí vedle.
-        if (n > Math.max(gate ? 2 : 1, arcade)) cranes.push({ key, k: n - 1, best: (gate ? 1 : 0) + hash(unit, x, y, 106) });
+        if (n > Math.max(gate ? 2 : 1, arcade)) cranes.push({ key, k: n - 1, best: (gate ? 1 : 0) + hash(unit, ...spotSeed(w, x, y).slice(0, 2), 106) });
         out.set(key, { arcade, crane: -1, oriel, balcony: (k) => !north && k >= Math.max(gate || n > 2 ? 2 : 1, arcade) && k < n && !(oriel >= 0 && k <= oriel + 1) && hash(unit, x, y, d, k, 105) < 0.4 });
       }
     }

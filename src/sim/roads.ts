@@ -167,6 +167,13 @@ export function porchOf(w: World, tiles: [number, number][], inYard: (x: number,
   const first = w.structureAt(...tiles[0]!)!;
   const { styles, materials } = w.rules.houses;
   if (first.ruined || !styles[first.house!.style]!.porch) return null;
+  if (first.house!.proto?.fixed) {
+    const side = tiles.map(([x, y]) => w.structureAt(x, y)!.house!.proto?.fixed?.porch).find((d) => d !== undefined);
+    if (side === undefined) return null;
+    const [dx, dy] = SIDES[side]!;
+    const open = tiles.filter(([x, y]) => w.structureAt(x, y)!.house!.proto?.fixed?.porch === side && w.isLand(x + dx, y + dy) && !w.structureAt(x + dx, y + dy));
+    return open.length > 0 ? { d: side, tiles: new Set(open.map(([x, y]) => w.tile(x, y))) } : null;
+  }
   const span = (i: 0 | 1): number => Math.max(...tiles.map((t) => t[i])) - Math.min(...tiles.map((t) => t[i])) + 1;
   if (Math.min(span(0), span(1)) < 2 || Math.max(span(0), span(1)) < 3) return null;
   if (tiles.some(([x, y]) => materials[w.structureAt(x, y)!.house!.floors[0]!]!.style !== 'stone')) return null;

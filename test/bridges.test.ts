@@ -201,3 +201,27 @@ describe('tvar a vchod věže', () => {
     expect(crest(w, 8, 12, 0, 0)).toBeCloseTo(2, 9);
   });
 });
+
+describe('výška mostu podle okolí', () => {
+  const auto = (w: World, x: number, y: number): void => w.apply({ type: 'build', structure: 'bridge', tiles: [w.tile(x, y)], free: true, spec: { auto: true } });
+  it('před bránou přes příkop leží na zemi a vede do průjezdu, i u brány s věžemi', () => {
+    for (const size of [1, 2]) {
+      const w = custom(16, ditch, { units: worker, structures: [{ type: 'gate', x: 8, y: 7, size, dir: 0, kind: 'kamen', open: true } as S] });
+      w.apply({ type: 'build', structure: 'bridge', tiles: [w.tile(8, 8)], free: true, spec: { size: 1 } });
+      expect(w.structureAt(8, 8)).toBeNull();
+      expect(w.events.at(-1)!.text).toContain('Na zemi by tu most stát mohl');
+      auto(w, 8, 8);
+      expect(w.structureAt(8, 8)).toMatchObject({ type: 'bridge', size: 0, dir: 1 });
+      expect(visit(w, 8, 12)).toBe(true);
+    }
+  });
+  it('mezi ochozy a k bráně nad rovinou leží nahoře, na volném břehu na zemi', () => {
+    const wall = (x: number, y: number): S => ({ type: 'wall', x, y, kind: 'kamen', thick: 1, high: 1 } as S);
+    const w = custom(16, () => 2, { structures: [wall(5, 5), { type: 'tower', x: 7, y: 5, kind: 'kamen' } as S] });
+    auto(w, 6, 5);
+    expect(w.structureAt(6, 5)).toMatchObject({ type: 'bridge', size: 1, dir: 0 });
+    const v = custom(16, ditch);
+    auto(v, 8, 8);
+    expect(v.structureAt(8, 8)).toMatchObject({ type: 'bridge', size: 0, dir: 1 });
+  });
+});

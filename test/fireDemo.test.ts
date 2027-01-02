@@ -102,8 +102,8 @@ describe('ukázka požáru', () => {
     osada.voda = krajina;
     const obec = osada.nacti({});
     const b = Math.floor(g.quads.length / 2);
-    w.apply({ type: 'build', structure: 'house', tiles: [t], spec: { style: 'vesnicka', material: 'drevo' }, free: true });
-    expect(osada.postav(obec, b, { style: 'vesnicka', material: 'drevo' })).toBeNull();
+    w.apply({ type: 'build', structure: 'house', tiles: [t], spec: { style: 'vesnicka', material: 'drevo', roofing: 'doska' }, free: true });
+    expect(osada.postav(obec, b, { style: 'vesnicka', material: 'drevo', roofing: 'doska' })).toBeNull();
     expect(fuelOf(rules, pohledNaBunku({ osada, obec, krajina }, b), 'summer')).toEqual(fuelOf(rules, tileView(w, t), 'summer'));
   });
 });

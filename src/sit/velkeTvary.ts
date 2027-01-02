@@ -2,7 +2,7 @@ import { Heap } from '../sim/lakes';
 import { LEVEL_H, OUTER_LEVEL } from '../sim/constants';
 import { Rng } from '../sim/rng';
 import type { Fill, Gully, Moat, Terraces, Trim } from '../sim/shaping';
-import { BATTLEMENT, crestMiddle, HEIGHTS, isFort, isPassage, isWaterGate, riseOf } from '../sim/walls';
+import { BATTLEMENT, footMiddle, HEIGHTS, isFort, isPassage, isWaterGate, riseOf } from '../sim/walls';
 import type { Mrizka } from './generator';
 import { type Krajina, stredBunky, type Teren, uroven } from './krajina';
 import { MAPKA } from './mapka';
@@ -203,9 +203,9 @@ export function vypln({ os, obec, teren }: Misto, b: number, v: Fill): Vytvarova
   for (const c of plocha) for (const p of g.quads[c]!) if (!g.rim.has(p) && !bunky[p]!.some((j) => { const f = obec.hradby.get(j); return f && isFort(f.s) && isPassage({ ...f.s, at: f.at }); })) uzly.add(p);
   const zdi = new Set<number>();
   for (const c of plocha) for (const j of bunky8[c]!) if (obec.hradby.get(j)?.s.type === 'wall') zdi.add(j);
-  const patou = (c: number): number => { const m = os.mapka([c])!; const w = os.nahraj(m, obec); const t = m.pole[0]!; return crestMiddle(w, t % MAPKA, Math.floor(t / MAPKA)); };
+  const patou = (c: number): number => { const m = os.mapka([c])!; const w = os.nahraj(m, obec); const t = m.pole[0]!; return footMiddle(w, t % MAPKA, Math.floor(t / MAPKA)); };
   const paty = new Map([...zdi].map((c) => [c, patou(c)]));
-  const vrsek = (c: number): number => { const { s } = obec.hradby.get(c)!; return paty.get(c)! + riseOf(os.rules.walls[s.kind]!, s.high); };
+  const vrsek = (c: number): number => { const { s } = obec.hradby.get(c)!; return Math.max(paty.get(c)!, s.level ?? -Infinity) + riseOf(os.rules.walls[s.kind]!, s.high); };
   const cele = [...zdi].filter((c) => !obec.hradby.get(c)!.s.ruined);
   if (v.level === null && cele.length === 0) return 'Kolem není hradba, podle které by se dala určit výška. Zvol ji posuvníkem.';
   const u = uroven(v.level ?? Math.floor(Math.min(...cele.map(vrsek)) / LEVEL_H + 1e-6));
@@ -214,7 +214,7 @@ export function vypln({ os, obec, teren }: Misto, b: number, v: Fill): Vytvarova
   const vysky = !v.keep ? [] : [...zdi].flatMap((c) => {
     if (!g.quads[c]!.some((p) => nove.has(p)) || u * LEVEL_H <= paty.get(c)!) return [];
     const { s } = obec.hradby.get(c)!;
-    const chyba = (high: number): number => Math.abs(u * LEVEL_H + riseOf(os.rules.walls[s.kind]!, high) - vrsek(c));
+    const chyba = (high: number): number => Math.abs(Math.max(u * LEVEL_H, s.level ?? -Infinity) + riseOf(os.rules.walls[s.kind]!, high) - vrsek(c));
     const high = HEIGHTS.map((_, h) => h).reduce((a, h) => (chyba(h) < chyba(a) ? h : a), BATTLEMENT);
     return high === s.high ? [] : [{ b: c, high }];
   });

@@ -25,7 +25,7 @@ function fingerprint(world: World, x: number, y: number): string {
       const s = world.structureAt(i, j);
       const span = world.viaductAt(i, j);
       key += `${world.corners(i, j)[0]}${span ? 'm' : ''}${span && towerAt(span, i, j) ? `v${span.dir}${span.ha},${span.hb},${span.tiers}${span.kind}` : ''}`;
-      key += s ? `${s.type}${s.house && world.rules.houses.styles[s.house.style]!.exits ? s.house.floors.length + 'u' + s.house.unit : ''}${s.kind},${s.thick}${s.high}${s.size}${s.dir}${s.at}${s.open ? 'o' : ''}${s.culvert ? 'p' : ''}${s.ruined ? 'r' : ''}${s.round ? 'k' : ''}${s.walkway ? 'l' : ''}${s.gallery ? 'g' : ''}${s.inner ?? ''}${s.crenel ? 'z' : ''}${s.loops ? 's' : ''}${s.merlon ?? ''}${s.type === 'wall' ? [0, 1, 2, 3].map((d) => (climbKind(world, i, j, d) ? d : '')).join('') : ''}${s.roof ?? ''}${s.door}${s.vines ? JSON.stringify(s.vines) + world.climate.season : ''};` : ';';
+      key += s ? `${s.type}${s.house && world.rules.houses.styles[s.house.style]!.exits ? s.house.floors.length + 'u' + s.house.unit : ''}${s.kind},${s.thick}${s.high}${s.size}${s.dir}${s.at}${s.open ? 'o' : ''}${s.culvert ? 'p' : ''}${s.ruined ? 'r' : ''}${s.round ? 'k' : ''}${s.walkway ? 'l' : ''}${s.gallery ? 'g' : ''}${s.inner ?? ''}${s.level === undefined ? '' : `h${s.level}`}${s.crenel ? 'z' : ''}${s.loops ? 's' : ''}${s.merlon ?? ''}${s.type === 'wall' ? [0, 1, 2, 3].map((d) => (climbKind(world, i, j, d) ? d : '')).join('') : ''}${s.roof ?? ''}${s.door}${s.vines ? JSON.stringify(s.vines) + world.climate.season : ''};` : ';';
     }
   }
   return key;

@@ -30,7 +30,7 @@ export function recessed(w: World, segs: Seg[], porch: Porch, inset: number): Se
     let [lo, hi] = s.d === 0 || s.d === 3 ? [start - s.len, start] : [start, start + s.len];
     if (sign > 0 && same(hi, front(s.x, s.y))) hi -= PORCH_DEEP;
     if (sign < 0 && same(lo, front(s.x, s.y))) lo += PORCH_DEEP;
-    return { ...segOf(s.x, s.y, s.d, line, lo, hi), party: s.party, ends: s.ends };
+    return { ...segOf(s.x, s.y, s.d, line, lo, hi), party: s.party, ends: s.ends, ...(s.seed ? { seed: s.seed } : {}) };
   });
   // Kde podloubí uvnitř domu končí, uzavře ho zeď vedlejšího čtverce.
   for (const t of porch.tiles) {

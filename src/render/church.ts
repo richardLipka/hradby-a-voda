@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { AISLES, type Exit, frontOf, inBody, isMasonry, SIDES, stuffOf } from '../sim/houses';
-import { chapelCross, chapelDoor, chapelGable, chapelKind, chapelRidge, chapelRoof, chapelSteeple, chapelWall, chapelWindow, type ChapelStuff, crucifix, roundWindow } from './chapel';
+import { chapelCross, chapelDoor, chapelGable, chapelKind, chapelRidge, chapelSteeple, chapelWall, chapelWindow, type ChapelStuff, crucifix, roundWindow } from './chapel';
 import { sahelKind, sahelPillar, sahelTower, sahelWindow, toron } from './sahel';
 
 import type { World } from '../sim/world';
-import { arched, type ArchShape, block, DARK, FOUNDATION, FRAME, panel, plainDoor, PLINTH, type Seg, spot, STONE, tallWindow, TILE, tileArch, tileFrieze, tilePanel, TIMBER, tint } from './houseParts';
+import { pickDetails } from '../sim/details';
+import { wallDetails } from './details';
+import { arched, type ArchShape, block, coverOf, DARK, FOUNDATION, FRAME, panel, plainDoor, PLINTH, type Seg, segOf, spot, STONE, tallWindow, TILE, tileArch, tileFrieze, tilePanel, TIMBER, tint } from './houseParts';
 import { WALL_ART } from '../sim/mosaic';
 import { type Paint, wallPaint } from './mosaicAtlas';
 import { type HousePlan, materialAt } from '../sim/housePlan';
@@ -221,10 +223,8 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
     const list = n[0]! * hint[0] + n[1]! * hint[1] + n[2]! * hint[2] < 0 ? [...pts].reverse() : pts;
     for (let i = 1; i + 1 < list.length; i++) m.tri(list[0]!, list[i]!, list[i + 1]!, col);
   };
-  const tiled = new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.94 + 0.12 * hash(unit, 9));
-  const under = tint(tiled, 0.55);
-  paint(tiled, Surface.Roof);
-  const roof = humble ? chapelRoof(humble, unit, tiled) : tiled;
+  const roof = tint(coverOf(w, b.x0, b.y0, rule).color, 0.94 + 0.12 * hash(unit, 9));
+  const under = roof.clone().multiplyScalar(0.55);
   /** Kamenné přízemí kaple; bez něj má jen nízký sokl. */
   const stony = humble ? Array.from({ length: b.n }, (_, k) => isMasonry(materialAt(w, b.x0, b.y0, k)) && materialAt(w, b.x0, b.y0, k).style !== 'mud').indexOf(false) : 0;
   const foot = base + (stony > 0 ? stony * rule.floorHeight : 0.05);
@@ -266,9 +266,31 @@ export function churchModel(m: MeshBuilder, w: World, plan: HousePlan, c: THREE.
   /** Katedrála: velký zděný kostel má na opěrných pilířích tenké věžičky a chrliče. */
   const grand = !desert && !humble && b.n >= 3 && (a1 - a0 + 1) * (k1 - k0 + 1) >= 8;
   const stone = tint(c, 1.06);
+  bodyDetails();
   if (sahel) {
     sahelBody();
     return;
+  }
+
+  /** Vlastní prvky zástavby na podélných zdech: mezi okna a opěráky, pod okna, pod římsu a na nároží. */
+  function bodyDetails(): void {
+    const ids = pickDetails(w.structureAt(b.x0, b.y0)!.house!, materialAt(w, b.x0, b.y0, b.n - 1).style);
+    const top = base + eaves[0]!;
+    for (const side of [0, 1] as const) for (let a = a0; a <= a1; a++) {
+      const d = along === 0 ? (side === 0 ? 3 : 1) : side === 0 ? 2 : 0;
+      const [nx, ny] = SIDES[d]!;
+      const [x, y] = cell(a, side === 0 ? k0 : k1);
+      if (own(x + nx, y + ny) || exits(x, y).some((e) => e.d === d) || (main && main.x === x && main.y === y && main.d === d) || [...(plan.door ? [plan.door] : []), ...plan.more].some((e) => e.x === x && e.y === y && e.d === d) || (plan.court(x, y, d) && rule.arcades)) continue;
+      const [lo, hi] = [Math.max(a, Math.min(frontLine, endA)), Math.min(a + 1, Math.max(frontLine, endA))];
+      if (hi - lo < 0.5) continue;
+      const s = segOf(x, y, d, side === 0 ? K0 : K1, lo, hi);
+      const [farEnd, frontEnd] = [!apse && Math.abs((far > 0 ? hi : lo) - endA) < 1e-6 && Math.abs(L0 - a0) + Math.abs(L1 - a1 - 1) > 0, Math.abs((far > 0 ? lo : hi) - frontLine) < 1e-6];
+      // Nároží je jen tam, kde zeď končí odsazená od hranice čtverce, tedy bez věže a křídla.
+      const free = (v: number): boolean => Math.abs(v - Math.round(v)) > 1e-3;
+      const corner = (right: boolean): boolean => { const atLo = (d === 0 || d === 3) === right; return ((atLo ? far > 0 : far < 0) ? frontEnd : farEnd) && free(atLo ? lo : hi); };
+      const common = { m, c, seed: unit, k: 0, y0: base, y1: top, first: true, last: true, b0: top - (desert ? (sahel ? 0.2 : 0.37) : 0.13), b1: top - (desert ? (sahel ? 0.1 : 0.28) : 0.065), gap: null, low };
+      wallDetails(ids, { ...common, s, panes: sahel ? [] : [[s.mid, 0.1, base + 0.32, top - 0.12]], spots: [s.mid - 0.28, s.mid + 0.28].filter((u) => u > 0.1 && u < s.len - 0.1).map((u) => [u, 0.085] as const), corners: [corner(false), corner(true)] });
+    }
   }
 
   // Podélné zdi lodí s okny.
@@ -633,8 +655,7 @@ export function steeple(m: MeshBuilder, w: World, plan: HousePlan, x: number, z:
     return;
   }
   if (rule.look !== 'desert' && stuff !== 'stone') {
-    const roof = paint(new THREE.Color(rule.roof.colors[Math.floor(hash(unit, 8) * rule.roof.colors.length)]!).multiplyScalar(0.95), Surface.Roof);
-    chapelSteeple(m, x, z, y0, half, stuff, chapelKind(unit), wall, chapelRoof(stuff, unit, roof));
+    chapelSteeple(m, x, z, y0, half, stuff, chapelKind(unit), wall, tint(coverOf(w, ...tile.tiles[0]!, rule).color, 0.95));
     return;
   }
   m.mark('jehlan');

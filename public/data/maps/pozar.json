@@ -246,7 +246,7 @@
   {"type":"house","ruined":false,"wet":0,"kind":"kamen","thick":1,"high":1,"size":0,"dir":0,"open":false,"culvert":false,"auto":false,"round":true,"door":-1,"at":[0,0],"house":{"style":"mestska","floors":["cihla","hrazdeni"],"unit":1052},"x":44,"y":21},
   {"kind":"kamen","thick":0,"high":1,"size":0,"dir":0,"gallery":true,"type":"wall","ruined":false,"wet":0,"open":false,"culvert":false,"auto":false,"round":true,"door":-1,"at":[0,0],"x":30,"y":22},
   {"kind":"kamen","thick":0,"high":1,"size":0,"dir":0,"gallery":true,"type":"wall","ruined":false,"wet":0,"open":false,"culvert":false,"auto":false,"round":true,"door":-1,"at":[0,0],"x":30,"y":23},
-  {"kind":"kamen","thick":0,"high":1,"size":0,"dir":1,"type":"gate","ruined":false,"wet":0,"open":false,"culvert":false,"auto":true,"round":true,"door":-1,"at":[0,0],"x":30,"y":24},
+  {"kind":"kamen","thick":0,"high":1,"size":0,"dir":1,"type":"gate","ruined":false,"wet":0,"open":false,"culvert":false,"auto":true,"round":true,"door":-1,"at":[0,0],"gallery":true,"x":30,"y":24},
   {"kind":"kamen","thick":0,"high":1,"size":0,"dir":0,"gallery":true,"type":"wall","ruined":false,"wet":0,"open":false,"culvert":false,"auto":false,"round":true,"door":-1,"at":[0,0],"x":30,"y":25},
   {"kind":"kamen","thick":0,"high":1,"size":0,"dir":0,"gallery":true,"type":"wall","ruined":false,"wet":0,"open":false,"culvert":false,"auto":false,"round":true,"door":-1,"at":[0,0],"x":30,"y":26},
   {"type":"house","ruined":false,"wet":0,"kind":"kamen","thick":1,"high":1,"size":0,"dir":0,"open":false,"culvert":false,"auto":false,"round":true,"door":-1,"at":[0,0],"house":{"style":"vesnicka","floors":["drevo"],"unit":1316},"x":19,"y":27},

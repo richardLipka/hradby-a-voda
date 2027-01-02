@@ -46,11 +46,12 @@
   },
   "deadPlant": { "ignite": 2.6, "burn": 0.9, "heat": 1.5, "embers": 1.5 },
   "roofs": {
-    "straw": { "burn": 24, "ignite": 0.9, "heat": 1.6, "embers": 1.6 },
+    "straw": { "burn": 24, "ignite": 0.95, "heat": 1.7, "embers": 1.7 },
+    "shingle": { "burn": 30, "ignite": 0.68, "heat": 1.5, "embers": 1.2 },
     "tiles": { "burn": 32, "ignite": 0.4, "heat": 1.2, "embers": 0.6 },
     "flat": { "burn": 24, "ignite": 0.32, "heat": 0.9, "embers": 0.1 }
   },
-  "styles": { "vesnicka": "straw", "mestska": "tiles", "hradni": "tiles", "gotika": "tiles", "poustni": "flat", "poustni_vesnice": "flat", "poustni_hrad": "flat", "islam": "flat" },
+  "styles": { "poustni": "flat", "poustni_vesnice": "flat", "poustni_hrad": "flat", "islam": "flat" },
   "interior": { "burn": 18, "ignite": 0.6, "heat": 0.8, "embers": 0.2 },
   "materials": {
     "drevo": { "burn": 26, "ignite": 0.85, "heat": 1.4, "embers": 0.5 },

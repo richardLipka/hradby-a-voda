@@ -2,6 +2,12 @@
  * Stavění města na křivé síti (mesto.html): domy, cesty a hradby podle pravidel hry. Tvar sítě se dělá v editoru křivostí a tady se
  * nemění, terén a voda ano. Lištu, nástroje a panely má společné s klasickou hrou (src/ui/menu.ts); co síť ještě neumí, říká dostupnost.ts.
  */
+import { unitTiles } from '../sim/houses';
+import { FROZEN } from '../sim/world';
+import { houseModel } from '../render/houseModel';
+import { MeshBuilder } from '../render/meshBuilder';
+import { chosenBuilding } from '../ui/library';
+import { kamSablona, polozSablonu } from './sablony';
 import { SMASHED } from '../sim/army/siege';
 import * as THREE from 'three';
 import { Daylight } from '../render/daylight';
@@ -37,7 +43,7 @@ import { chybi } from './dostupnost';
 import { Brehy } from './brehy';
 import { rozvrhni, upravDomy, VYCHOZI_DOMY, type VolbyDomu } from './domy';
 import { type Mrizka, uprav, VYCHOZI, vytvor, type Volby } from './generator';
-import { nahrad, postavHradbu, type Prani, prepni, prohod, smazHradbu, uklid } from './hradby';
+import { nahrad, postavHradbu, type Prani, prepni, prohod, smazHradbu, uklid, vrsekOd } from './hradby';
 import { bodBunky, Krajina, kopieTerenu, nactiTeren, nevhodne, OKOLI, pocasiOhne, snezi, stredBunky, type Teren, zapisTeren, zlomky, type ZapisTerenu } from './krajina';
 import { type Fire, type FireState, GROUND } from '../sim/fire';
 import { MAPY } from './mapy';
@@ -259,7 +265,8 @@ const pohled = (shora: boolean): void => S.pohled(g, shora);
 function vyska(i: number): number {
   const { s } = obec.hradby.get(i)!;
   const rule = rules.walls[s.kind]!;
-  return s.type === 'tower' ? towerHeight(rule, s.size) + 0.3 : s.type === 'gate' ? gateSize(rule, s).top + 0.2 : riseOf(rule, s.high) + 0.2;
+  const roste = s.level === undefined ? 0 : Math.max(0, s.level - Math.max(...g.quads[i]!.map((p) => teren.urovne[p]! * LEVEL_H)));
+  return s.type === 'tower' ? towerHeight(rule, s.size) + 0.3 : s.type === 'gate' ? gateSize(rule, s).top + 0.2 : riseOf(rule, s.high) + roste + 0.2;
 }
 /** Co je pod myší místo staveb; terc() řekne, do kterého hranolu trojúhelník patří. */
 let cile: Terce = { pos: [], terce: [], kdo: [], strana: [] };
@@ -709,14 +716,15 @@ function kolem(i: number, sirka: number): number[] {
 /** Přebarví celý dům jako nástroj Dům se zapnutou změnou vzhledu; pravidla se zeptají hry na mapce kolem domu. */
 function prebarvi(o: Obec, i: number): string | null {
   if (!o.domy.has(i)) return 'Tady žádný dům není.';
-  const { housePlaster: plaster, houseQuoins: quoins, houseTall: tall, houseCraft: craft } = menu.s;
+  const { housePlaster: plaster, houseQuoins: quoins, houseTall: tall, houseCraft: craft, houseRoofing: roofing, houseDetails: details } = menu.s;
+  if (o.domy.get(i)!.frozen) return FROZEN;
   const dum = osada.dum(o, i);
   const m = osada.mapka(dum, 1)!;
   const w = osada.nahraj(m, o, true);
   const tiles = dum.map((_, k) => m.pole[k]!);
   w.apply({ type: 'plaster', tiles, plaster });
-  w.apply({ type: 'dress', tiles, quoins, tall, craft });
-  dum.forEach((b, k) => { const h = w.structures[tiles[k]!]?.house; if (!h) return; const { doors: _, shore: __, ...vzhled } = h; const { doors, shore, floors, unit } = o.domy.get(b)!; o.domy.set(b, { ...vzhled, floors, unit, ...(doors ? { doors } : {}), ...(shore ? { shore } : {}) }); });
+  w.apply({ type: 'dress', tiles, quoins, tall, craft, roofing, details });
+  dum.forEach((b, k) => { const h = w.structures[tiles[k]!]?.house; if (!h) return; const { doors: _, shore: __, proto: ___, vines: ____, gone: _____, ...vzhled } = h; const { doors, shore, floors, unit, proto, vines, gone } = o.domy.get(b)!; o.domy.set(b, { ...vzhled, floors, unit, ...(proto ? { proto } : {}), ...(vines ? { vines } : {}), ...(gone ? { gone } : {}), ...(doors ? { doors } : {}), ...(shore ? { shore } : {}) }); });
   return null;
 }
 /** Klik nebo tah nástrojem přes buňky. Při tažení se každá buňka mění jen jednou a po změně se překreslí jednou za snímek. */
@@ -745,7 +753,7 @@ function pouzij(list: number[], smazat: boolean, tahem: boolean): void {
     if (s.campMode === 'pitch') { if (jina.length > 0) zmena = zmen((o) => { const p = tabor(osada, o, jina, !tahem && jina.length === 1 && stejny(jedna) ? { do: 'turn' } : { do: 'pitch', kind: s.campTent, turn: s.campTurn, gear: s.campGear }); return tahem && p ? '' : p; }, false); }
     else zmena = zmen((o) => { const p = tabor(osada, o, nove, s.campMode === 'tidy' ? { do: 'tidy' } : { do: 'equip', land: CAMPS[camp].land }); return tahem && hotove.size > nove.length && p ? '' : p; }, false);
   }
-  else if (s.tool === 'house' && menu.repainting()) zmena = zmen((o) => { const domy = nove.filter((i) => o.domy.has(i)); if (domy.length === 0) return tahem ? '' : 'Tady žádný dům není.'; for (const i of domy) prebarvi(o, i); return null; }, false);
+  else if (s.tool === 'house' && menu.repainting()) zmena = zmen((o) => { const domy = nove.filter((i) => o.domy.has(i)); if (domy.length === 0) return tahem ? '' : 'Tady žádný dům není.'; const proc = domy.map((i) => prebarvi(o, i)); return proc.some((x) => x === null) ? null : proc[0]!; }, false);
   else if (s.tool === 'house') { const spec = menu.spec('house'); zmena = kazda((o, i) => (tahem && o.domy.has(i) !== naDome ? '' : osada.postav(o, i, spec, s.ruined))); }
   else if (s.tool === 'road') { const vzoru = pocetVzoru(); zmena = zmen((o) => { const p = osada.vydlazdi(o, nove, s.road, s); return p === null || !tahem ? p : ''; }, false); if (zmena && pocetVzoru() !== vzoru) menu.refreshOptions(); }
   else if (s.tool === 'tree') { const sazeni = { species: s.species, size: s.treeSize, state: s.treeState, forest: s.treeForest, water: s.treeWater, shrink: s.treeShrink }; zmena = kazda((o, i) => zasad(osada, o, i, sazeni)); }
@@ -787,7 +795,10 @@ function poloz(list: number[], alt: boolean): void {
   if (menu.s.tool === 'road') { const pryc = list.length === 1 && obec.cesty.get(list[0]!) === road; zmen((o) => { return osada.vydlazdi(o, list, pryc ? null : road, menu.s); }); return; }
   if (menu.s.tool === 'bridge') { zmen((o) => { const [a, b] = [list[0]!, list[list.length - 1]!]; if (list.length === 1) { const p = prepniMost(osada, o, a); if (p !== false) return p; } return postavMost(osada, o, menu.s.spanKind!, a, b, menu.s.spanEnd); }); return; }
   zmen((o) => {
-    const p = list.map((i) => postavHradbu(osada, o, i, 'wall', menu.spec('wall')));
+    // Zarovnaná hradba se celá řídí buňkou, na které tažení začalo.
+    const spec = menu.spec('wall');
+    if (spec.align) spec.level = vrsekOd(osada, o, list[0]!, list.length === 1);
+    const p = list.map((i) => postavHradbu(osada, o, i, 'wall', spec));
     if (p.some((x) => x === null)) return null;
     return list.length === 1 && prohod(osada, o, list[0]!) ? null : p[0]!;
   });
@@ -961,6 +972,20 @@ function presne(e: PointerEvent, klik: boolean, tahem: boolean): boolean {
     obtahniZed({ ...z, k: 0 }, [0.05, 0.95], obec.domy.has(z.b) ? rules.houses.styles[obec.domy.get(z.b)!.style]!.floorHeight * 0.8 : 0.7, proc === null);
     return true;
   }
+  if (s.tool === 'library') {
+    const budova = chosenBuilding(rules, s);
+    if (!budova) { S.ukaz(g, [t.bunka], false); if (klik) hlas('Knihovna je prázdná. Ulož do ní dům nástrojem Vybrat.'); return true; }
+    if (klik && !tahem) zmen((o) => polozSablonu(osada, o, budova, t.bunka, s.libraryTurn, s.libraryFreeze));
+    const { bunky, proc, kam } = kamSablona(osada, obec, budova, t.bunka, s.libraryTurn);
+    S.ukaz(g, bunky, proc === null);
+    if (!kam || proc !== null) { schovejNahled(); return true; }
+    // Náhled je hotový model na kopii mapky, takže sedí i na křivé síti.
+    kam.w.apply({ type: 'place', spots: kam.spots, freeze: true, free: true });
+    const mb = new MeshBuilder();
+    const [x, y] = [kam.spots[0]!.x, kam.spots[0]!.y];
+    if (kam.w.structureAt(x, y)) { houseModel(mb, kam.w, unitTiles(kam.w, x, y)); ukazNahled(mb.build(), kam.m, true); }
+    return true;
+  }
   if (s.tool === 'loggia') {
     if (!obec.domy.has(t.bunka)) { S.ukaz(g, [t.bunka], false); if (klik) hlas('Klikni na blok domu, nad kterým je patro.'); return true; }
     const k = Math.max(0, terc(t.stena)?.k ?? 0);
@@ -1047,7 +1072,7 @@ function smazPresne(): boolean {
   zmen((o) => (c.horni ? smazBunku(osada, o, c.b, false, false) : vyrizni(osada, o, c.b, c.k, null, null, true).proc));
   return true;
 }
-const PRESNE: ReadonlySet<ToolId> = new Set(['door', 'loggia', 'clutter', 'crop']);
+const PRESNE: ReadonlySet<ToolId> = new Set(['door', 'loggia', 'library', 'clutter', 'crop']);
 /** Míří nástroj přesně na zeď nebo na místo v buňce, ne štětcem? */
 const presny = (): boolean => PRESNE.has(menu.s.tool) || (menu.s.tool === 'tree' && menu.s.vine !== null);
 // ---- Menu ----
@@ -1250,7 +1275,7 @@ function proved(v: Tvar): void {
     for (const { b, high } of v.vysky ?? []) nahrad(obec, b, { high });
     osada.zdarma = s.free;
     let proc = '';
-    try { for (const b of v.hradby ?? []) proc = postavHradbu(osada, obec, b, 'wall', { ...menu.spec('wall'), high: s.terraceHigh }) ?? proc; } finally { osada.zdarma = true; }
+    try { for (const b of v.hradby ?? []) proc = postavHradbu(osada, obec, b, 'wall', { ...menu.spec('wall'), align: false, high: s.terraceHigh }) ?? proc; } finally { osada.zdarma = true; }
     if (proc) hlas(proc);
     uklid(osada, obec);
   }
@@ -1261,7 +1286,7 @@ const mistni = new StructureMenu();
 const uhelMapy = (): number => { const { camera, orbit } = S; return Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z); };
 const vyber = new Vyber({
   get rules() { return rules; }, get osada() { return osada; }, get obec() { return obec; }, get teren() { return teren; }, get krajina() { return krajina; }, get postavy() { return postavy; },
-  S, whole: () => menu.s.wholePart, setWhole: (x) => { menu.s.wholePart = x; }, free: () => menu.s.free,
+  S, hlas, whole: () => menu.s.wholePart, setWhole: (x) => { menu.s.wholePart = x; }, free: () => menu.s.free,
   zmen: (f, key) => zmen(f, true, key),
   zmenZem(f, co, key = '') {
     zapamatuj(key);
@@ -1547,7 +1572,6 @@ loadRules().then((r) => {
   menu = new Menu(host, 'house');
   pluky = listaPluku();
   menu.s.houseStyle = st.zastavba;
-  menu.s.bridgeSize = 1;
   voda.sipky = menu.arrows.checked;
   S.kresba.value = menu.drawings.checked ? 1 : 0;
   panely(); menu.showHint(nadpisMapy); kresliZnovu(); pohled(false);

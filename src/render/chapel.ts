@@ -26,12 +26,6 @@ const GLASS = PANES[0]!;
 const SHINGLE = wood('#6e5a48');
 const ROBES = ['#8f3b46', '#3c5f8f', '#5b7a55'].map((c) => new THREE.Color(c));
 
-/** Střecha dřevěné kaple je ze šindele, hliněné s oblou věžičkou z došků, ostatní z tašek. */
-export function chapelRoof(stuff: ChapelStuff, unit: number, roof: THREE.Color): THREE.Color {
-  if (stuff === 'wood') return paint(new THREE.Color('#7d6651').multiplyScalar(0.92 + 0.2 * hash(unit, 152)), Surface.Roof);
-  if (stuff === 'mud' && chapelKind(unit) === 1) return paint(new THREE.Color('#b0925a'), Surface.Roof);
-  return roof;
-}
 export function chapelColor(stuff: ChapelStuff, unit: number, c: THREE.Color): THREE.Color {
   if (stuff === 'mud' && chapelKind(unit) !== 1) return paint(c.clone().lerp(LIME, 0.82), surfaceOf(c));
   if (stuff === 'wood' && chapelKind(unit) === 2) return tint(c, 0.86);

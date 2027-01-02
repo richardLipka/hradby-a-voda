@@ -3,6 +3,8 @@ import { LEVEL_H } from '../sim/constants';
 import { Fire, GROUND, TREES } from '../sim/fire';
 import { burnStructure, burnTrees, type CellView, fuelOf, itemBurns, itemRemains, remains } from '../sim/fuel';
 import { RUBBLE } from '../sim/army/siege';
+import type { HouseTile } from '../sim/houses';
+import { brokenLevel, burntLevel, type RuinLevel } from '../sim/ruins';
 import type { Structure } from '../sim/world';
 import { nahrad, smazHradbu, stavba, uklid } from './hradby';
 import { type Krajina, stredBunky, vBunce } from './krajina';
@@ -66,10 +68,15 @@ function trosky(os: Osada, o: Obec, b: number, druh = remains(os.rules, 'center'
   o.veci.set(b * SLOTS + CENTER + (b % 4), druh);
 }
 
+/** Z domu udělá ruinu; stupeň určí společná pravidla podle toho, z čeho dům byl. */
+function ruina(o: Obec, dum: number[], stupen: (h: HouseTile[]) => RuinLevel): void {
+  const ruin = stupen(dum.map((c) => o.domy.get(c)!));
+  for (const c of dum) { o.domy.set(c, { ...o.domy.get(c)!, ruin }); o.trosky.add(c); }
+}
 /** Zboří stavbu, kterou rozbily obléhací stroje: z brány zmizí vrata, věž a dům jsou v troskách, zeď se rozsype. */
 export function zbor(os: Osada, o: Obec, b: number): void {
   const s = o.hradby.get(b)?.s;
-  if (!s) { if (o.domy.has(b)) for (const c of os.dum(o, b)) o.trosky.add(c); }
+  if (!s) { if (o.domy.has(b)) ruina(o, os.dum(o, b), brokenLevel); }
   else if (s.type === 'gate') nahrad(o, b, { open: true });
   else if (s.type === 'tower') nahrad(o, b, { ruined: true });
   else { smazHradbu(os, o, b); trosky(os, o, b, os.rules.walls[s.kind]!.style === 'wood' ? remains(os.rules, 'center') : RUBBLE); }
@@ -90,7 +97,7 @@ export function shor(os: Osada, o: Obec, bunky: { cell: number; layer: number }[
       if (cesta && ['planks', 'deck'].includes(rules.roads[cesta]!.look)) os.poloz(o, b, null);
       continue;
     }
-    if (o.domy.has(b)) { if (!o.trosky.has(b)) { for (const c of os.dum(o, b)) o.trosky.add(c); zpravy.add('Dům vyhořel.'); } continue; }
+    if (o.domy.has(b)) { if (!o.trosky.has(b)) { ruina(o, os.dum(o, b), (h) => burntLevel(rules, h)); zpravy.add('Dům vyhořel.'); } continue; }
     const s = o.hradby.get(b)?.s;
     if (!s) { const m = mostNad(o, b); if (m && rules.spans[m.most.v.kind]!.material === 'wood') { smazMost(o, m.id); for (const c of m.most.bunky) trosky(os, o, c.b); zpravy.add('Dřevěný most shořel.'); } continue; }
     const zbytek = burnStructure(rules, s, layer);

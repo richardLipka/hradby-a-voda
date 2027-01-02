@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type CutExtra, type CutLook, cutAt, houseCovers, type HouseCut, housesMeet, isMasonry, lookFits, sameUnit, SIDES } from '../sim/houses';
+import { type CutExtra, type CutLook, cutAt, houseCovers, type HouseCut, housesMeet, isMasonry, lookFits, sameUnit, SIDES, spotSeed } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import type { World } from '../sim/world';
 import type { ArcadeEnds } from './arcades';
@@ -245,7 +245,7 @@ export function cutRoom(m: MeshBuilder, w: World, x: number, y: number, k: numbe
     m.prism(cx, cz, 6, 0.02, 0.028, top - 0.162, top - 0.15, () => IRON);
   }
   if (!o.extras.has('posezeni')) return;
-  const turn = hash(o.seed, x, y, 3) < 0.5 ? 0 : Math.PI / 2;
+  const turn = hash(o.seed, ...spotSeed(w, x, y).slice(0, 2), 3) < 0.5 ? 0 : Math.PI / 2;
   if (o.desert) {
     m.box(cx, cz, 0.4, 0.3, floor, floor + 0.01, CLOTH[o.seed % CLOTH.length]!, turn);
     for (let i = 0; i < 4; i++) { const f = i * 1.57 + 0.78; m.box(cx + Math.cos(f) * 0.15, cz + Math.sin(f) * 0.15, 0.085, 0.085, floor + 0.01, floor + 0.045, CLOTH[(o.seed + 1 + i) % CLOTH.length]!, f); }

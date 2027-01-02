@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { isMasonry, SIDES, stepOf, type Way } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import type { World } from '../sim/world';
-import { archAt, arched, archPlate, type ArchShape, bar, block, DARK, doorLeaf, doorTop, FRAME, panel, PLINTH, type Seg, shifted, spot, STONE, TILE, TIMBER, tint } from './houseParts';
+import { archAt, arched, archPlate, type ArchShape, bar, block, DARK, doorLeaf, doorTop, FRAME, panel, PLINTH, type Seg, shifted, seedAt, spot, STONE, TILE, TIMBER, tint } from './houseParts';
 import { hash, type MeshBuilder, type V3, wood } from './meshBuilder';
 
 /** Vrata velkých domů a kůlen, průjezdy na nádvoří hradů, nárožní kameny a prkenné stěny. */
@@ -158,7 +158,7 @@ export function plankWall(m: MeshBuilder, s: Seg, y0: number, y1: number, c: THR
 export function shedTrim(m: MeshBuilder, s: Seg, y0: number, y1: number, seed: number): void {
   if (s.len < 0.4) return;
   for (let i = -1; i <= 1; i++) panel(m, s, s.mid + i * 0.05 - 0.012, s.mid + i * 0.05 + 0.012, y1 - 0.16, y1 - 0.08, 0.008, DARK);
-  if (hash(seed, s.x, s.y, s.d) > 0.35) return;
+  if (hash(seed, ...seedAt(s)) > 0.35) return;
   const u = s.mid + 0.22;
   for (const v of [u, u + 0.09]) m.branch(spot(s, v, y0 - 0.02, 0.12), spot(s, v, y1 - 0.04, 0.02), 0.009, 0.009, PLANK, 4);
   for (let i = 1; i < 5; i++) { const t = i / 5; m.branch(spot(s, u, y0 + (y1 - y0) * t, 0.12 - 0.1 * t), spot(s, u + 0.09, y0 + (y1 - y0) * t, 0.12 - 0.1 * t), 0.007, 0.007, PLANK, 3); }

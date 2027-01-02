@@ -30,7 +30,7 @@ Skupiny ve `fire.json`:
 - **Obilí** `crops`: `ripe` zralé, `grown` zelené, `stubble` strniště.
 - **Rostliny** `plants`: listnáče, jehličnany, keře, rákos, palmy, kaktusy. Číslo `ignite` platí pro živé.
 - **Suché stromy** `deadPlant`: `ignite` je nejmenší hodnota, ostatní tři čísla násobí hodnoty živého stromu. Mají hořet nejlépe ze všeho.
-- **Střechy** `roofs`: došky, tašky, ploché; která zástavba má kterou, je v `styles`.
+- **Střechy** `roofs`: došky `straw`, šindel `shingle`, tašky `tiles` a ploché `flat`. Kterou krytinu dům má, určuje on sám nebo hráč (`roofings` v `houses.json`); pouštní zástavba má v `styles` vždy plochou.
 - **Domy** `materials`: zdi, tedy jak snadno dům chytne *zvenčí*. `interior`: stropy a nábytek; jeho `ignite` platí, když hoří *vlastní střecha*.
 - **Dřevěné stavby** `timber`, **vybavení** `clutter` a výjimky `clutterKinds`, **ploty** `fence`, **trosky** `ruin`. Co je v `noFuel` nebo je z kamene, nehoří.
 
@@ -58,8 +58,9 @@ Současnou vlhkost trávy ukazuje nástroj Oheň v části Tipy a pravidla.
 
 - **Zvenčí** zapálí kamenný nebo cihlový dům jen silný oheň hned vedle. Hořící tráva nestačí.
 - **Střecha** chytne nejspíš od střechy vedle (`pass.roof.roof`). Od toho, co hoří nad ní, chytá `above`krát snáz. Co je výš, než kam sahají plameny, chytá hůř.
+- **Krytina** rozhoduje nejvíc: došky chytnou nejsnáz a sypou nejvíc jisker, šindel je uprostřed, tašky vydrží nejdéle.
 - **Vnitřek** chytne od vlastní střechy podle `interior.ignite`.
-- Když střecha dohoří, propadne se. Celý dům se změní na trosky a ty ještě doutnají (`ruin`).
+- Když střecha dohoří, propadne se. Celý dům se změní na ruinu a ta ještě doutná (`ruin`). Kamenný a cihlový přijde jen o střechu, hrázděnému a smíšenému se poboří zdi, celý dřevěný shoří do základů.
 
 `pass` říká, jak dobře žár přechází z vrstvy (řádek) do vrstvy (sloupec):
 
@@ -99,7 +100,7 @@ Jeden kbelík uhasí celou buňku se šancí `chance − spread · (hořlavost �
 | tráva, obilí | spáleniště, které zaroste |
 | živý i suchý strom | zuhelnatělý kmen: černý, bez větviček, podruhé nechytne |
 | rákos | spálené strniště |
-| dům | trosky, celý dům najednou |
+| dům | ruina, celý dům najednou; stupeň podle materiálu |
 | seno, vůz a další vybavení | ohořelé trámy na stejném místě |
 | plot | ohořelý plot |
 | palisáda, dřevěná brána, dřevěný a padací most | ohořelé trámy, kde je suchá volná zem |
@@ -148,6 +149,7 @@ Soused v tabulkách hoří od začátku celý, tedy vnitřek i střecha.
 | aby tráva častěji sama zhasla | zvyš `moisture.grass` nebo `cooling.ground` |
 | větší rozdíl mezi horkem a chladem | zvyš `moisture.warmth` |
 | pomalejší obilí | sniž `crops.ripe.ignite` |
+| méně požárů od šindele a došků | sniž `roofs.shingle.ignite` a `roofs.straw.ignite` |
 | odolnější kamenné město | sniž `roofs.tiles.ignite` nebo `pass.roof.roof` |
 | aby oheň snáz přeskočil ulici | zvyš `embers.chance` nebo `roofs.tiles.embers` |
 | aby lesy hořely míň | sniž `plants.conifer.ignite` a `pass.trees.trees` |

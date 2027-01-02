@@ -1,7 +1,7 @@
 import { along } from './bridges';
 import { DIRS, LEVEL_H } from './constants';
 import type { Rules, SpanRule, WallRule } from './rules';
-import { crestMiddle, isFort } from './walls';
+import { footMiddle, isFort } from './walls';
 import type { World } from './world';
 
 /**
@@ -219,7 +219,7 @@ function banks(w: World, rule: SpanRule, v: Viaduct): { end(i: number, side: -1 
     const [x, y] = spanTile(v, i + side, mid);
     const s = w.structureAt(x, y);
     if (s && !isFort(s)) return null;
-    if (isFort(s)) return crestMiddle(w, x, y);
+    if (isFort(s)) return footMiddle(w, x, y);
     const edge = [0, 1].map((k) => { const [px, py] = spanTile(v, side < 0 ? i : i + 1, mid + k); return w.vertexHeight(px, py); });
     return Math.max(...edge) - Math.min(...edge) > LEVEL_H + EPS ? null : Math.max(...edge);
   };
@@ -343,6 +343,6 @@ export function landing(w: World, v: Viaduct, x: number, y: number, d: number): 
   if (d % 2 === 1 || !along(v.dir, d) || isLoose(v, d < 4 ? v.len : 0) || !isDeck(w.spanRule(v), v, x, y)) return false;
   const [dx, dy] = DIRS[d]!;
   if (w.viaductAt(x + dx, y + dy)) return false;
-  const h = isFort(w.structureAt(x + dx, y + dy)) ? crestMiddle(w, x + dx, y + dy) : w.ground(x + 0.5 + dx * 0.51, y + 0.5 + dy * 0.51);
+  const h = isFort(w.structureAt(x + dx, y + dy)) ? footMiddle(w, x + dx, y + dy) : w.ground(x + 0.5 + dx * 0.51, y + 0.5 + dy * 0.51);
   return Math.abs(h - (d < 4 ? v.hb : v.ha)) <= LEVEL_H + EPS;
 }

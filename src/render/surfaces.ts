@@ -12,7 +12,7 @@ import { hash, SHELTERED, Surface } from './meshBuilder';
 const KINDS: [Surface, number, number][] = [
   [Surface.Roof, 0.8, 0.07], [Surface.Plaster, 2, 0.12], [Surface.Blocks, 1.6, 0.1], [Surface.Grass, 3, 0.07], [Surface.Brick, 0.8, 0.05],
   [Surface.Wood, 1.2, 0.045], [Surface.Rock, 2.4, 0.16], [Surface.Sand, 3, 0.1], [Surface.Clay, 3, 0.09], [Surface.Packed, 2.4, 0.12],
-  [Surface.Cyclopean, 1.8, 0.14],
+  [Surface.Cyclopean, 1.8, 0.14], [Surface.Shingle, 1, 0.07], [Surface.Thatch, 1.2, 0.06],
 ];
 export const SURFACES = KINDS.map(([k]) => k);
 /** Povrch zdiva a dřeva podle stylu materiálu v datech. */
@@ -109,6 +109,43 @@ function roofPattern(): Pattern {
     }
     if (shade === 1) shade -= 0.2 * smooth(0.55, 1, y - r);
     return tone[mod(r, rows) * cols + (c % cols)]! * shade * (1 - 0.34 * smooth(0.86, 0.97, d)) * (1 + 0.16 * (1 - smooth(0.05, 0.16, y - r - low)));
+  };
+}
+
+/** Štípaný šindel: řady úzkých prken různé šířky a odstínu, spodní hrany nerovné, pod nimi stín. */
+function shinglePattern(): Pattern {
+  const [cols, rows] = [16, 9];
+  const fibre = noise(96, 61, 9);
+  return (u, v) => {
+    const y = v * rows;
+    let r = Math.floor(y);
+    let [c, x, low] = [0, 0, 0];
+    let shade = 1;
+    for (let turn = 0; turn < 2; turn++) {
+      const row = mod(r, rows);
+      x = u * cols + hash(row, 62) + 0.28 * Math.sin((u * 3 + hash(row, 63)) * Math.PI * 2);
+      c = mod(Math.floor(x), cols);
+      low = 0.2 * hash(c, row, 64);
+      if (turn === 1 || y - r >= low) break;
+      r--;
+      shade = 0.55;
+    }
+    const row = mod(r, rows);
+    const gap = Math.min(x - Math.floor(x), Math.ceil(x) - x);
+    return (0.8 + 0.36 * hash(c, row, 65)) * shade * (0.92 + 0.16 * fibre(u, v)) * (0.6 + 0.4 * smooth(0.02, 0.1, gap)) * (1 - 0.16 * smooth(0.6, 1, y - r));
+  };
+}
+
+/** Došky: silné vrstvy slámy s roztřepeným spodním okrajem a stébly po spádu. */
+function thatchPattern(size: number): Pattern {
+  const rows = 4;
+  const [straw, tuft, big] = [noise(110, 71, 7), noise(38, 72, 4), noise(5, 73)];
+  const marks = new Marks(size);
+  for (let i = 0; i < 260; i++) { const [x, y] = [hash(i, 74), hash(i, 75)]; marks.line(x, y, x + 0.02 * (hash(i, 76) - 0.5), y - 0.05 - 0.06 * hash(i, 77), 0.0028, hash(i, 78) < 0.55 ? 0.17 : -0.2); }
+  return (u, v) => {
+    const y = v * rows + 0.2 * (tuft(u, 0.1) - 0.5) + 0.08 * (straw(u, 0.2) - 0.5);
+    const t = y - Math.floor(y);
+    return (0.86 + 0.24 * straw(u, v) + 0.12 * tuft(u, v) + 0.1 * (big(u, v) - 0.5) + marks.get(u, v)) * (0.66 + 0.34 * smooth(0, 0.09, t)) * (1 - 0.14 * smooth(0.7, 1, t));
   };
 }
 
@@ -293,6 +330,7 @@ function cyclopeanPattern(): Pattern {
 const PATTERNS: Partial<Record<Surface, (size: number) => Pattern>> = {
   [Surface.Roof]: roofPattern, [Surface.Plaster]: plasterPattern, [Surface.Blocks]: blocksPattern, [Surface.Grass]: grassPattern, [Surface.Brick]: brickPattern,
   [Surface.Wood]: woodPattern, [Surface.Rock]: rockPattern, [Surface.Sand]: sandPattern, [Surface.Clay]: clayPattern, [Surface.Packed]: packedPattern, [Surface.Cyclopean]: cyclopeanPattern,
+  [Surface.Shingle]: shinglePattern, [Surface.Thatch]: thatchPattern,
 };
 
 /** Kreslí povrch po kouscích, ať se mezi nimi stihne vykreslit hra. */
@@ -387,7 +425,7 @@ export function drawSurfaces(s: { uniforms: Record<string, THREE.IUniform>; vert
           else if (kind == ${Surface.WoodUp}) vDraw = vec3((abs(n.y) > 0.7 ? above : wall).yx, ${Surface.Wood}.0);
           // Skála a půdy se promítají podle převažujícího směru, takže přes hrany šikmých ploch většinou navazují.
           else if (kind >= ${Surface.Rock} && kind <= ${Surface.Packed}) vDraw = vec3(abs(n.y) > 0.57 ? above : abs(n.x) > abs(n.z) ? vec2(position.z, position.y) : vec2(position.x, position.y), drawnAs);
-          else if (kind == ${Surface.Roof} ? n.y > 0.15 && n.y < 0.97 : abs(n.y) < 0.5) vDraw = vec3(wall, drawnAs);
+          else if (kind == ${Surface.Roof} || kind == ${Surface.Shingle} || kind == ${Surface.Thatch} ? n.y > 0.15 && n.y < 0.97 : abs(n.y) < 0.5) vDraw = vec3(wall, drawnAs);
         }
       }`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform mediump sampler2DArray uDrawings;\nuniform vec2 uKinds[${KINDS.length}];\nvarying vec3 vDraw;`)

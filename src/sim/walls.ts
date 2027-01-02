@@ -1,9 +1,9 @@
-import { DIRS, LEVEL_H } from './constants';
+import { DIRS, LEVEL_H, MAX_LEVEL } from './constants';
 import type { Rules, StructureType, WallRule } from './rules';
 import { along, bridgeAt, endToward, spanOf } from './bridges';
 import { cleanVines, type HouseTile, houseTile, unitBase, wallMeetsHouse } from './houses';
 import { deckMiddle, deckOf, sliceOf, towerAt, towerBeside, towerSizeOf, type Viaduct } from './viaducts';
-import { INNER_AUTO, INNER_OUT, innerSide, innerToward } from './innerWalk';
+import { INNER_AUTO, INNER_OUT, innerSide, innerToward, laneSide } from './innerWalk';
 import type { Structure, World } from './world';
 
 /**
@@ -29,6 +29,8 @@ export interface WallSpec {
   gallery?: boolean;
   /** Ochoz jen za zdí a na které straně (viz innerWalk.ts); bez něj leží na koruně zdi. Palisáda jiný nemá. */
   inner?: number;
+  /** Hradba se zarovnaným vrškem: výška terénu, podle které se vršek drží. Kde je terén níž, zeď doroste, kde je výš, sleduje ho. */
+  level?: number;
   /** Tenká zděná hradba: cimbuří na koruně. */
   crenel?: boolean;
   /** Zděná hradba: střílny ve zdi, u dřevěného ochozu i v jeho bednění. */
@@ -71,6 +73,7 @@ export const walkHalf = (rule: WallRule, s: { thick: number; gallery?: boolean }
 export const walkReach = (w: World, x: number, y: number, d: number): number => {
   const s = w.structureAt(x, y)!;
   const rule = w.rules.walls[s.kind]!;
+  if (s.type === 'gate') { const side = laneSide(w, x, y, (d + 6) % 8); return !s.gallery ? walkHalf(rule, s) : side === 0 ? GALLERY_HALF : side > 0 ? INNER_OUT : gateSize(rule, s).depth; }
   return s.inner === undefined ? walkHalf(rule, s) : innerToward(w, x, y, d) ? INNER_OUT : rule.widths[s.thick]! / 2;
 };
 export const THICKNESS = ['tenká zeď', 'ochoz pro pěší', 'ochoz pro povoz'] as const;
@@ -118,6 +121,24 @@ export function towerFace(w: World, s: Structure, d: number): number {
   return Math.sqrt(out * out - 0.5 + BIG_R * BIG_R) - out;
 }
 
+/** Jak daleko od středu čtverce je stěna věže ve směru d, když se k ní jde o side vedle osy (po směru hodin). */
+export function towerFaceAt(w: World, s: Structure, d: number, side: number): number {
+  if (side === 0) return towerFace(w, s, d);
+  const [dx, dy] = DIRS[d]!;
+  const diagonal = d % 2 === 1;
+  const l = diagonal ? Math.SQRT2 : 1;
+  const big = s.type === 'tower' && s.size === 2;
+  if (!isRound(w.rules.walls[s.kind]!, s)) return diagonal ? (big ? 0.3 : TOWER_R) * Math.SQRT2 - Math.abs(side) : towerFace(w, s, d);
+  // Průsečík s kruhem; střed velké věže leží v rohu čtverce.
+  const [ox, oy] = big ? [s.at[0] - 0.5, s.at[1] - 0.5] : [0, 0];
+  const [along, across] = [(ox * dx + oy * dy) / l, (-ox * dy + oy * dx) / l + side];
+  const r = big ? BIG_R : TOWER_R;
+  return Math.sqrt(Math.max(0, r * r - across * across)) - along;
+}
+
+/** Nese brána dřevěný ochoz sousední tenké hradby? Vrátka jen v hradbě vyšší, než je jejich průchod; u široké vodní brány její krajní díly. */
+export const carriesGallery = (s: { type: StructureType; thick: number; high: number; size: number }): boolean => s.type === 'gate' && s.thick === 0 && ((s.size === 0 && s.high !== 0) || s.size === CENTERED_WATER_GATE);
+
 /** Doplní chybějící údaje; starší mapy a uložené hry znaly jen jednu kamennou hradbu. */
 export function structure({ house, ...s }: Partial<Omit<Structure, 'house'>> & { house?: Partial<HouseTile> | undefined; type: StructureType }, rules: Rules): Structure {
   const kinds = Object.keys(rules.walls);
@@ -129,6 +150,8 @@ export function structure({ house, ...s }: Partial<Omit<Structure, 'house'>> & {
     size: pick(s.size, s.type === 'gate' ? 5 : 2, 0), dir: pick(s.dir, 1, 0), open: s.open ?? false, culvert: s.culvert ?? false, auto: s.auto ?? false,
     round: s.round ?? (s.size ?? 0) !== 2, door: s.door ?? DOOR_AUTO, at: s.at ?? [0, 0],
     ...(s.type === 'wall' ? wallExtras(rules.walls[kind]!, { ...s, thick: pick(s.thick, 2, 1), high: pick(s.high, TALL, 1) }) : {}),
+    ...(s.type === 'wall' && typeof s.level === 'number' && Number.isFinite(s.level) ? { level: Math.min(MAX_LEVEL * LEVEL_H, Math.max(0, s.level)) } : {}),
+    ...(s.gallery && s.type === 'gate' && carriesGallery({ type: 'gate', thick: pick(s.thick, 2, 1), high: pick(s.high, TALL, 1), size: s.size ?? 0 }) ? { gallery: true } : {}),
     ...(s.type === 'gate' && (s.size ?? 0) >= WATER_GATE && s.walkway ? { walkway: true } : {}),
     ...(s.roof !== undefined && canRoof(s.type, s.size ?? 0) ? { roof: s.roof } : {}),
     ...(s.merlon !== undefined && Object.hasOwn(MERLONS, s.merlon) && (s.type === 'wall' || s.type === 'tower' || s.type === 'gate') ? { merlon: s.merlon } : {}),
@@ -278,13 +301,56 @@ export function arm(w: World, x: number, y: number, d: number, on = links(w, x, 
   const out = armOfStructure(w, own ? s : o, d % 2 === 1);
   // Dřevěný ochoz dojde až k bráně, na kterou se z něj vchází.
   if (isPassage(s) && s.thick === 0 && s.size > 0 && !isWaterGate(s) && o?.type === 'wall' && o.gallery) out.gallery = true;
-  if (out.gallery) out.side = s.type === 'wall' ? innerSide(w, x, y, d) : -innerSide(w, x + dx, y + dy, (d + 4) % 8);
+  if (out.gallery) out.side = s.type === 'wall' ? innerSide(w, x, y, d) : s.type === 'gate' && s.gallery ? laneSide(w, x, y, d) : -innerSide(w, x + dx, y + dy, (d + 4) % 8);
   return out;
 }
 
-/** Terén pod osou zdi ve vzdálenosti t (0 střed, 0,5 hrana). Kde zeď drží schod v terénu, platí vyšší strana. */
+/** Konce brány podél zdi: čtverce hned za jejími krajními díly a směr, kterým od brány leží. */
+export function gateEnds(s: Structure, x: number, y: number): [number, number, number][] {
+  const [mx, my] = [x - s.at[0], y - s.at[1]];
+  const all = footprint('gate', s.size, s.dir);
+  const k = s.dir === 0 ? 0 : 1;
+  const [lo, hi] = [Math.min(...all.map((p) => p[k]!)) - 1, Math.max(...all.map((p) => p[k]!)) + 1];
+  return k === 0 ? [[mx + hi, my, 0], [mx + lo, my, 4]] : [[mx, my + hi, 2], [mx, my + lo, 6]];
+}
+/** Pokračuje přes bránu dřevěný ochoz hradby, na kterou navazuje? Null, když vedle ní žádná hradba není. */
+export function galleryAcross(w: World, x: number, y: number): boolean | null {
+  const s = w.structureAt(x, y)!;
+  const walls = gateEnds(s, x, y).flatMap(([i, j]) => { const o = w.structureAt(i, j); return o?.type === 'wall' ? [o] : []; });
+  return walls.length === 0 ? null : carriesGallery(s) && walls.some((o) => o.gallery === true);
+}
+/** Podle jaké výšky terénu se drží vršek hradby. Brána v zarovnané hradbě dosáhne stejně vysoko; kde se vršek nezarovnává, −∞. */
+export function levelOf(w: World, x: number, y: number): number {
+  const s = w.structureAt(x, y);
+  if (s?.type === 'wall') return s.level ?? -Infinity;
+  if (s?.type !== 'gate') return -Infinity;
+  return Math.max(...gateEnds(s, x, y).map(([i, j]) => { const o = w.structureAt(i, j); return o?.type === 'wall' ? o.level ?? -Infinity : -Infinity; }));
+}
+/** Podle čeho se drží vršek nové zarovnané hradby: podle terénu na prvním dílku, a když navazuje na hotovou zarovnanou, tak podle ní. */
+export function startLevel(w: World, x: number, y: number, alone = false): number {
+  const own = levelOf(w, x, y);
+  // Na mírném svahu se bere horní hrana dílku, aby se vršek hned vedle na rovině nezvedal.
+  const middle = footMiddle(w, x, y);
+  const foot = w.viaductAt(x, y) ? middle : Math.max(middle, Math.min(w.baseHeight(x, y), middle + LEVEL_H / 2));
+  if (own > -Infinity) return alone ? own : Math.max(own, foot);
+  const around = (i: number, j: number, more: boolean): number => Math.max(-Infinity, ...DIRS.map(([dx, dy]) => {
+    const o = w.structureAt(i + dx, j + dy);
+    return o?.type === 'tower' && more ? around(i + dx, j + dy, false) : levelOf(w, i + dx, j + dy);
+  }));
+  return Math.max(foot, around(x, y, true));
+}
+/** O kolik úrovní zarovnaná hradba přeroste svou obvyklou výšku. */
+export const raiseOf = (w: World, x: number, y: number, level: number | undefined): number => (level === undefined ? 0 : Math.max(0, level - footMiddle(w, x, y)) / LEVEL_H);
+
+/** Spodek koruny zdi ve vzdálenosti t (0 střed, 0,5 hrana); nad ním je ještě riseOf. Je to terén pod osou, u zarovnané hradby nejmíň její výška. */
 export function crest(w: World, x: number, y: number, d: number, t: number): number {
-  if (t === 0) return crestMiddle(w, x, y);
+  const s = w.structureAt(x, y);
+  const level = s && isTower(s) ? levelOf(w, x + DIRS[d]![0], y + DIRS[d]![1]) : levelOf(w, x, y);
+  return Math.max(level, footCrest(w, x, y, d, t));
+}
+/** Terén pod osou zdi ve vzdálenosti t. Kde zeď drží schod v terénu, platí vyšší strana. */
+function footCrest(w: World, x: number, y: number, d: number, t: number): number {
+  if (t === 0) return footMiddle(w, x, y);
   const [dx, dy] = DIRS[d]!;
   const px = x + 0.5 + dx * t;
   const py = y + 0.5 + dy * t;
@@ -318,11 +384,11 @@ export function strengthOf(rule: WallRule, type: StructureType, s: WallSpec): nu
   return Math.round(rule.strength * k);
 }
 
-/** Cena stavby kromě domu; ten se platí po podlažích, viz floorCost. */
-export function costOf(rules: Rules, type: Exclude<StructureType, 'house'>, s: WallSpec): [string, number][] {
+/** Cena stavby kromě domu; ten se platí po podlažích, viz floorCost. raise je, o kolik úrovní přeroste zarovnaná hradba. */
+export function costOf(rules: Rules, type: Exclude<StructureType, 'house'>, s: WallSpec, raise = 0): [string, number][] {
   if (type === 'bridge') return Object.entries(rules.buildings.bridge.cost);
   if (type === 'wall' && s.gallery) {
-    const sum = new Map(costOf(rules, type, { ...s, gallery: false }));
+    const sum = new Map(costOf(rules, type, { ...s, gallery: false }, raise));
     for (const [r, n] of Object.entries(rules.buildings.gallery.cost)) sum.set(r, (sum.get(r) ?? 0) + n);
     return [...sum];
   }
@@ -332,7 +398,7 @@ export function costOf(rules: Rules, type: Exclude<StructureType, 'house'>, s: W
     return [...sum];
   }
   const rule = rules.walls[s.kind]!;
-  const wall = ((s.thick + 1) * riseOf(rule, s.high)) / LEVEL_H;
+  const wall = (s.thick + 1) * (riseOf(rule, s.high) / LEVEL_H + raise);
   const k = type === 'wall' ? wall : type === 'tower' ? [12, 16, 36][s.size]! : [wall + 2, wall + 8, wall + 28, wall + 4, 2 * wall + 8, 3 * wall + 8][s.size]!;
   return Object.entries(rule.cost).map(([r, n]) => [r, Math.ceil(n * k)]);
 }
@@ -366,7 +432,7 @@ export function hasWalk(s: Structure | null): boolean {
   if (!s || s.type === 'house' || s.ruined) return false;
   if (s.type === 'bridge') return s.size === 1 && s.open;
   return isTower(s) || ((s.type === 'wall' || isGateSide(s)) && (s.thick > 0 || s.gallery === true))
-    || (isPassage(s) && (isWaterGate(s) ? s.walkway === true && !s.open : s.thick > 0 || s.size > 0));
+    || (isPassage(s) && (isWaterGate(s) ? s.walkway === true && !s.open : s.thick > 0 || s.size > 0 || s.gallery === true));
 }
 
 /** Výška ochozu; u věže výška dveří na hradbu, nebo vršek, když na ni nic nenavazuje. */
@@ -393,8 +459,10 @@ export function walkHeight(w: World, x: number, y: number): number {
   return towerTop(w, x, y);
 }
 
+/** Spodek koruny zdi uprostřed čtverce, viz crest. */
+export const crestMiddle = (w: World, x: number, y: number): number => Math.max(levelOf(w, x, y), footMiddle(w, x, y));
 /** Terén pod středem zdi; když zeď drží schod, platí vyšší strana. */
-export function crestMiddle(w: World, x: number, y: number): number {
+export function footMiddle(w: World, x: number, y: number): number {
   const v = w.viaductAt(x, y);
   if (v) return deckMiddle(v, x, y);
   if (!w.isCut(x, y)) return w.ground(x + 0.5, y + 0.5);
@@ -406,7 +474,14 @@ export function crestMiddle(w: World, x: number, y: number): number {
 export function towerTop(w: World, x: number, y: number): number {
   const s = w.structureAt(x, y)!;
   const rule = w.rules.walls[s.kind]!;
-  return groupBase(w, x, y) + (s.ruined ? w.rules.buildings.tower.ruinHeight : towerHeight(rule, s.type === 'gate' ? 0 : s.size, besideTall(w, x, y)));
+  const base = groupBase(w, x, y);
+  return s.ruined ? base + w.rules.buildings.tower.ruinHeight : Math.max(base, towerLevel(w, x, y)) + towerHeight(rule, s.type === 'gate' ? 0 : s.size, besideTall(w, x, y));
+}
+/** Nejvyšší zarovnaná hradba, která na věž navazuje; věž ji musí převýšit. */
+function towerLevel(w: World, x: number, y: number): number {
+  const s = w.structureAt(x, y)!;
+  if (s.type === 'gate') return levelOf(w, x, y);
+  return Math.max(-Infinity, ...footprint(s.type, s.size, s.dir).flatMap(([ox, oy]) => { const [i, j] = [x - s.at[0] + ox, y - s.at[1] + oy]; return links(w, i, j).map((on, d) => (on ? levelOf(w, i + DIRS[d]![0], j + DIRS[d]![1]) : -Infinity)); }));
 }
 /** Navazuje na věž hradba nebo brána nejvyšší výšky? */
 function besideTall(w: World, x: number, y: number): boolean {
@@ -421,6 +496,16 @@ export function groupBase(w: World, x: number, y: number): number {
   if (s.type === 'house') return unitBase(w, x, y);
   if (s.type !== 'tower' || s.size !== 2) return w.baseHeight(x, y);
   return Math.max(...footprint('tower', 2, 0).map(([ox, oy]) => w.baseHeight(x - s.at[0] + ox, y - s.at[1] + oy)));
+}
+
+/** Jak dlouhé jsou schody z ochozu na vyšší bránu. */
+export const GATE_STEPS = 0.24;
+/** O kolik je vršek brány ve směru d výš než ochoz, který na ni vede; 0, když se schody nestaví. */
+export function gateRise(w: World, x: number, y: number, d: number): number {
+  const [s, o] = [w.structureAt(x, y), w.structureAt(x + DIRS[d]![0], y + DIRS[d]![1])];
+  if (s?.type !== 'wall' || !o || !isPassage(o) || isWaterGate(o) || !hasWalk(s) || !hasWalk(o) || !links(w, x, y)[d]) return 0;
+  const up = walkHeight(w, x + DIRS[d]![0], y + DIRS[d]![1]) - crest(w, x, y, d, 0.5) - riseOf(w.rules.walls[s.kind]!, s.high);
+  return up > 0.03 && up < 0.6 ? up : 0;
 }
 
 /** Čtverec a směr vchodu podle čísla volby. */

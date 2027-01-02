@@ -41,6 +41,16 @@ Kombinací 8 směrů a převýšení −5 až +5 je příliš mnoho na sadu hoto
 - převýšení do 2 úrovní na čtverec: vršek jde souběžně se svahem a má cimbuří,
 - větší převýšení: vršek přejde ve schody.
 
+**Zarovnaný vršek** (`level` u dílu hradby, volba Vršek v nabídce Hradba i u vybrané hradby): vršek se drží výšky terénu na prvním dílku,
+kde se začalo táhnout, nebo zarovnané hradby, na kterou nový kus navazuje. Začíná-li se na svahu, platí horní hrana dílku, nejvýš však půl
+úrovně nad jeho středem. Přes údolí zeď doroste, na kopci nad touhle výškou zase sleduje terén, nižší než obvykle tedy nikdy není. U hotové
+hradby se bere dílek, na který hráč kliknul. Ukládá se výška terénu, ne vršku, takže se dá dál měnit i výška hradby.
+
+- `crest` a `crestMiddle` v `walls.ts` vracejí spodek koruny zdi včetně zarovnání, proto ho bez další práce respektuje voda, chůze, krytí,
+  mosty i kreslení. Skutečný terén pod zdí dává `footMiddle`.
+- Brána v zarovnané hradbě nic neukládá: převezme výšku od hradeb na svých koncích, průchod zůstane u země. Věž takovou hradbu vždycky převýší.
+- Dozdění se platí podle toho, o kolik zeď přeroste svou obvyklou výšku. Zdi teras se nezarovnávají, mají vlastní výšku.
+
 Domy a věže stojí na nejvyšším rohu čtverce (dům na nejvyšším rohu pod všemi svými čtverci), rozdíl vyplní podezdívka.
 
 ## Domy
@@ -160,6 +170,10 @@ zaplatí jen přidaný ochoz, cena je `gallery` v `buildings.json`).
   stejnou hradbou na hotovou zeď, nebo v nabídce vybrané hradby.
 - Na křížení a odbočce (`crossing`) se ochozy spojí společnou podlahou. Zeď, přes kterou se přechází, tam končí pod podlahou. Každé rameno se řídí
   svou hradbou. Schodiště se staví až na vedlejší díl.
+- **Návaznost**: do věží vedou z ochozu za zdí dvířka vedle osy, tam, kde je jeho podlaha, a stejná má i mostní věž. Přes vrátka v tenké
+  hradbě (ne v nízké, ta je nižší než průchod) a po krajích vodní brány na 3 dílky ochoz pokračuje sám: brána si uloží `gallery` podle sousední
+  hradby (`galleryAcross`). Na kterou stranu, řekne `laneSide`; podle ní se posune i lávka vodní brány a prkna na jejích pilířích. Na vyšší
+  bránu vedou z ochozu dřevěné schody (`gateRise`).
 - Cimbuří (`crenel`) patří na tenkou zděnou hradbu, bez ochozu i nad ochozem za zdí. Střílny (`loops`) má každá zděná hradba, palisáda jen nad ochozem.
 - **Tvar cimbuří** (`merlon`): gotické hranaté, islámské stupňovité jako na střechách pouštních domů a benátské s vysokými kraji a dvěma čtvrtoblouky klesajícími ke středu. Výchozí má každý druh hradby
   ve `walls.json`, hradba, věž i brána ho smí mít vlastní (příkaz `merlon`). Nová věž nebo brána ho převezme od hradby. Cimbuří hradních domů se řídí domem.
@@ -271,6 +285,30 @@ u dřeva a hrázdění laťovou mříž nebo velké okenice, v poušti mašrabí
 - Část domů má odlišenou patu zdi (`groundDress`): bosáž, barevný sokl nebo prkna. Celý dům ji má stejnou.
 - Hrad si drží střílny, mříže a opěráky má jen někde. Kostely, věže, mlýny a zdi opřené o hradbu se nemění.
 - Nic nevyčnívá z vlastního čtverce domu. Věci u paty zdi nejsou ve svahu; pod arkádou, v podloubí, u vody a na mostě se před zeď nestaví nic.
+
+### Vlastní prvky zástavby a krytiny
+
+**Rozbor.** Osm zástaveb se dřív lišilo hlavně tvarem střechy, okny, štíty a barvou, materiál jen povrchem stěny. Ozdoby přízemí, arkýře a balkony sdílely napříč. Dva domy ze stejného materiálu, ale z jiné zástavby, tak poznalo jen okno a střecha. Proto má každá dvojice zástavba a materiál tři prvky, které se jinde neobjeví.
+
+| Zástavba | Dřevo | Hrázdění | Vepřovice | Cihly | Kámen |
+|---|---|---|---|---|---|
+| Vesnice | zkřížené koňské hlavy na štítu, vyřezávané prkno se srdíčkem nad okny, křížená zhlaví klád na nároží | malované tulipány pod okny, ondřejský kříž s růžicí, čapí hnízdo na hřebeni | modrá podrovnávka, bílé malované šambrány oken, svazky kukuřice a česneku na zdi | zubořez z cihel na koso, dvoubarevné cihlové oblouky nad okny, korouhvička s kohoutem | vezděný mlýnský kámen, kamenná stříška nad okny, balvany u paty nároží |
+| Město | vyřezávaná dřevěná krajka pod římsou, soustružené polosloupky, makovice na hřebeni | vějířové růžice ve hrázdění, trám s nápisem a letopočtem, vyřezávaná postava na nároží | štukové slunce, vlnovka vyrytá do omítky, oblé bílené nároží | kosočtverce z přepálených cihel, terakotové lunety nad okny, terakotové vázy na hřebeni | domovní znamení, trojúhelné frontony nad okny, socha v nice na nároží |
+| Hrad | dřevěná hurdice na nároží, štíty osádky na zdi, dračí hlavy na hřebeni | řada malovaných erbů, cihlová výplň do klasu, kovaný praporec | šikmé hliněné opěráky nároží, pás vtlačených oblázků, jelení paroží na zdi | obloučkový vlys, bílé slepé lancety, cihlová vížka na nároží | kamenná hlava ve zdi, oslí hřbet nad okny, vlys s kamennými koulemi |
+| Pouštní město | laťové markýzy nad okny, řezaný vlys s hvězdami, lampy z barevného skla | rákosová rohož s kosočtverci, tyrkysové rámy oken, tyrkysová čela stropních trámků | hliněné růžky na rozích střechy, vápenné klikatky na zdi, barevné sklo v lunetě nad okny | hranaté písmo z glazovaných cihel, pletený cihlový vlys, glazovaný sloupek na nároží | střídané světlé a tmavé vrstvy kamene, mukarnasová stříška nad okny, medailon s hvězdou |
+| Pouštní vesnice | praporky proti uhranutí, sušené datle na zdi, stříšky z palmových listů nad okny | vypletené proutěné pole, pás rákosových snopků, palmové kmeny na nároží | kuželový holubník na střeše, modré otisky rukou, řada trojúhelných větracích otvorů | děrovaná cihlová vazba, zelené malované růžice nad okny, keramické talíře ve zdi | nasucho kladené nároží, nika s džbánem na vodu, rohy kozorožce na střeše |
+| Pouštní hrad | okované nároží s hřeby, vyklopené obranné okenice, štít se zkříženými šavlemi | vlys s karavanními střapci, kosočtverečné hrázdění, půlměsíc na žerdi | zúžená věžice na nároží, vysoká rytá pole s kosočtverci, hliněné homole na rozích střechy | žebrovaná nárožní bašta, tyrkysový pás s nápisem, slepé trojlisté oblouky | reliéf lva, kamenný výstupek na shazování nad okny, tesaný řetězový vlys |
+| Církevní gotika | řezané dračí úponky, obraz svatého pod stříškou, nárožní sloup s vyřezanou hlavou | malovaný anděl ve hrázdění, pás čtyřlístků v trámu, trojlisté prkno pod okny | rudkový pás s křížky, nika se soškou světce, bílené nárožní pilířky s křížkem | mříž z černě glazovaných cihel, protínané lomené oblouky, pruhovaná lizéna se štítkem | socha pod baldachýnem, plaménková kružba pod okny, svazková přípora na nároží |
+| Církevní islámská | zlatý nápis na trámu, skládaná dřevěná hvězda, řezané sloupky s lotosem | malovaný cypřiš, vlys s tulipány, pruhovaný malovaný sloupek na nároží | pštrosí vejce na hliněných hrotech, dřevěné kůly do hvězdy, pás oblých nik | mukarnasový pás pod římsou, glazované slunce šamsa, točený tyrkysový sloupek | nika s dvoubarevnými klenáky, zlacený vlys s arabeskou, prolamovaná kamenná mříž pod okny |
+
+- Seznam s názvy je v `src/sim/details.ts`, kresba v `src/render/details.ts`. Prvek se kreslí na okna, do polí mezi okny, jako pás pod římsou, u paty zdi, na nároží nebo na hřeben či rohy střechy.
+- Dům si prvky vybírá sám podle svého čísla (`unit`): každý s pravděpodobností 45 %, vždy aspoň jeden. Stejný dům vypadá po načtení stejně. Smíšený dům má na každém podlaží prvky jeho materiálu.
+- Prvek se vynechá tam, kde na něj není místo: u úzké zdi, nebo mezi těsnými okny. Do chodby arkády vede jen pás pod stropem, aby v ní nic nepřekáželo.
+- Hráč volí v nástroji Dům podle domu, všechny, nebo žádné; u vybraného domu i jednotlivé prvky. Ukládá se jako `details` v dlaždici domu.
+
+**Krytina.** Šikmá střecha má tašky, šindel nebo došky (`roofings` v `houses.json`). Váhy jsou u zástavby v `roof.covers` podle stylu materiálu: vesnice ze dřeva, hrázdění a vepřovic má šindel a došky, dřevěné město hlavně šindel, kamenné a cihlové město a hrad tašky nebo břidlici. Hráčova volba se ukládá jako `roofing` a převezme ji i přístavba. Hořlavost je v [pozar.md](pozar.md).
+
+Obojí je vidět na ukázkové mapě „Vlastní prvky a krytiny“.
 
 ### Nárožní okna, řemesla, mlýny a domy na vodě
 
@@ -476,7 +514,7 @@ na rychlost těžby a úprav terénu. Upravují se v editoru povrchů, uložená
 
 - Celulární automat jako voda, ale nad obecným grafem buněk (`src/sim/fire.ts`). Klasická mapa mu dává čtverce (`tileFire.ts`), křivá síť své buňky (`src/sit/pozar.ts`); pravidla paliva jsou jedna (`fuel.ts`, hodnoty v `fire.json`).
 - Buňka má čtyři vrstvy: zem (tráva, obilí, věci), stromy, stavbu a střechu. Každá má palivo, práh vznícení a žár. Oheň se šíří na sousedy, mezi vrstvami a do kopce rychleji. Čísla, měření a rady k ladění jsou v [pozar.md](pozar.md).
-- Hoří dřevo, došky, suché stromy (snadno), živé stromy (hůř, jehličnany líp), obilí a tráva podle své vlhkosti (období, teplota, půda, blízká voda). Kámen, dlažba, skála a voda nehoří. Kamenná zeď zůstane, přijde jen o dřevěný ochoz. Kamenný dům chytne hlavně od střechy; dohořelá střecha se propadne a zbudou trosky.
+- Hoří dřevo, došky, suché stromy (snadno), živé stromy (hůř, jehličnany líp), obilí a tráva podle své vlhkosti (období, teplota, půda, blízká voda). Kámen, dlažba, skála a voda nehoří. Kamenná zeď zůstane, přijde jen o dřevěný ochoz. Kamenný dům chytne hlavně od střechy; dohořelá střecha se propadne a zbude ruina (viz [Ruiny, zmrazení a knihovna](#ruiny-zmrazení-a-knihovna-budov)).
 - Shořelé vybavení, ploty a dřevěné stavby se mění na ohořelé trosky, stromy na černé zuhelnatělé kmeny.
 - Vítr (`climate.wind`, `windDir`) zrychluje šíření po směru a přenáší jiskry i přes několik buněk, tedy přes řeku nebo zeď. Bez větru jiskry nelétají.
 - Déšť krajinu postupně promáčí, a tím oheň po chvíli uhasí; voda na buňce ho uhasí hned. Spáleniště po pěti minutách zaroste.
@@ -621,6 +659,17 @@ Jednotky, oddíly, střelbu, povyšování a vlajky na budovách (otázky 3 a 8)
 2. stavidlo,
 3. první nepřítel a jednoduchý boj,
 4. soupeř řízený počítačem.
+
+## Ruiny, zmrazení a knihovna budov
+
+- **Ruina** (`ruined` u stavby, `ruin` u domu, pravidla v `ruins.ts`) má tři stupně: 1 spálená střecha, 2 pobořené zdi, 3 základy podle půdorysu. Přízemní dům přeskočí druhý. Dům v ní dál drží všechna svá data, proto se kreslí z celého domu, kterému se uřízne vršek (`ruinModel.ts`).
+- Stupeň určí materiál: po požáru `burntLevel`, po obléhání `brokenLevel`. Hráč ho může ve výběru stavby přepnout sám. Stará uložená hra bez stupně znamená základy.
+- **Obnova** vrátí dům přesně do původního stavu za část ceny (35 %, 70 %, celá). Věž se obnovuje za plnou cenu a má jediný stupeň trosek.
+- **Zmrazení** (`frozen`): dům se nedá upravovat, přistavovat, částečně bourat ani přebarvit a sousedi se s ním neslučují. Jde zbourat celý, zničit, obnovit a uvolnit.
+- **Předloha** (`proto`): odkud se losuje náhoda domu (číslo, poloha, natočení). V `proto.fixed` je i to, co jinak určuje okolí: dveře, podloubí, řemeslo, věž a strany, kterými stál v řadě. Kdo v kresbě losuje z čísla nebo polohy domu, musí brát `seedOf` a `spotSeed`, jinak se kopie bude lišit.
+- **Šablona** je JSON `hradby-budova` (`templates.ts`), celá knihovna `hradby-knihovna`. Knihovna leží v prohlížeči pod klíčem `hradby-knihovna` a je společná oběma variantám (`src/ui/library.ts`). Cizí soubor se při čtení zkontroluje a neznámé údaje se zahodí.
+- Na křivé síti se půdorys rozkládá po hranách buněk (`src/sit/sablony.ts`). Kde se síť láme, budova položit nejde a hra to řekne.
+- Hlídá to `test/ruins.test.ts`; mimo jiné staví každý dům z ukázkové mapy znovu osamoceně a porovnává střechy, věže, řemeslo a dveře.
 
 ## Věže domů
 

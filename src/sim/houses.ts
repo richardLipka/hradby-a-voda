@@ -1,10 +1,12 @@
 import { DIRS, LEVEL_H } from './constants';
-import type { HouseMaterialRule, HouseStyleRule, Rules } from './rules';
+import { hash } from './hash';
+import { cleanDetails, type DetailWish } from './details';
+import { type HouseMaterialRule, type HouseStyleRule, type Roofing, ROOFINGS, type Rules } from './rules';
 import { arm, crest, crestMiddle, hasWalk, isGateSide, isPassage, links, riseOf } from './walls';
 import { bridgeAt, endToward } from './bridges';
 import { roadAims, roadAt, roadTouch, SQUARE, townGround } from './roads';
 import { deckEdge, deckOf, isMiddle } from './viaducts';
-import { craftOf, readRace, type Shore, SHORE_KINDS } from './crafts';
+import { craftOf, readRace, type Shore, SHORE_KINDS, type WaterStyle } from './crafts';
 import type { Structure, World } from './world';
 
 /**
@@ -16,6 +18,12 @@ export interface HouseTile {
   style: string;
   /** Materiály podlaží odspodu. */
   floors: string[];
+  /** Stupeň zkázy, když je dům v troskách (ruins.ts); bez něj jsou to staré trosky u země. */
+  ruin?: 1 | 2 | 3;
+  /** Zmrazený dům se nedá upravovat, jen zbourat, poškodit a obnovit. */
+  frozen?: true;
+  /** Odkud má dům náhodu a vzhled, když je z knihovny nebo zmrazený (templates.ts). */
+  proto?: Proto;
   /** Jak moc ho pobořily obléhací stroje, od 0 do 1. */
   dent?: number;
   /** Sousední čtverce se stejným číslem jsou jeden dům. */
@@ -33,6 +41,10 @@ export interface HouseTile {
   roofed?: boolean;
   /** Převislá střecha vyššího zděného domu a co ji nese; když chybí, rozhodne dům sám. */
   eaves?: Eaves;
+  /** Krytina šikmé střechy; když chybí, vybere si ji dům podle zástavby a materiálu, viz roofingOf. */
+  roofing?: Roofing;
+  /** Ozdoby vlastní zástavbě a materiálu (details.ts); když chybí, vybere si je dům sám. */
+  details?: DetailWish;
   /** Řemeslo z houses.json, nebo NO_CRAFT; když chybí, pozná se podle stavby a okolí (crafts.ts). */
   craft?: string;
   /** Zdi u vody s mlýnským kolem, molem nebo lávkou; doplňuje je simulace. */
@@ -45,6 +57,40 @@ export interface HouseTile {
   vines?: Vine[];
   /** Vyříznutá podlaží: místo zdí otevřená lodžie, dům nad ní drží podpěry. Materiál si podlaží pamatuje, jsou z něj ty podpěry. */
   cuts?: HouseCut[];
+}
+/** Co si dům jinak vybírá podle okolí, zapsané natrvalo. */
+export interface Fixed { doors: { d: number; back?: true; main?: true }[]; /** Strana s podloubím. */ porch?: number; craft: string | null; /** Strany, kde dům v řadě pokračoval cizím domem: zeď tam nemá nároží. */ row?: number[]; shed: boolean; tower: boolean; /** Čtverec vyčníval nad své okolí jako věž, viz isHouseTower. */ spire?: true; water: WaterStyle | null }
+/** Číslo a čtverec, ze kterých se losuje vzhled, a o kolik čtvrtin je dům proti předloze otočený. */
+export interface Proto { unit: number; x: number; y: number; turn: number; fixed?: Fixed }
+/** Číslo, ze kterého si dům losuje vzhled. */
+export const seedOf = (h: HouseTile): number => h.proto?.unit ?? h.unit;
+/** Čtverec a strana pro náhodu na zdech; dům z knihovny má všude tytéž. */
+export function spotSeed(w: World, x: number, y: number, d = 0): [number, number, number] {
+  const p = w.structureAt(x, y)?.house?.proto;
+  return p ? [p.x, p.y, (d - p.turn + 4) % 4] : [x, y, d];
+}
+const WATERS: readonly (WaterStyle | null)[] = ['benatky', 'arab', 'sever', 'prosty', null];
+function cleanProto(p: Proto | undefined, rules: Rules): Proto | undefined {
+  if (!p || ![p.unit, p.x, p.y, p.turn].every(Number.isInteger)) return undefined;
+  const { fixed: f } = p;
+  const base = { unit: p.unit, x: p.x, y: p.y, turn: ((p.turn % 4) + 4) % 4 };
+  if (!f || !Array.isArray(f.doors)) return base;
+  return { ...base, fixed: {
+    doors: f.doors.filter((e) => SIDES[e?.d]).map((e) => ({ d: e.d, ...(e.back ? { back: true as const } : {}), ...(e.main ? { main: true as const } : {}) })), ...(SIDES[f.porch as number] ? { porch: f.porch! } : {}), ...(Array.isArray(f.row) && f.row.some((d) => SIDES[d]) ? { row: [...new Set(f.row.filter((d) => SIDES[d]))].sort() } : {}),
+    craft: typeof f.craft === 'string' && rules.houses.crafts[f.craft] ? f.craft : null, shed: f.shed === true, tower: f.tower === true, ...(f.spire === true ? { spire: true as const } : {}), water: WATERS.includes(f.water) ? f.water : null,
+  } };
+}
+/** Dům otočený o q čtvrtin; strany jdou v pořadí SIDES, tedy po směru hodin. */
+export function turnHouse(h: HouseTile, q: number): HouseTile {
+  const r = ((q % 4) + 4) % 4;
+  if (r === 0) return h;
+  const side = (d: number): number => (d + r) % 4;
+  const p = h.proto;
+  return {
+    ...h, ...(h.vines ? { vines: h.vines.map((v) => ({ ...v, d: side(v.d) })).sort((a, b) => a.d - b.d) } : {}), ...(h.gone ? { gone: turnGone(h.gone, r) } : {}),
+    ...(h.doors ? { doors: h.doors.map((e) => ({ ...e, d: side(e.d) })).sort((a, b) => a.k - b.k || a.d - b.d) } : {}), ...(h.shore ? { shore: h.shore.map((e) => ({ ...e, d: side(e.d) })) } : {}),
+    ...(p ? { proto: { ...p, turn: side(p.turn), ...(p.fixed ? { fixed: { ...p.fixed, doors: p.fixed.doors.map((e) => ({ ...e, d: side(e.d) })).sort((a, b) => a.d - b.d), ...(p.fixed.porch === undefined ? {} : { porch: side(p.fixed.porch) }), ...(p.fixed.row ? { row: p.fixed.row.map(side).sort() } : {}) } } : {}) } } : {}),
+  };
 }
 /** Popínavé rostliny, které se pnou po zdi domu. */
 export const VINES = { brectan: 'Břečťan', ruze: 'Popínavá růže', vistarie: 'Vistárie' } as const;
@@ -157,8 +203,21 @@ export function houseTile(h: Partial<HouseTile> | undefined, rules: Rules): Hous
   const gone = Number.isInteger(h?.gone) ? h!.gone! & ((1 << (TRIMS.length * 4)) - 1) : 0;
   const craft = h?.craft !== undefined && (h.craft === 'zadne' || rules.houses.crafts[h.craft]?.rank === rule.rank) ? { craft: h.craft } : {};
   const eaves = h?.eaves !== undefined && Object.hasOwn(EAVES, h.eaves) ? { eaves: h.eaves } : {};
+  const roofing = h?.roofing !== undefined && (ROOFINGS as readonly string[]).includes(h.roofing) ? { roofing: h.roofing } : {};
+  const details = cleanDetails(h?.details);
   const dent = typeof h?.dent === 'number' && h.dent > 0 ? { dent: Math.min(1, h.dent) } : {};
-  return { style, floors, unit: h?.unit ?? 0, ...dent, ...flags, ...eaves, ...craft, ...(gone ? { gone } : {}), ...(vines.length > 0 ? { vines } : {}), ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
+  const proto = cleanProto(h?.proto, rules);
+  const ruin = h?.ruin === 1 || h?.ruin === 2 || h?.ruin === 3 ? { ruin: h.ruin } : {};
+  return { style, floors, unit: h?.unit ?? 0, ...ruin, ...(h?.frozen === true ? { frozen: true as const } : {}), ...(proto ? { proto } : {}), ...dent, ...flags, ...eaves, ...roofing, ...(details === undefined ? {} : { details }), ...craft, ...(gone ? { gone } : {}), ...(vines.length > 0 ? { vines } : {}), ...(shore.length > 0 ? { shore } : {}), ...(doors.length > 0 ? { doors } : {}), ...(cuts.length > 0 ? { cuts } : {}), ...(h?.big && rule.block > 0 ? { big: true } : {}), ...(rule.plaster && h?.plaster && (h.plaster === NO_PLASTER || rules.houses.plasters[h.plaster]) ? { plaster: h.plaster } : {}) };
+}
+
+/** Krytina šikmé střechy domu. Chudší materiály a vesnice mají šindel a došky, viz roof.covers v houses.json. */
+export function roofingOf(rules: Rules, h: HouseTile): Roofing {
+  if (h.roofing) return h.roofing;
+  const list = Object.entries(rules.houses.styles[h.style]!.roof.covers?.[rules.houses.materials[h.floors[h.floors.length - 1]!]!.style] ?? {}) as [Roofing, number][];
+  let r = hash(seedOf(h), 171) * list.reduce((n, [, v]) => n + v, 0);
+  for (const [id, v] of list) { if (r < v) return id; r -= v; }
+  return 'taska';
 }
 
 export const houseStyle = (w: World, s: Structure): HouseStyleRule => w.rules.houses.styles[s.house!.style]!;
@@ -230,10 +289,10 @@ export function towerRise(w: World, x: number, y: number): number {
 /** Může být ze čtverce věž, a přeje si ji dům? Z řady cizích domů sama vyroste, jen když je převyšuje o dvě podlaží. */
 export function isCityTower(w: World, x: number, y: number): boolean {
   const s = w.structureAt(x, y)!;
-  if (s.house!.tower === false) return false;
+  if (s.house!.tower === false || s.house!.proto?.fixed?.tower === false) return false;
   const rise = towerRise(w, x, y);
   if (rise === 0) return false;
-  return s.house!.tower === true || rise >= 2 || SIDES.every(([dx, dy]) => !housesMeet(w, x, y, dx, dy, 0) || sameUnit(s, w.structureAt(x + dx, y + dy)));
+  return s.house!.tower === true || s.house!.proto?.fixed?.tower === true || rise >= 2 || SIDES.every(([dx, dy]) => !housesMeet(w, x, y, dx, dy, 0) || sameUnit(s, w.structureAt(x + dx, y + dy)));
 }
 const rowTowers = new WeakMap<World, { s: number; t: number; map: Map<number, boolean> }>();
 /** Totéž s pamětí, ptá se na to každý kus zdi. */
@@ -261,6 +320,8 @@ export function isShed(w: World, x: number, y: number): boolean {
     shedMaps.set(w, m);
     const seen = new Set<number>();
     for (const [t, s] of w.structures.entries()) {
+      const fixed = s?.type === 'house' ? s.house!.proto?.fixed : undefined;
+      if (fixed) { if (fixed.shed) m.map[t] = 1; continue; }
       if (seen.has(t) || !woodLow(w, s, 2) || w.viaductAt(t % w.w, Math.floor(t / w.w))) continue;
       const tiles = unitTiles(w, t % w.w, Math.floor(t / w.w));
       for (const [i, j] of tiles) seen.add(w.tile(i, j));
@@ -358,6 +419,7 @@ const courts = new WeakMap<World, Yards>();
 export const courtyards = (w: World): Uint8Array => yardsOf(w).map;
 /** Dvory všech velikostí: nádvoří a větší prostory za domy, do kterých nevede brána. Prostor s branou jsou ulice za hradbami. */
 export const innerYards = (w: World): Uint8Array => yardsOf(w).inner;
+export const yardList = (w: World): Yards['list'] => yardsOf(w).list;
 /** Dvory rozvinutého kusu nepravidelné sítě; počítají se na celé síti, z kusu by nebylo poznat, jestli jsou uzavřené. */
 export function setYards(w: World, map: Uint8Array, inner: Uint8Array, list: Yards['list']): void { courts.set(w, { rev: w.rev.structures, map, inner, list }); }
 function yardsOf(w: World): Yards {
@@ -495,9 +557,21 @@ function chosenDoors(w: World, tiles: [number, number][]): Door[] {
   return out.sort((a, b) => order(a) - order(b));
 }
 
+/** Vchody zapsané v domě z knihovny, před kterými je volno; když jsou všechny zastavěné, vybere si dům dveře znovu. */
+function fixedDoors(w: World, tiles: [number, number][]): Door[] {
+  const out: (Door & { main?: true })[] = [];
+  for (const [x, y] of tiles) for (const { d, back, main } of w.structureAt(x, y)!.house!.proto?.fixed?.doors ?? []) {
+    const [i, j] = [x + SIDES[d]![0], y + SIDES[d]![1]];
+    if (w.isLand(i, j) && (!w.structureAt(i, j) || bridgeAt(w, x, y, d * 2, 0)) && !wayThrough(w, x, y, d)) out.push({ x, y, d, ...(back ? { back } : {}), ...(main ? { main } : {}) });
+  }
+  return out.sort((a, b) => Number(b.main ?? false) - Number(a.main ?? false)).map(({ main: _, ...e }) => e);
+}
+
 /** Věž: jediný čtverec, který aspoň třemi podlažími a nad všechny sousedy vyčnívá volně do všech stran. */
 export function isHouseTower(w: World, x: number, y: number): boolean {
-  const n = w.structureAt(x, y)!.house!.floors.length;
+  const h = w.structureAt(x, y)!.house!;
+  if (h.proto?.fixed) return h.proto.fixed.spire ?? false;
+  const n = h.floors.length;
   return n >= 3 && SIDES.every(([dx, dy]) => !housesMeet(w, x, y, dx, dy, n - 1));
 }
 
@@ -611,7 +685,7 @@ export function bridgeFloor(w: World, x: number, y: number, d: number, base: num
 /** Hlavní vchod: na volný čtverec, kam je z podlahy nejblíž na zem; u dlouhého domu co nejblíž jeho středu, u kostela v průčelí nebo ve věži před ním. */
 export function doorOf(w: World, tiles: [number, number][]): Door | null {
   const first = w.structureAt(...tiles[0]!)!;
-  const [chosen] = chosenDoors(w, tiles);
+  const [chosen] = [...chosenDoors(w, tiles), ...fixedDoors(w, tiles)];
   if (chosen) return chosen;
   const rule = houseStyle(w, first);
   const base = Math.max(...tiles.map(([x, y]) => footOf(w, x, y)));
@@ -663,6 +737,8 @@ export function doorsOf(w: World, tiles: [number, number][]): Door[] {
   // Kdo si dveře rozmístí sám, má jen ty svoje.
   const chosen = chosenDoors(w, tiles);
   if (chosen.length > 0) return chosen;
+  const fixed = fixedDoors(w, tiles);
+  if (fixed.length > 0) return fixed;
   const main = doorOf(w, tiles);
   const first = w.structureAt(...tiles[0]!)!;
   const { exits, rank } = houseStyle(w, first);
@@ -808,6 +884,7 @@ export function joinHouse(w: World, x: number, y: number): void {
     const [px, py] = [x + dx, y + dy];
     const o = w.isLand(px, py) ? w.structureAt(px, py) : null;
     if (o?.type !== 'house' || o.house!.style !== s.house!.style || o.ruined !== s.ruined || mine.some(([i, j]) => i === px && j === py)) continue;
+    if (o.house!.frozen) { apart.add(o.house!.unit); continue; }
     // Domy z mapy ještě nemají číslo, takže by se nový čtverec mohl započítat dvakrát.
     const all = [...mine, ...unitTiles(w, px, py).filter(([i, j]) => !mine.some(([a, b]) => a === i && b === j))];
     const xs = all.map(([i]) => i);
@@ -834,6 +911,9 @@ export function joinHouse(w: World, x: number, y: number): void {
   const kin = mine.map(([i, j]) => w.structureAt(i, j)!).find((o) => o !== s)?.house;
   if (kin) { if (kin.craft === undefined) delete s.house!.craft; else s.house!.craft = kin.craft; }
   if (kin) { if (kin.eaves === undefined) delete s.house!.eaves; else s.house!.eaves = kin.eaves; }
+  if (kin) { if (kin.roofing === undefined) delete s.house!.roofing; else s.house!.roofing = kin.roofing; }
+  if (kin) { if (kin.details === undefined) delete s.house!.details; else s.house!.details = structuredClone(kin.details); }
+  if (kin?.proto) s.house!.proto = { unit: kin.proto.unit, x, y, turn: 0 }; else if (kin) delete s.house!.proto;
   if (kin) for (const f of HOUSE_FLAGS) if (kin[f] === undefined) delete s.house![f]; else s.house![f] = kin[f];
   for (const [i, j] of mine) w.structureAt(i, j)!.house!.unit = unit;
 }

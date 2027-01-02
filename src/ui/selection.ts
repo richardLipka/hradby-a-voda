@@ -9,13 +9,16 @@ import { NO_CRAFT } from '../sim/crafts';
 import { canEaves, housePlan } from '../sim/housePlan';
 import { canTurret, type Eaves, EAVES, isCityTower, towerRise, NO_PLASTER, SIDES, unitTiles } from '../sim/houses';
 import { canQuay, isQuay, NO_QUAY } from '../sim/quays';
-import { hasForestShape } from '../sim/rules';
+import { type DetailWish, detailsOf, pickDetails } from '../sim/details';
+import { hasForestShape, type Roofing, ROOFINGS } from '../sim/rules';
 import { homeAt, peopleIn, SPOTS, spotOf } from '../sim/homes';
 import { INNER_AUTO } from '../sim/innerWalk';
-import { WALKS } from './tools';
-import { type Merlon, MERLONS, hasMerlons, merlonOf, canCrenel, canGallery, canLoops, HEIGHTS, THICKNESS, WALL_HEIGHTS } from '../sim/walls';
+import { CROWNS, WALKS } from './tools';
+import { type Merlon, MERLONS, startLevel, hasMerlons, merlonOf, canCrenel, canGallery, canLoops, HEIGHTS, THICKNESS, WALL_HEIGHTS, costOf } from '../sim/walls';
 import type { Command, World } from '../sim/world';
+import { repairCost, type RuinLevel, ruinLevels, ruinOf, RUINS, tallest } from '../sim/ruins';
 import { el } from './dom';
+import { keepPanel } from './library';
 import { check, chips, range, segments, select, command } from './fields';
 import { StructureMenu } from './structureMenu';
 
@@ -40,6 +43,7 @@ export interface SelectionOptions {
   /** Vlastní část o lidech v domě a držiteli budovy (null = držet se nedá); bez nich se spočítají ze světa. */
   people?: HTMLElement[];
   hold?: string | null;
+  toast: (text: string) => void;
 }
 
 const num = (v: number, n = 1): string => v.toLocaleString('cs-CZ', { maximumFractionDigits: n });
@@ -182,14 +186,17 @@ function buildingPanel(o: SelectionOptions, t: { type: string; x: number; y: num
   const s = w.structures[tile];
   const run = (c: Command): void => { o.command(c); o.again(); };
   const out: HTMLElement[] = [el('h3', {}, info.title)];
-  if (s?.type === 'house' && !s.ruined) out.push(...housePanel(o, tile), ...(o.people ?? peoplePanel(o, t.x, t.y)));
+  if (s?.type === 'house' || s?.type === 'tower') out.push(...statePanel(o, tile));
+  if (s?.type === 'house' && !s.ruined) out.push(...keepPanel(w, t.x, t.y, templateName(w, tile), o.toast), ...(s.house!.frozen ? [el('p', {}, 'Zmrazená budova se nedá upravovat. Zbourat, poškodit a obnovit ji jde.')] : housePanel(o, tile)), ...(o.people ?? peoplePanel(o, t.x, t.y)));
   else if (s?.type === 'wall' && !s.ruined) {
     const tiles = o.whole ? info.tiles : [tile];
-    const build = (spec: { kind?: string; thick?: number }): void => run({ type: 'build', structure: 'wall', tiles, free: o.free(), spec: { kind: s.kind, thick: s.thick, high: s.high, gallery: s.gallery ?? false, ...(s.inner === undefined ? {} : { inner: INNER_AUTO }), loops: s.loops ?? false, crenel: s.crenel ?? false, ...(s.merlon ? { merlon: s.merlon } : {}), ...spec } });
+    const build = (spec: { kind?: string; thick?: number }): void => run({ type: 'build', structure: 'wall', tiles, free: o.free(), spec: { kind: s.kind, thick: s.thick, high: s.high, gallery: s.gallery ?? false, ...(s.inner === undefined ? {} : { inner: INNER_AUTO }), loops: s.loops ?? false, crenel: s.crenel ?? false, ...(s.merlon ? { merlon: s.merlon } : {}), ...(s.level === undefined ? {} : { level: s.level }), ...spec } });
     out.push(scope(o, 'celý úsek', 'tento díl'),
       chips('Materiál', s.kind, Object.entries(w.rules.walls).map(([id, r]) => [id, r.name, r.color] as const), (kind) => build({ kind })),
       segments('Tloušťka', s.thick, pics('tloustka', THICKNESS.map((n, i) => [i, n] as const)), (thick) => build({ thick })),
       segments('Výška', s.high, pics('vyska', WALL_HEIGHTS.map((i) => [i as number, HEIGHTS[i]] as const)), (high) => run({ type: 'wallHigh', tiles, high })),
+      segments('Vršek', s.level !== undefined, pics('vrsek', CROWNS), (align) => run({ type: 'wallExtras', tiles, level: align ? startLevel(w, t.x, t.y) : null, free: o.free() })),
+      ...(s.level === undefined ? [] : [el('small', {}, 'Vršek se drží výšky dílu, na který jsi kliknul, když se zarovnával. Kde je terén výš, zeď ho sleduje.')]),
       ...(canGallery(s) ? [
         segments('Dřevěný ochoz', !s.gallery ? 'none' : s.inner === undefined ? 'both' : 'inner', pics('ochoz', WALKS.filter(([id]) => id !== 'both' || w.rules.walls[s.kind]!.style !== 'wood')), (walk) => run({ type: 'wallExtras', tiles, gallery: walk !== 'none', inner: walk === 'inner', free: o.free() })),
         ...(s.inner === undefined ? [] : [button('Prohodit stranu ochozu', () => run({ type: 'wallExtras', tiles, flip: true, free: o.free() }))]),
@@ -234,6 +241,24 @@ function peoplePanel(o: SelectionOptions, x: number, y: number): HTMLElement[] {
 }
 
 /** Omítka, řemeslo a zdobení domu. */
+const templateName = (w: World, tile: number): string => { const h = w.structures[tile]!.house!; return `${w.rules.houses.styles[h.style]!.name}, ${w.rules.houses.materials[h.floors[0]!]!.name.toLowerCase()}`; };
+/** Celá budova, nebo jak velká ruina; a zmrazení proti úpravám. */
+function statePanel(o: SelectionOptions, tile: number): HTMLElement[] {
+  const { world: w } = o;
+  const s = w.structures[tile]!;
+  const run = (c: Command): void => { o.command(c); o.again(); };
+  const house = s.type === 'house' ? unitTiles(w, tile % w.w, Math.floor(tile / w.w)).map(([x, y]) => w.structureAt(x, y)!.house!) : null;
+  const levels = house ? ruinLevels(tallest(house)) : [3 as const];
+  const now = !s.ruined ? 0 : house ? levels.includes(ruinOf(house[0])) ? ruinOf(house[0]) : 3 : 3;
+  const restore = (): void => run({ type: 'ruin', tile, level: 0, free: o.free() });
+  const cost = s.ruined ? (house ? repairCost(w.rules, house) : costOf(w.rules, 'tower', s)) : [];
+  return [
+    segments<0 | RuinLevel>('Stav budovy', now, pics<0 | RuinLevel>('ruina', [[0, 'celá'], ...levels.map((l) => [l, house ? RUINS[l] : 'trosky'] as const)]), (level) => (level === 0 ? restore() : run({ type: 'ruin', tile, level, free: o.free() })), 2),
+    ...(s.ruined ? [button('Obnovit do původního stavu', restore), el('small', {}, `Vrátí se přesně to, co tu stálo. Cena opravy: ${cost.map(([r, n]) => `${n} ${o.icons(r)}`).join(' ')}`)] : []),
+    ...(house ? [check('Zmrazit proti úpravám', s.house!.frozen ?? false, (on) => run({ type: 'freeze', tile, on }))] : []),
+  ];
+}
+
 function housePanel(o: SelectionOptions, tile: number): HTMLElement[] {
   const { world: w } = o;
   const h = w.structures[tile]!.house!;
@@ -249,6 +274,15 @@ function housePanel(o: SelectionOptions, tile: number): HTMLElement[] {
   if (crown) out.push(segments(crown, h.tower ?? null, yes, (tower) => run({ type: 'dress', tiles: [tile], tower })));
   if (unit.some(([x, y]) => isCityTower(w, x, y))) out.push(segments('Střecha věže', h.roofed ?? null, yes, (roofed) => run({ type: 'dress', tiles: [tile], roofed })));
   if (housePlan(w, unit).parts.some((p) => canEaves(style, p))) out.push(select<Eaves | null>('Převislá střecha', h.eaves ?? null, [[null, 'podle domu'], ...(Object.entries(EAVES) as [Eaves, string][])], (eaves) => run({ type: 'dress', tiles: [tile], eaves })));
+  if (style.look !== 'desert') out.push(segments<Roofing | null>('Krytina šikmé střechy', h.roofing ?? null, pics('krytina', [[null, 'podle domu'], ...ROOFINGS.map((id) => [id, w.rules.houses.roofings[id].name.toLowerCase()] as const)]), (roofing) => run({ type: 'dress', tiles: [tile], roofing })));
+  const kinds = [...new Set(unit.flatMap(([x, y]) => w.structureAt(x, y)!.house!.floors))].map((id) => w.rules.houses.materials[id]!);
+  const offer = kinds.flatMap((k) => detailsOf(h.style, k.style));
+  if (offer.length > 0) {
+    const has = kinds.flatMap((k) => pickDetails(h, k.style));
+    const state = h.details === undefined ? null : typeof h.details === 'string' ? h.details : 'vyber';
+    out.push(segments<'zadne' | 'vsechny' | 'vyber' | null>('Vlastní ozdoby', state, pics('ozdoby', [[null, 'podle domu'], ['vsechny', 'všechny'], ['zadne', 'žádné']]), (details) => run({ type: 'dress', tiles: [tile], details: details as DetailWish | null })),
+      ...offer.map(([id, name]) => check(name, has.includes(id), (on) => run({ type: 'dress', tiles: [tile], details: on ? [...has, id] : has.filter((o) => o !== id) }))));
+  }
   if (style.rank === 'town' || style.rank === 'castle') {
     out.push(segments('Nárožní kameny', h.quoins ?? null, yes, (quoins) => run({ type: 'dress', tiles: [tile], quoins })), segments('Okna přes dvě patra', h.tall ?? null, yes, (tall) => run({ type: 'dress', tiles: [tile], tall })));
   }

@@ -1,4 +1,5 @@
 import { type Fuel, type FireWeather, ROOF } from './fire';
+import { roofingOf } from './houses';
 import type { FireFuel, Rules, Season } from './rules';
 import { DIRS } from './constants';
 import { gateSize, hasRoof, riseOf, towerHeight } from './walls';
@@ -87,7 +88,7 @@ function houseFuel(rules: Rules, s: Structure): [Fuel, Fuel | null] {
   if (s.ruined) return [make(fire.ruin, 0, 0.35, 0.2, true), null];
   const h = s.house!;
   const height = h.floors.length * rules.houses.styles[h.style]!.floorHeight;
-  const roof = fire.roofs[fire.styles[h.style] ?? 'tiles'];
+  const roof = fire.roofs[fire.styles[h.style] ?? rules.houses.roofings[roofingOf(rules, h)].fuel];
   const floors = h.floors.map((m) => fire.materials[m]!);
   const sum = (k: keyof FireFuel): number => floors.reduce((n, f) => n + f[k], 0) / floors.length;
   // Stropy, schody a nábytek hoří v každém domě; zdi z hořlavého materiálu k tomu přidají své.

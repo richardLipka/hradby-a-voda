@@ -234,3 +234,8 @@ dialog.broad { width: min(1040px, 96vw); }
 .levels button { width: 100%; padding: 3px 0; }
 .unit-label { z-index: 4; }
 .unit-label b { font-weight: 600; color: var(--text); }
+.builds { display: grid; gap: 10px; }
+/* Knihovna budov v panelu nástroje */
+.shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 300px; overflow-y: auto; }
+.shelf .card { min-width: 0; }
+.shelf .card strong, .shelf .card small { max-width: 100%; overflow-wrap: anywhere; }

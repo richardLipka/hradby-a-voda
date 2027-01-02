@@ -363,10 +363,10 @@ export function groundWall(m: MeshBuilder, s: Seg, o: GroundOptions): boolean {
     for (const [k, off] of [[0.1, 0.05], [0.155, 0.08]] as const) { const q = spot(s, center + k, 0, off); m.prism(q[0], q[2], 6, 0.012, 0.01, ground + 0.145, ground + 0.175, () => tint(STONE, 0.9)); }
   }
 
-  if (!look.window) return false;
-  // Opěrák stojí uprostřed, okna se rozestoupí do dvojice.
+  if (!look.window) return extra === 'operak';
+  // Opěrák stojí uprostřed, okna se rozestoupí do dvojice, nebo tu žádné není.
   const kind = extra === 'operak' && look.window !== 'dvojice' && solid && o.rule.look !== 'desert' ? 'dvojice' : look.window;
-  if (extra === 'operak' && kind !== 'dvojice') return false;
+  if (extra === 'operak' && kind !== 'dvojice') return true;
   let made = false;
   for (const u of kind === 'dvojice' && Math.abs(center - s.mid) < 1e-6 ? [s.mid - 0.25, s.mid + 0.25] : [center]) if (fits(u, WIDE[kind])) { groundWindow(m, s, kind, v, u, base, o.shutter, solid); made = true; }
   return made;

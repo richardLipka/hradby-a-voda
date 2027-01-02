@@ -251,11 +251,16 @@ describe('střechy a model', () => {
     }
   });
 
-  it('trosky jsou nízké, zřítí se celý dům a na jejich místě jde stavět znovu', () => {
+  it('z kamenného domu zbudou pobořené zdi, základy jsou nízké, zřítí se celý dům a na jejich místě jde stavět znovu', () => {
     const w = custom(16, (x, y) => (x === 1 || y === 1 || x === 15 || y === 15 ? 5 : 1), { structures: [at(6, 6, 'hradni', ['kamen', 'kamen', 'kamen']), at(7, 6, 'hradni', ['kamen'])], water: [{ x: 1, y: 1, w: 14, h: 14, level: 2 }] });
+    const top = (): number => Math.max(...structuresGeometry(w).getAttribute('position').array.filter((_, i) => i % 3 === 1));
+    const whole = top();
     run(w, 4);
     expect([w.structureAt(6, 6)!.ruined, w.structureAt(7, 6)!.ruined]).toEqual([true, true]);
-    expect(Math.max(...structuresGeometry(w).getAttribute('position').array.filter((_, i) => i % 3 === 1))).toBeLessThan(1.2);
+    expect(w.structureAt(6, 6)!.house!.ruin).toBe(2);
+    expect(top()).toBeLessThan(whole * 0.95);
+    w.apply({ type: 'ruin', tile: w.tile(6, 6), level: 3, free: true });
+    expect(top()).toBeLessThan(1.2);
     put(w, 6, 6, 'vesnicka', 'drevo');
     expect(w.structureAt(6, 6)).toMatchObject({ ruined: false, house: { style: 'vesnicka', floors: ['drevo'] } });
   });

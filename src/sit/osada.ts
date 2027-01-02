@@ -513,7 +513,7 @@ export class Osada {
 
   // ---------------------------------------------------------------- stavění
 
-  private noveCislo(o: Obec, i: number): number {
+  noveCislo(o: Obec, i: number): number {
     const used = new Set([...o.domy.values()].map((h) => h.unit));
     let u = this.cislo(i);
     while (used.has(u)) u += 1e5;

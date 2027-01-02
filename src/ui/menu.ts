@@ -1,10 +1,13 @@
+import { libraryOptions } from './library';
+import { templateCost } from '../sim/templates';
 import type { Harvest } from '../sim/harvest';
 import type { QuayWish } from '../sim/quays';
 import { type Trim, type MoatSide, type MoundForm, sealingSoil, type Terraces } from '../sim/shaping';
 import { LEVEL_H, MAX_LEVEL, MAX_WALK_STEP, MIN_LEVEL } from '../sim/constants';
 import { ANGLES, DEFAULT_MOSAIC, type Mosaic, mosaicImage, mosaicOf, mosaicPeriod, type Net, NETS, randomMosaic, sameMosaic, type Tint, TINTS } from '../sim/mosaic';
 import type { Fire } from '../sim/fire';
-import { evaporationAt, hasForestShape, type Rules, SEASONS, type SoilRule, type StructureType, type WallRule } from '../sim/rules';
+import { detailsOf } from '../sim/details';
+import { evaporationAt, hasForestShape, type Roofing, ROOFINGS, type Rules, SEASONS, type SoilRule, type StructureType, type WallRule } from '../sim/rules';
 import { type BuildSpec, type Command, World } from '../sim/world';
 import { download } from '../storage';
 import { clock, skyAt } from '../sim/day';
@@ -28,7 +31,7 @@ import { soilEditor } from './soilEditor';
 import { wallEditor } from './wallEditor';
 import { unitEditor } from './unitEditor';
 import { careOf, type UnitTuning } from '../sim/army/tuning';
-import { type ToolId, TOOL_GROUPS, toolInfo, TOOLS, type ToolSettings, WALKS } from './tools';
+import { type ToolId, TOOL_GROUPS, toolInfo, TOOLS, type ToolSettings, CROWNS, WALKS } from './tools';
 
 import { bindHistory } from './history';
 import type { Water } from '../sim/water';
@@ -138,9 +141,10 @@ export class Menu {
     terraceHigh: 1,
     terrace: { level: null, steps: 3, axis: 'auto', rise: null, walls: 'need', ramp: true },
     eraseClutter: false, unitMode: 'lead', unitKind: '', unitMarks: false, unitSide: 0, unitRank: 1, unitSquad: false, unitSpot: false, unitRange: false, unitCharge: false, unitPlunder: false, wholePart: true, quay: 'auto', quayLevel: null,
-    walk: 'none', crenel: false, merlon: null, loops: false,
+    walk: 'none', align: false, crenel: false, merlon: null, loops: false,
     camp: null, campTent: 'stan_gotika', campMode: 'pitch', campTurn: null, campGear: true,
-    tool: 'inspect', houseDrag: 'rect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', cropMode: 'one', cropKind: 'psenice', vine: null, clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: 0, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
+    libraryPick: null, libraryTurn: 0, libraryFreeze: true,
+    tool: 'inspect', houseDrag: 'rect', road: 'pesina', mosaic: DEFAULT_MOSAIC, clutterMode: 'one', clutterKind: 'lavicka', cropMode: 'one', cropKind: 'psenice', vine: null, clutterTags: [], clutterLand: null, clutterTurn: 0, clutterDensity: 0.7, clutterGroups: [], cutLook: null, cutExtras: null, houseBig: false, housePlaster: null, housePaint: false, spanEnd: null, houseCraft: null, houseRoofing: null, houseDetails: null, houseQuoins: null, houseTall: null, doorKind: 'dvere', doorShape: null, brush: 1, level: null, step: 1, species: [], treeKind: 'broadleaf', treeWater: false, treeSize: null, treeShrink: 0.2, treeForest: false, treeState: 'alive', ruined: false, houseStyle: '', houseMaterial: 'hrazdeni', eraseWhole: false, rate: 0.6, soil: '', free: true, wallKind: 'kamen', fortAuto: true, fortKind: 'kamen', thick: 1, high: 1, towerSize: 0, towerRound: true, towerDoor: DOOR_AUTO, spanKind: 'kamenny', bridgeTower: false, bridgeTowerHigh: 0, bridgeSize: null, bridgeDir: null, gateSize: 1, gateThick: 1, gateHigh: 1, gateWalkway: false, towerRoof: null, gateRoof: null, bridgeTowerRoof: null, gateDir: null };
   speed = 1;
   private ready = false;
   private clock: { text: HTMLElement; hour: HTMLInputElement } | null = null;
@@ -314,10 +318,10 @@ export class Menu {
   /** Volby stavby z panelu nástroje. */
   spec(type: StructureType): BuildSpec {
     const { s } = this;
-    if (type === 'house') return { style: s.houseStyle, material: s.houseMaterial, big: s.houseBig, plaster: s.housePlaster ?? undefined, quoins: s.houseQuoins ?? undefined, tall: s.houseTall ?? undefined, craft: s.houseCraft ?? undefined };
-    if (type === 'bridge') return s.bridgeDir === null ? { size: s.bridgeSize } : { size: s.bridgeSize, dir: s.bridgeDir };
+    if (type === 'house') return { style: s.houseStyle, material: s.houseMaterial, big: s.houseBig, plaster: s.housePlaster ?? undefined, quoins: s.houseQuoins ?? undefined, tall: s.houseTall ?? undefined, craft: s.houseCraft ?? undefined, roofing: s.houseRoofing ?? undefined, details: s.houseDetails ?? undefined };
+    if (type === 'bridge') return { ...(s.bridgeSize === null ? { auto: true } : { size: s.bridgeSize }), ...(s.bridgeDir === null ? {} : { dir: s.bridgeDir }) };
     const spec: BuildSpec = { kind: type === 'wall' || s.fortAuto ? s.wallKind : s.fortKind, auto: s.fortAuto, ...this.gateShape(type), size: type === 'tower' ? s.towerSize : s.gateSize };
-    if (type === 'wall') Object.assign(spec, this.wallTrim());
+    if (type === 'wall') Object.assign(spec, this.wallTrim(), s.align ? { align: true } : {});
     if (type === 'gate' && !s.fortAuto && s.gateDir !== null) spec.dir = s.gateDir;
     if (type === 'gate' && s.gateSize >= WATER_GATE) spec.walkway = s.gateWalkway;
     if (type === 'tower') { spec.round = s.towerRound; spec.door = s.towerDoor; }
@@ -479,6 +483,7 @@ export class Menu {
       tip('Podpěry sílí podle toho, kolik pater nesou. Vyříznout jde od kraje dovnitř a několik bloků vedle sebe se spojí. V přízemní lodžii bude mít dílnu řemeslník, když v domě nějaký je.'),
     );
     if (s.tool === 'house') this.houseOptions(box);
+    if (s.tool === 'library') box.append(...libraryOptions({ rules: this.world.rules, s, again: () => this.refreshOptions(), toast: (t) => this.toast(t), price: (t) => `Cena: ${this.price(templateCost(this.world.rules, t.tiles))}` }));
     if (s.tool === 'unit') this.host.unitOptions?.(box);
     if (s.tool === 'lake') this.lakeOptions(box);
     if (s.tool === 'fire') this.fireOptions(box);
@@ -512,7 +517,7 @@ export class Menu {
     }
     if (!kind) {
       box.append(
-        segments('Výška', s.bridgeSize, pics('padaci', [[0, 'na zemi'], [1, 'na ochozu']]), (v) => { s.bridgeSize = v; }),
+        segments<number | null>('Výška', s.bridgeSize, pics<number | null>('padaci', [[null, 'samo'], [0, 'na zemi'], [1, 'na ochozu']]), (v) => { s.bridgeSize = v; }),
         segments<number | null>('Natočení', s.bridgeDir, pics<number | null>('smer', this.net ? ACROSS : [[null, 'samo'], [1, 'S–J'], [0, 'V–Z']]), (v) => { s.bridgeDir = v; }),
         costLine(`Cena: ${this.price(costOf(this.world.rules, 'bridge', this.world.completeSpec('bridge', 0, 0, { dir: 0 })))}`),
       );
@@ -575,6 +580,8 @@ export class Menu {
         segments('Výška', s[high], pics('vyska', (tool === 'gate' ? GATE_HEIGHTS : WALL_HEIGHTS).map((i): [number, string] => [i, i === BATTLEMENT ? HEIGHTS[i] : `${HEIGHTS[i]}, ${num(levelsOf(walls[s[own]]!, i))} úr.`])), (v) => { s[high] = v; if (tool === 'wall') this.refreshOptions(); else describe(); }, tool === 'gate' ? 3 : 2));
       const wooden = walls[s.wallKind]!.style === 'wood';
       if (tool === 'wall') box.append(
+        segments('Vršek', s.align, pics('vrsek', CROWNS), (v) => { s.align = v; this.refreshOptions(); }),
+        ...(s.align ? [el('small', {}, 'Drží se výšky prvního dílku, kde začneš táhnout, nebo zarovnané hradby, na kterou navážeš. Přes údolí zeď doroste, na kopci nad touhle výškou zase sleduje terén.')] : []),
         ...(canGallery(s) ? [segments('Dřevěný ochoz', wooden && s.walk === 'both' ? 'inner' : s.walk, pics('ochoz', WALKS.filter(([id]) => id !== 'both' || !wooden)), (v) => { s.walk = v; this.refreshOptions(); })] : []),
         ...(canGallery(s) && (s.walk === 'inner' || (wooden && s.walk === 'both')) ? [
           el('button', { type: 'button', disabled: !this.host.canFlip, title: 'Platí pro naposledy postavenou hradbu', onclick: () => this.host.flip() }, 'Prohodit stranu ochozu'),
@@ -739,19 +746,20 @@ export class Menu {
   /** Mění nástroj Dům jen vzhled? Zástavba bez omítek a nároží nemá co měnit. */
   repainting(): boolean {
     const style = this.world.rules.houses.styles[this.s.houseStyle];
-    return this.s.camp === null && this.s.housePaint && !!style && (style.plaster || style.rank === 'castle');
+    return this.s.camp === null && this.s.housePaint && !!style;
   }
 
-  /** Zástavba pro nástroj Dům: domy a za nimi dva tábory. */
+  /** Zástavba pro nástroj Dům: zvlášť evropská s gotikou, zvlášť pouštní s islámskou, v každé skupině za domy tábor. */
   private builds(): HTMLElement {
     const { s } = this;
     const { styles } = this.world.rules.houses;
     const camps = Object.entries(CAMPS) as [Camp, (typeof CAMPS)[Camp]][];
-    return segments('Zástavba', s.camp ? `tabor_${s.camp}` : s.houseStyle, pics('zastavba', [...Object.entries(styles).map(([id, r]): [string, string] => [id, r.name]), ...camps.map(([id, c]): [string, string] => [`tabor_${id}`, c.name])]), (v) => {
+    const group = (label: string, desert: boolean): HTMLElement => segments(label, s.camp ? `tabor_${s.camp}` : s.houseStyle, pics('zastavba', [...Object.entries(styles).filter(([, r]) => (r.look === 'desert') === desert).map(([id, r]): [string, string] => [id, r.name]), ...camps.filter(([id]) => (id === 'arab') === desert).map(([id, c]): [string, string] => [`tabor_${id}`, c.name])]), (v) => {
       const camp = camps.find(([id]) => v === `tabor_${id}`);
       if (camp) { s.camp = camp[0]; if (!tentsOf(this.world.rules, camp[0]).some(([id]) => id === s.campTent)) s.campTent = camp[1].first; } else { s.camp = null; s.houseStyle = v; }
       this.refreshOptions();
-    }, 4);
+    }, 3);
+    return el('div', { className: 'builds' }, group('Evropa a gotika', false), group('Poušť a islám', true));
   }
 
   /** Tábor: výběr stanu, jeho natočení a vybavení kolem. */
@@ -794,15 +802,15 @@ export class Menu {
     if (s.houseCraft !== null && s.houseCraft !== NO_CRAFT && crafts[s.houseCraft]?.rank !== style.rank) s.houseCraft = null;
     const craft = s.houseCraft === null ? null : crafts[s.houseCraft];
     const material = materials[s.houseMaterial]!;
-    const paints = style.plaster || style.rank === 'castle';
     const paint = this.repainting();
     const choice = (label: string, value: boolean | null, set: (v: boolean | null) => void): HTMLElement => segments<boolean | null>(label, value, pics('ano', [[null, 'podle domu'], [true, 'ano'], [false, 'ne']]), set);
     const names = (list: [string, { name: string }][]): [string, string][] => list.map(([id, r]) => [id, r.name]);
     const above = Object.entries(materials).filter(([id, r]) => id !== s.houseMaterial && r.weight <= material.weight).map(([, r]) => r.name.toLowerCase());
     const size = style.row ? `Domy se dotýkají, každý má 1 až ${style.tiles} čtverců${style.bends ? ' a může se zalomit' : ' v řadě'}.${style.leans ? ' K rovné hradbě se přilepí.' : ''}` : `Sousední čtverce se spojí v jeden dům, nejvýš ${style.tiles}.`;
-    const { plasters } = this.world.rules.houses;
+    const { plasters, roofings } = this.world.rules.houses;
+    const lower = (t: string): string => t[0]!.toLowerCase() + t.slice(1);
     box.append(
-      ...(paints ? [segments('', paint, pics('stavet', [[false, 'Stavět'], [true, 'Změnit vzhled']]), (v) => { s.housePaint = v; this.refreshOptions(); })] : []),
+      segments('', paint, pics('stavet', [[false, 'Stavět'], [true, 'Změnit vzhled']]), (v) => { s.housePaint = v; this.refreshOptions(); }),
       segments<'rect' | 'free'>('Tažení', s.houseDrag, pics('tazeni', [['rect', 'Obdélník'], ['free', 'Volně']]), (v) => { s.houseDrag = v; this.refreshOptions(); }),
       this.builds(),
       ...(paint ? [] : [
@@ -815,6 +823,10 @@ export class Menu {
         el('span', { className: 'value' }, el('span', {}, 'Omítka'), el('strong', {}, s.housePlaster === null ? 'každý dům jinou' : s.housePlaster === NO_PLASTER ? 'žádná' : plasters[s.housePlaster]?.name.toLowerCase() ?? '')),
         this.swatches(),
         segments<string | null>('', s.housePlaster, [[null, 'Každý jinou'], [NO_PLASTER, 'Bez omítky']], (v) => { s.housePlaster = v; this.refreshOptions(); }))] : []),
+      ...(style.look === 'desert' ? [] : [segments<Roofing | null>('Krytina šikmé střechy', s.houseRoofing, pics('krytina', [[null, 'podle domu'], ...ROOFINGS.map((id) => [id, roofings[id].name.toLowerCase()] as const)]), (v) => { s.houseRoofing = v; this.refreshOptions(); }),
+        tip(s.houseRoofing === 'doska' ? 'Došky chytnou ze všech krytin nejsnáz a sypou nejvíc jisker.' : s.houseRoofing === 'sindel' ? 'Šindel chytne snáz než tašky, ale hůř než došky.' : s.houseRoofing === 'taska' ? 'Tašky oheň zdrží nejdéle.' : 'Vesnice a chudší materiály si vyberou šindel nebo došky, kámen a cihla spíš tašky.')]),
+      segments<'zadne' | 'vsechny' | null>('Vlastní ozdoby', s.houseDetails, pics('ozdoby', [[null, 'podle domu'], ['vsechny', 'všechny'], ['zadne', 'žádné']]), (v) => { s.houseDetails = v; this.refreshOptions(); }),
+      ...(paint ? [] : [tip(`${style.name}, ${material.name.toLowerCase()}: ${detailsOf(s.houseStyle, material.style).map(([, name]) => lower(name)).join(', ')}. Jinde se nevyskytují.`)]),
       ...(style.rank === 'town' || style.rank === 'village' ? [
         select(style.rank === 'town' ? 'Vývěsní štít a řemeslo' : 'Řemeslo', s.houseCraft ?? '', [['', 'podle domu a okolí'], ...names(Object.entries(crafts).filter(([, r]) => r.rank === style.rank)), [NO_CRAFT, 'žádné']], (v) => { s.houseCraft = v || null; this.refreshOptions(); }),
         tip(craft ? `Samo vznikne: ${craftText(this.world.rules, craft)}. Pozná se podle toho: ${craft.look}.` : s.houseCraft === null ? `${style.rank === 'town' ? 'Dům u vody dostane molo a vchod z vody. ' : ''}Řemeslo vznikne samo, když mu dům a okolí odpovídá.` : ''),

@@ -1,6 +1,6 @@
 import { CENTER, SLOTS } from '../sim/clutter';
 import { MAX_LEVEL, MIN_LEVEL } from '../sim/constants';
-import { type HouseTile, turnGone } from '../sim/houses';
+import { type HouseTile, turnHouse } from '../sim/houses';
 import { type Mosaic, mosaicOf, sameMosaic } from '../sim/mosaic';
 import { bevelAt, NO_QUAY } from '../sim/quays';
 import { type Stair, stairOf } from '../sim/stairs';
@@ -74,10 +74,7 @@ export function hranaMapky(os: Osada, m: Mapka, e: number): number {
 }
 
 /** Dům s dveřmi a břehem otočenými o q čtvrtin. */
-export function otocDum(h: HouseTile, q: number): HouseTile {
-  if (mod4(q) === 0 || (!h.doors && !h.shore && !h.gone && !h.vines)) return h;
-  return { ...h, ...(h.vines ? { vines: h.vines.map((v) => ({ ...v, d: mod4(v.d + q) })).sort((a, b) => a.d - b.d) } : {}), ...(h.gone ? { gone: turnGone(h.gone, q) } : {}), ...(h.doors ? { doors: h.doors.map((e) => ({ ...e, d: mod4(e.d + q) })).sort((a, b) => a.k - b.k || a.d - b.d) } : {}), ...(h.shore ? { shore: h.shore.map((e) => ({ ...e, d: mod4(e.d + q) })) } : {}) };
-}
+export const otocDum = turnHouse;
 
 // ---------------------------------------------------------------- mosty
 
@@ -295,11 +292,12 @@ export function vratZmeny(os: Osada, m: Mapka, o: Obec, w: World, n: Nalozeno, p
       const { shore: _, ...dum } = otocDum(st.house!, m.rot[s]!);
       const { shore } = o.domy.get(b)!;
       o.domy.set(b, { ...dum, ...(shore ? { shore } : {}) });
+      if (st.ruined) o.trosky.add(b); else o.trosky.delete(b);
       zmena = true;
     } else if (st && d) {
       // Směry se nemění a každý kus stavby je má jinak, proto se vrací jen to, co je všem společné.
       const zm = Object.fromEntries(Object.entries(st).filter(([k, x]) => !['at', 'dir', 'inner', 'door', 'house', 'vines'].includes(k) && x !== d.s[k as keyof Structure])) as Partial<Structure>;
-      for (const k of ['walkway', 'roof', 'gallery', 'loops', 'crenel', 'merlon'] as const) if (st[k] === undefined && d.s[k] !== undefined) (zm as Record<string, unknown>)[k] = undefined;
+      for (const k of ['dent', 'walkway', 'roof', 'gallery', 'level', 'loops', 'crenel', 'merlon'] as const) if (st[k] === undefined && d.s[k] !== undefined) (zm as Record<string, unknown>)[k] = undefined;
       if (Object.keys(zm).length > 0) { nahrad(o, b, zm); zmena = true; }
     }
   }

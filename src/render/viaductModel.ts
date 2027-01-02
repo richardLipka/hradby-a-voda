@@ -3,6 +3,7 @@ import type { SpanRule } from '../sim/rules';
 import { type BridgeTower, type Pier, pierHalf, piersOf, towerRoof, segments, spanTile, TIER_H, tierHalf, towerAt, towerSizeOf, type Viaduct } from '../sim/viaducts';
 import { crestMiddle, riseOf } from '../sim/walls';
 import { houseHeight, unitBase } from '../sim/houses';
+import { ruinTop } from '../sim/ruins';
 import type { World } from '../sim/world';
 import { hatch, SILL, TOOTH } from './battlement';
 import { endPlace, looseEnd } from './bridgeEnds';
@@ -583,7 +584,7 @@ export function viaductTop(w: World, x: number, z: number): number {
   if (tower) { const size = towerSizeOf(rule, v, tower.high); return Math.abs(o) <= size.half ? deck + size.top : -Infinity; }
   const [tx, tz] = [Math.floor(x), Math.floor(z)];
   const wall = w.structureAt(tx, tz);
-  if (wall?.type === 'house') return unitBase(w, tx, tz) + (wall.ruined ? 0.2 : houseHeight(w, wall) + 0.3);
+  if (wall?.type === 'house') return unitBase(w, tx, tz) + (wall.ruined ? ruinTop(w.rules, wall.house!) : houseHeight(w, wall) + 0.3);
   if (Math.abs(o) > tierHalf(rule, v, 0)) return -Infinity;
   if (wall) {
     const k = w.rules.walls[wall.kind]!;

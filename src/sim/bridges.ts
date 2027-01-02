@@ -1,5 +1,5 @@
 import { DIRS, LEVEL_H, MAX_WALK_STEP } from './constants';
-import { crestMiddle, gateSize, groupBase, hasWalk, isPassage, isTower, isWaterGate, links, towerFace, towerTop, walkHalf, walkHeight, walkReach } from './walls';
+import { footMiddle, gateSize, groupBase, hasWalk, isPassage, isTower, isWaterGate, links, towerFace, towerTop, walkHeight, walkReach } from './walls';
 import { floorNear, houseHeight, houseStyle } from './houses';
 import type { Structure, World } from './world';
 
@@ -81,7 +81,7 @@ function upperEnd(w: World, x: number, y: number, d: number): BridgeEnd | null {
   const wall = links(w, nx, ny).some((on, k) => { const o = w.structureAt(nx + DIRS[k]![0], ny + DIRS[k]![1]); return on && !isTower(o!) && hasWalk(o) && !(isWaterGate(o!) && isPassage(o!)); });
   const h = isTower(s) && !wall ? groupBase(w, nx, ny) + rule.heights[1] * LEVEL_H : walkHeight(w, nx, ny);
   const lengthwise = isPassage(s) && (s.dir === 0) === (dx !== 0);
-  const face = isTower(s) ? towerFace(w, s, (d + 4) % 8) : lengthwise ? 0.5 : isPassage(s) ? gateSize(rule, s).depth : s.type === 'wall' ? walkReach(w, nx, ny, (d + 4) % 8) : walkHalf(rule, s);
+  const face = isTower(s) ? towerFace(w, s, (d + 4) % 8) : lengthwise ? 0.5 : isPassage(s) ? Math.max(gateSize(rule, s).depth, s.gallery ? walkReach(w, nx, ny, (d + 4) % 8) : 0) : s.type === 'wall' ? walkReach(w, nx, ny, (d + 4) % 8) : walkReach(w, nx, ny, (d + 4) % 8);
   return { h, solid: s, reach: 0.5 - face };
 }
 
@@ -96,7 +96,7 @@ function groundEnd(w: World, x: number, y: number, d: number): BridgeEnd | null 
   if (s && s.type !== 'house' && s.type !== 'bridge') {
     const rule = w.rules.walls[s.kind]!;
     const face = isTower(s) ? towerFace(w, s, (d + 4) % 8) : isPassage(s) ? gateSize(rule, s).depth : rule.widths[s.thick]! / 2;
-    return { h: crestMiddle(w, nx, ny), solid: s, reach: 0.5 - face };
+    return { h: footMiddle(w, nx, ny), solid: s, reach: 0.5 - face };
   }
   if (w.viaductAt(nx, ny)) return null; // velký most má vlastní padací díl
   // Volný terén: mostovka se natáhne po svahu až tam, kde břeh dosáhne své výšky.
@@ -112,6 +112,29 @@ function groundEnd(w: World, x: number, y: number, d: number): BridgeEnd | null 
 export function hingeAtA(s: Span): boolean {
   const weight = (e: BridgeEnd): number => (!e.solid ? 0 : (e.anchor ? 10 : 0) + (e.solid.type === 'gate' ? 3 : e.solid.type === 'tower' ? 2 : 1));
   return weight(s.a) >= weight(s.b);
+}
+
+/** Vede odtud most na zemi přes příkop k průjezdu brány? */
+function toGate(w: World, x: number, y: number, dir: number): boolean {
+  const span = spanOf(w, x, y, 0, dir);
+  const gate = span && [span.a, span.b].some((e) => e.solid && isPassage(e.solid) && !isWaterGate(e.solid) && e.solid.dir !== dir);
+  return gate === true && w.ground(x + 0.5, y + 0.5) < Math.min(span!.a.h, span!.b.h) - 0.1;
+}
+/** Výška a natočení mostu podle okolí: před bránou přes příkop na zemi, mezi dvěma ochozy nahoře, jinak na zemi. */
+export function bridgeFit(w: World, x: number, y: number, dir?: number): { size: number; dir: number } {
+  const dirs = dir === undefined ? [0, 1] : [dir];
+  const low = dirs.find((d) => toGate(w, x, y, d));
+  if (low !== undefined) return { size: 0, dir: low };
+  const high = dirs.find((d) => spanOf(w, x, y, 1, d));
+  if (high !== undefined) return { size: 1, dir: high };
+  return { size: 0, dir: dir ?? bridgeDir(w, x, y, 0) };
+}
+/** Proč tu most stát nemůže. */
+export function bridgeProblem(w: World, x: number, y: number, size: number, dir: number): string {
+  if (spanOf(w, x, y, size, dir)) return 'Most sem nejde, místo je obsazené.';
+  if (size === 0) return 'Sem se padací most nevejde. Oba konce musí ležet skoro stejně vysoko.';
+  const low = [dir, 1 - dir].some((d) => spanOf(w, x, y, 0, d));
+  return `Horní most potřebuje z obou stran ochoz nebo věž a aspoň na jedné straně něco, na čem bude viset: věž, bránu, vyšší hradbu nebo dřevěný ochoz s vlastním rámem.${low ? ' Na zemi by tu most stát mohl, vyber výšku „na zemi“ nebo „samo“.' : ''}`;
 }
 
 /** Natočení mostu podle okolí: nahoře mezi dvě opory, dole k bráně nebo od břehu k břehu. */

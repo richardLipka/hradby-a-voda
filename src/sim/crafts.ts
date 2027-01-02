@@ -1,6 +1,6 @@
 import { centerItem } from './clutter';
 import { LEVEL_H, SUB } from './constants';
-import { cutAt, doorAt, isGone, noDoor, houseStyle, housesMeet, isMasonry, isShed, SIDES, unitBase, unitTiles } from './houses';
+import { cutAt, doorAt, isGone, noDoor, houseStyle, housesMeet, isMasonry, isShed, seedOf, SIDES, unitBase, unitTiles } from './houses';
 import { roadAt } from './roads';
 import type { CraftRule, CraftWhen, Rules } from './rules';
 import type { World } from './world';
@@ -50,11 +50,12 @@ export function craftsOf(w: World): Crafts {
     const { rank, signs } = houseStyle(w, s);
     if ((rank !== 'village' && rank !== 'town') || (rank === 'village' && w.viaductAt(...tiles[0]!))) continue;
     all.units.push(tiles);
-    const wish = s.house!.craft;
+    const fixed = s.house!.proto?.fixed;
+    const wish = s.house!.craft ?? (fixed ? fixed.craft ?? NO_CRAFT : undefined);
     if (wish === NO_CRAFT || isShed(w, ...tiles[0]!)) continue;
     if (wish !== undefined && crafts[wish]?.rank === rank) { all.of.set(t, wish); continue; }
     const id = fits(w, tiles, rank);
-    if (!id || (rank === 'town' && pick(s.house!.unit, 1) >= signs)) continue;
+    if (!id || (rank === 'town' && pick(seedOf(s.house!), 1) >= signs)) continue;
     // Mlýny a řemesla u vody si místo vybírají sama, ostatní se v okolí neopakují.
     const [x, y] = tiles[0]!;
     const near = crafts[id]!.when!.near;
@@ -310,6 +311,8 @@ export type WaterStyle = 'benatky' | 'sever' | 'arab' | 'prosty';
 export function waterStyle(w: World, tiles: [number, number][]): WaterStyle | null {
   const first = w.structureAt(...tiles[0]!)!;
   const rule = houseStyle(w, first);
+  const fixed = first.house!.proto?.fixed;
+  if (fixed && !first.ruined) return fixed.water;
   if (first.ruined || rule.rank !== 'town' || !tiles.some(([x, y]) => w.structureAt(x, y)!.house!.shore?.some((e) => e.kind === 'molo'))) return null;
   const used = new Set(tiles.flatMap(([x, y]) => w.structureAt(x, y)!.house!.floors.map((m) => w.rules.houses.materials[m]!.style)));
   const only = (...of: string[]): boolean => [...used].every((s) => of.includes(s));

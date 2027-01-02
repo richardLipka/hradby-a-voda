@@ -2,9 +2,10 @@ import type { Paint } from './mosaicAtlas';
 import type { ArcadeEnds } from './arcades';
 import * as THREE from 'three';
 import { ARCADE_DEPTH } from '../sim/housePlan';
-import { type DoorShape, isMasonry, SIDES, stepOf } from '../sim/houses';
+import { type DoorShape, isMasonry, roofingOf, seedOf, SIDES, stepOf } from '../sim/houses';
 import type { HouseMaterialRule, HouseStyleRule } from '../sim/rules';
 import type { World } from '../sim/world';
+import type { Roofing } from '../sim/rules';
 import { hash, type MeshBuilder, paint, Surface, surfaceOf, type V3, wood } from './meshBuilder';
 import { PANES } from './snow';
 
@@ -28,12 +29,22 @@ const BLOOM = ['#c8463e', '#e0b03c', '#d77fa0'].map((c) => new THREE.Color(c));
 
 export const tint = (c: THREE.Color, k: number): THREE.Color => paint(c.clone().multiplyScalar(k), surfaceOf(c));
 
+/** Krytina šikmé střechy nad čtvercem domu a její barva. Kůlna a pouštní kupole mají barvy svých pravidel. */
+export function coverOf(w: World, x: number, y: number, rule: HouseStyleRule, shed = false): { kind: Roofing; color: THREE.Color } {
+  const h = w.structureAt(x, y)!.house!;
+  const kind = shed ? 'sindel' : rule.look === 'desert' ? 'taska' : roofingOf(w.rules, h);
+  const colors = (shed ? undefined : w.rules.houses.roofings[kind].colors) ?? rule.roof.colors;
+  return { kind, color: paint(new THREE.Color(colors[Math.floor(hash(seedOf(h), 8) * colors.length)]!), kind === 'doska' ? Surface.Thatch : kind === 'sindel' ? Surface.Shingle : Surface.Roof) };
+}
+
 /** Rovný kus zdi v jednom čtverci. */
 export interface Seg { /** Tvar dveří, který na zeď vybral hráč. */ shape?: string;
   x: number;
   y: number;
   /** Pořadí strany v SIDES. */
   d: number;
+  /** Čtverec a strana pro náhodu, když je dům kopie z knihovny. */
+  seed?: [number, number, number];
   /** Začátek při pohledu zvenku vlevo; u roste doprava. */
   a: [number, number];
   len: number;
@@ -57,6 +68,8 @@ export function segOf(x: number, y: number, d: number, line: number, lo: number,
   return { x, y, d, a: d % 2 === 0 ? [line, start] : [start, line], len: hi - lo, mid: flip ? hi - c : c - lo, party: false, ends: [true, true] };
 }
 
+/** Čtverec a strana, ze kterých se losují drobnosti na zdi. */
+export const seedAt = (s: Seg): [number, number, number] => s.seed ?? [s.x, s.y, s.d];
 /** Bod na zdi: u podél, y výška, off před líc. */
 export const spot = (s: Seg, u: number, y: number, off = 0): V3 => {
   const [nx, nz] = SIDES[s.d]!;
@@ -197,6 +210,11 @@ const WIDTH: Record<WindowKind | LoopKind, number> = { shutters: 0.12, double: 0
 
 export interface WindowStyle { rule: HouseStyleRule; kind: WindowKind | LoopKind; variant: number; shutter: THREE.Color }
 /** Okna jednoho kusu zdi. Sedí na pevných místech čtverce, takže jsou nad sebou a ve stejných rozestupech; věž má jediné uprostřed. */
+/** Dvojice oken, která by o kousek přesáhla kratší zeď, se posune dovnitř. */
+export function fitted(s: Seg, look: WindowStyle, places: number[]): number[] {
+  const edge = WIDTH[look.kind] / 2 + 0.03;
+  return places.map((u) => (u < edge && u > edge - 0.1 ? edge : u > s.len - edge && u < s.len - edge + 0.1 ? s.len - edge : u));
+}
 export function windows(m: MeshBuilder, s: Seg, look: WindowStyle, y0: number, door: boolean, single = false, places?: number[]): void {
   const village = look.rule.look === 'village';
   const at = village ? 0.2 : 0.25;

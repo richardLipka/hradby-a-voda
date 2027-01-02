@@ -1,3 +1,6 @@
+import { footOf } from './sim/houses';
+import { placeProblem, spotsOf } from './sim/templates';
+import { buildingModel, chosenBuilding } from './ui/library';
 import { growPlants, LANDS, landscapeOf, treesOf } from './sim/landscape';
 import { pit } from './sim/lakes';
 import { enlarge, groundOf, landMap, MAP_SIZE, standingOf, tileOfGround } from './sim/mapTools';
@@ -650,7 +653,7 @@ class Game {
   private hover(): void {
     const p = this.pointer.inside && !this.camDrag ? this.target() : null;
     this.unitLabel.hide();
-    if (!['clutter', 'crop', 'tree', 'door', 'loggia', 'erase', 'inspect'].includes(this.s.tool) || !p) this.showGhost([], []);
+    if (!['clutter', 'crop', 'tree', 'door', 'loggia', 'library', 'erase', 'inspect'].includes(this.s.tool) || !p) this.showGhost([], []);
     if (!p || !SHAPERS.includes(this.s.tool)) this.overlay.preview(this.world, null);
     if (!p) { this.overlay.set(this.world, this.s.tool === 'inspect' ? this.chosen?.tiles ?? [] : [], []); return; }
     const { tool } = this.s;
@@ -662,6 +665,7 @@ class Game {
     if (tool === 'tree') this.showGhost([], []);
     if (tool === 'door') { this.hoverDoor(p); return; }
     if (tool === 'loggia') { this.hoverLoggia(p); return; }
+    if (tool === 'library') { this.hoverLibrary(p); return; }
     if (tool === 'hill') { this.hoverHill(p); return; }
     if (tool === 'lake') { this.hoverLake(p); return; }
     if (SHAPERS.includes(tool)) { this.hoverShape(p); return; }
@@ -1162,9 +1166,36 @@ class Game {
       command: (c) => { this.command(c); chosen.rev = this.surveyRev(); },
       again: (next) => { if (next) this.choose(next); else this.menu.refreshOptions(); },
       toggleGate: (tile) => this.toggleGate(tile),
+      toast: (t) => this.menu.toast(t),
       send: (x, y) => this.go(homeAt(world, x, y) ? { x, y, floor: 0, inside: true } : { x, y, floor: 1 }),
       pickUnit: (id) => { this.s.unitMode = 'lead'; this.pickUnits(mates(world.army, id)); this.menu.setTool('unit'); },
     }));
+  }
+
+  /** Kam by přišla budova z knihovny: její model a půdorys. */
+  private hoverLibrary(p: THREE.Vector3): void {
+    const { world, s } = this;
+    const t = chosenBuilding(world.rules, s);
+    const [x, y] = [Math.floor(p.x), Math.floor(p.z)];
+    const spots = t ? spotsOf(t, s.libraryTurn, x, y) : [];
+    const ok = t !== null && placeProblem(world, spots) === null;
+    const key = `knihovna|${x},${y},${s.libraryTurn}|${t?.name}|${world.rev.terrain}`;
+    if (!ok) this.showGhost([], []);
+    else if (t && this.ghostKey !== key) {
+      const { geo, x: gx, y: gy, foot } = buildingModel(world.rules, t, s.libraryTurn);
+      this.ghostKey = key;
+      this.ghost.material.color.set('#ffffff');
+      this.ghost.geometry.dispose();
+      this.ghost.geometry = geo.clone().translate(x - gx, Math.max(...spots.map((e) => footOf(world, e.x, e.y))) - foot, y - gy);
+      this.ghost.visible = true;
+    }
+    this.overlay.set(world, (t ? spots : [{ x, y }]).filter((e) => world.isLand(e.x, e.y)).map((e) => world.tile(e.x, e.y)), [], ok);
+  }
+  private placeBuilding(p: THREE.Vector3): void {
+    const { world, s } = this;
+    const t = chosenBuilding(world.rules, s);
+    if (!t) { this.menu.toast('Knihovna je prázdná. Ulož do ní dům nástrojem Vybrat.'); return; }
+    this.command({ type: 'place', spots: spotsOf(t, s.libraryTurn, Math.floor(p.x), Math.floor(p.z)), freeze: s.libraryFreeze, free: s.free });
   }
 
   /** Kopec roste rovnou pod myší, tah přidává vždy k terénu ze svého začátku. */
@@ -1229,7 +1260,7 @@ class Game {
     this.command({ type: 'sculpt', verts: shape.verts, levels: shape.levels });
     if (shape.soil) this.command({ type: 'soil', ...shape.soil });
     for (const h of shape.highs ?? []) this.command({ type: 'wallHigh', tiles: [h.tile], high: h.high });
-    if (shape.walls) this.command({ type: 'build', structure: 'wall', tiles: shape.walls, free: s.free, spec: { ...this.menu.spec('wall'), high: s.terraceHigh } });
+    if (shape.walls) this.command({ type: 'build', structure: 'wall', tiles: shape.walls, free: s.free, spec: { ...this.menu.spec('wall'), align: false, high: s.terraceHigh } });
     if (spring !== undefined) this.command({ type: 'source', tile: spring, rate: s.rate });
     if (s.tool === 'gully') s.gully.seed++;
     if (s.tool === 'massif') {
@@ -1469,7 +1500,7 @@ class Game {
     if (tool === 'house' && s.camp) this.camp(tiles);
     else if (tool === 'house' && this.menu.repainting()) {
       this.command({ type: 'plaster', tiles, plaster: s.housePlaster });
-      this.command({ type: 'dress', tiles, quoins: s.houseQuoins, tall: s.houseTall, craft: s.houseCraft });
+      this.command({ type: 'dress', tiles, quoins: s.houseQuoins, tall: s.houseTall, craft: s.houseCraft, roofing: s.houseRoofing, details: s.houseDetails });
     }
     else if (tool === 'house') {
       // Jedno tažení buď staví nové domy, nebo přidává podlaží; při přejetí hotového domu se nic navíc nestane.
@@ -1652,6 +1683,7 @@ class Game {
         if (p) { this.drag = { from: p.clone(), last: p.clone(), level: 0, done: new Set(), onHouse: false, wipe: true, right, rect }; this.hover(); }
         return;
       }
+      if (this.s.tool === 'library') { const g = this.target(); if (g) { this.placeBuilding(g); this.hover(); } return; }
       if (this.s.tool === 'bridge' && this.s.bridgeTower) {
         // Kliknutí na věž stejné výšky ovládá její bránu, jiná výška ji přestaví.
         const g = this.target();

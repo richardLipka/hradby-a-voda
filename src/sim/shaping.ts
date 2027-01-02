@@ -3,7 +3,7 @@ import type { Point } from './landscape';
 import { bareRock, type Massif, massifLevels, ROCK, SQUASHED } from './massif';
 import { Rng } from './rng';
 import type { Rules } from './rules';
-import { BATTLEMENT, crestMiddle, HEIGHTS, isFort, isPassage, isWaterGate, links, riseOf } from './walls';
+import { BATTLEMENT, crestMiddle, footMiddle, HEIGHTS, isFort, isPassage, isWaterGate, links, riseOf } from './walls';
 import type { World } from './world';
 
 /**
@@ -521,10 +521,10 @@ export function fillShape(w: World, x: number, y: number, m: Fill): Shaped {
   const highs = !m.keep ? [] : [...rim].flatMap((tile) => {
     const [i, j] = [tile % w.w, Math.floor(tile / w.w)];
     const s = w.structures[tile]!;
-    const base = crestMiddle(w, i, j);
+    const base = footMiddle(w, i, j);
     if (![j * W + i, j * W + i + 1, (j + 1) * W + i, (j + 1) * W + i + 1].some((v) => raised.has(v)) || level * LEVEL_H <= base) return [];
     const rule = w.rules.walls[s.kind]!;
-    const miss = (high: number): number => Math.abs(level * LEVEL_H + riseOf(rule, high) - topOf(tile));
+    const miss = (high: number): number => Math.abs(Math.max(level * LEVEL_H, s.level ?? -Infinity) + riseOf(rule, high) - topOf(tile));
     const high = HEIGHTS.map((_, h) => h).reduce((a, b) => (miss(b) < miss(a) ? b : a), BATTLEMENT);
     return high === s.high ? [] : [{ tile, high }];
   });

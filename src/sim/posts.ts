@@ -1,6 +1,6 @@
 import { DIRS } from './constants';
 import { pierAt } from './edges';
-import { armsOn, INNER_MID, innerShift, innerSide } from './innerWalk';
+import { armsOn, INNER_MID, innerShift, innerSide, laneSide } from './innerWalk';
 import { hasWalk, isTower } from './walls';
 import type { World } from './world';
 
@@ -49,7 +49,7 @@ export function postsAt(w: World, x: number, y: number, floor: Floor = 1): Post[
   let pair: [number, number] = [arms[0]!, arms[0]!];
   for (const a of arms) for (const b of arms) if (a < b && turn(a, b) > turn(...pair)) pair = [a, b];
   const step = (d: number, far: number): Post => {
-    const side = innerSide(w, x, y, d, on);
+    const side = s.type === 'gate' ? laneSide(w, x, y, d) : innerSide(w, x, y, d, on);
     const [nx, ny] = unit(d + 2 * side);
     const [gx, gy] = [DIRS[d]![0] + (side ? nx * INNER_MID : 0) - px, DIRS[d]![1] + (side ? ny * INNER_MID : 0) - py];
     const l = Math.hypot(gx, gy);

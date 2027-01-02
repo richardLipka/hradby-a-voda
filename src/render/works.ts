@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { axleOver, bankAt, craftsOf, isBuilt, type Race, RACE_DEEP, raceWet, type Shore, type WaterStyle, waterStyle, WHEEL_OFF, WHEEL_R, windmillAt } from '../sim/crafts';
-import { houseStyle, SIDES, unitBase, isGone } from '../sim/houses';
+import { houseStyle, seedOf, SIDES, unitBase, isGone } from '../sim/houses';
 import type { World } from '../sim/world';
 import { boatOf, BOATS, mooring, punt } from './boats';
 import { HUB, SAIL_OFF } from './craftModels';
@@ -84,7 +84,7 @@ export function sitesOf(w: World, only?: [number, number][]): Site[] {
     const rule = houseStyle(w, first);
     const base = unitBase(w, x0, y0);
     const own = (x: number, y: number): boolean => tiles.some(([i, j]) => i === x && j === y);
-    const common = { base, inset: rule.inset, desert: rule.look === 'desert', seed: first.house!.unit, top: 0, room: [false, false] as [boolean, boolean], lead: 0, style: waterStyle(w, tiles) ?? 'prosty' as WaterStyle };
+    const common = { base, inset: rule.inset, desert: rule.look === 'desert', seed: seedOf(first.house!), top: 0, room: [false, false] as [boolean, boolean], lead: 0, style: waterStyle(w, tiles) ?? 'prosty' as WaterStyle };
     const fronts = waterfront(w, tiles);
     if (all.of.get(w.tile(x0, y0)) === 'vetrny_mlyn') {
       const m = windmillAt(w, tiles);
