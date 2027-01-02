@@ -24,7 +24,7 @@ import { ohniMapu, type Volby } from './sit/generator';
 import { ctiKrivost, krivostPanel, naMapu, zapisKrivost } from './ui/krivost';
 import { LEVEL_H, MAX_LEVEL, MIN_LEVEL, TICKS_PER_SECOND } from './sim/constants';
 import { roadAt, SQUARE, townGround } from './sim/roads';
-import { tuningOf, type UnitTuning } from './sim/army/tuning';
+import type { UnitTuning } from './sim/army/tuning';
 import { UnitLabel } from './ui/unitStats';
 import { gathers, type Rules, type SoilRule, validateSoils, validateWalls, type WallRule } from './sim/rules';
 import { type Command, type MapFile, type SaveFile, type Unit, validateMap, World } from './sim/world';
@@ -295,7 +295,7 @@ class Game {
     const { units } = world.rules;
     if (what === 'undo' ? this.steps.undo() : this.steps.redo()) {
       // Vrácené vlastnosti postav neplatí ani pro další nové mapy.
-      if (this.world === world && world.rules.units !== units) this.keepUnits(tuningOf(world.baseUnits, world.rules.units));
+      if (this.world === world && world.rules.units !== units) this.keepUnits(world.tuning());
       return;
     }
     this.menu.toast(what === 'undo' ? 'Není co vracet.' : 'Není co opakovat.');

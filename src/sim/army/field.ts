@@ -56,6 +56,12 @@ export interface Battlefield<U extends Fighter> {
   ignite(x: number, y: number): void;
   /** Hoří v místě něco? */
   alight?(x: number, y: number): boolean;
+  /** Jak silně (0 až 1) hoří tam, kde postava je, a jestli je uvnitř domu; null = nehoří. */
+  heat?(u: U): { power: number; inside: boolean } | null;
+  /** Hoří v uzlu cesty? */
+  hot?(node: number): boolean;
+  /** Je postava ve stanu? */
+  tent?(u: U): boolean;
   /** Hořící buňky. */
   fires?(): number[];
   /** Vychrstne na buňku kbelík vody; true = uhasil ji. */
@@ -132,6 +138,7 @@ export interface Soldier {
   /** Na kterou loď jde. */ boards?: number;
   /** Kde byl minule, kam se hýbe a kolik čtverců už ujel bez zastavení. */ last?: At; way?: [number, number]; dash?: number;
   /** Kolik sekund je ještě otrávený a kolik životů za sekundu ho to stojí. */ sick?: number; harm?: number;
+  /** Kolik sekund už zraněný odpočívá pod střechou a za jak dlouho zase zkusí utéct z ohně. */ rest?: number; trapped?: number;
   /** Co má na práci: hasí, nebo drancuje. */ chore?: Chore;
   /** Uzel, ve kterém byl v minulém kroku; podle něj se pozná průchod polem. */ cell?: number;
   /** Kdy zase hledá cíl. */ next: number;

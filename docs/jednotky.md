@@ -80,9 +80,9 @@ Strany jsou nejvýš čtyři: modrá, červená, žlutá, zelená. Každá má i
 - **Zranění** = `síla střely − 1,5 × max(0, zbroj − průraznost)`, nejméně 2.
 - **Proužek životů** je vidět jen u vybraných a zraněných, aby obraz nezaplnily čárky.
 - **Pod třetinou životů** jde voják o čtvrtinu pomaleji.
-- **Léčení:** v domě, který drží jeho strana, 1 život za sekundu; u lékárníka a lazebníka 3. Mimo boj na místě nic.
+- **Léčení:** po chvíli klidu v domě své strany, ve stanu nebo u léčitele; viz kapitola 22.
 - **Pád:** postava klesne, chvíli leží a zmizí. Bez krve.
-- Voda ani požár zatím nezraňují. Je to snadné doplnění, ale změnilo by hotové mapy.
+- Oheň zraňuje, viz kapitola 22. Voda ne.
 
 ## 5. Oddíly
 
@@ -486,3 +486,23 @@ V klasické hře i ve městě na křivé síti je v seznamu map deset ukázek: �
 | Bitva: cvičiště | všechny druhy, úrovně a stroje proti terčům |
 
 Plány jsou v `src/sim/armyDemo.ts`. Nový se přidá do `PLANS` a do `public/data/maps/index.json`; soubor mapy zapíše `ZAPIS=1 npx vitest run test/vojskoDemo.test.ts`. Na síť ho převádí `src/sit/ukazkaVojska.ts`, tam ale bez staveb a stromů. Co jednotkám ještě chybí, je v [rozbor-jednotek.md](rozbor-jednotek.md).
+
+## 22. Oheň a léčení
+
+| Nastavení (`combat.json`) | Význam | Základ |
+| --- | --- | --- |
+| `healing.rest` | kolik sekund klidu předchází léčení | 8 |
+| `healing.home` | životů za sekundu v domě, který drží vlastní strana | 1 |
+| `healing.tent` | životů za sekundu ve stanu, i pro jezdce | 0,6 |
+| `healing.healer` | životů za sekundu u léčitele; vyléčí i otravu | 3 |
+| `healing.crafts` | řemesla, která léčí | lékárník, lazebník |
+| `heat.open` | kolik životů za sekundu bere oheň venku | 8 |
+| `heat.inside` | totéž v hořícím domě | 5 |
+
+- **Klid** znamená stát uvnitř bez boje a bez poplachu. Pohyb, boj a oheň odpočet vrátí na začátek. Na ploché střeše, na věži a venku se neléčí.
+- **Zraněný** zůstane uvnitř domu, dokud se nevyléčí.
+- **Oheň** pálí podle své síly každého bez ohledu na stranu. Na zemi pálí tráva, stromy a stavba, na ochozu a na střeše jen stavba a střecha.
+- **Útěk:** kdo v ohni stojí, sám z něj odejde, i z hořícího domu. Zůstane obsluha u stroje a kdo se právě bije. Cesty vedou kolem ohně, když je kudy; kdo už je na cestě, tomu se cesta nezmění.
+- **Stroje a lodě** hoří po svém, viz kapitoly 18 a 20.
+
+Všechna čísla kromě seznamu řemesel jdou měnit i ve hře: Postavy → Upravit vlastnosti jednotek → Léčení a oheň. Ukládají se s mapou jako ostatní úpravy jednotek, pod jménem `*`. Kód je v `src/sim/army/care.ts`, hlídá ho `test/pece.test.ts`.

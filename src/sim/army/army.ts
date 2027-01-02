@@ -1,6 +1,7 @@
 import type { RankRule, Rules } from '../rules';
 import { Battle } from './battle';
 import { type At, type Battlefield, type Fighter, CAREFUL, FLAME, has, HOLD_FIRE, LINE, ORDERS, recruit, type Soldier, STAY } from './field';
+import { Care } from './care';
 import { type ChoreNote, Chores } from './chores';
 import { Fleet, type ShipNote } from './fleet';
 import { type Holding, holders } from './holders';
@@ -19,7 +20,7 @@ export type { Battlefield, Fighter } from './field';
  */
 
 /** Údaje jedné postavy v souboru; co je obvyklé (první strana, plné životy, nováček), se neukládá. */
-export interface SoldierNote { side?: number; hp?: number; rank?: number; xp?: number; /** Rozkazy, viz field.ts. */ orders?: number; /** Číslo oddílu, tvar a kam se dívá ve stupních. */ squad?: [id: number, shape: Shape, facing: number | null]; /** Pluk, viz troops.ts. */ troop?: TroopNote; /** Stroj a jeho obsluha, viz siege.ts. */ rig?: RigNote; crew?: number; /** Otrava: kolik sekund zbývá a kolik životů za sekundu bere. */ sick?: [left: number, harm: number]; /** Hasí nebo drancuje, viz chores.ts. */ chore?: ChoreNote; /** Loď, a kdo na ní je nebo na ni jde, viz fleet.ts. */ ship?: ShipNote; aboard?: number; boards?: number }
+export interface SoldierNote { /** Jak dlouho už zraněný odpočívá. */ rest?: number; side?: number; hp?: number; rank?: number; xp?: number; /** Rozkazy, viz field.ts. */ orders?: number; /** Číslo oddílu, tvar a kam se dívá ve stupních. */ squad?: [id: number, shape: Shape, facing: number | null]; /** Pluk, viz troops.ts. */ troop?: TroopNote; /** Stroj a jeho obsluha, viz siege.ts. */ rig?: RigNote; crew?: number; /** Otrava: kolik sekund zbývá a kolik životů za sekundu bere. */ sick?: [left: number, harm: number]; /** Hasí nebo drancuje, viz chores.ts. */ chore?: ChoreNote; /** Loď, a kdo na ní je nebo na ni jde, viz fleet.ts. */ ship?: ShipNote; aboard?: number; boards?: number }
 /** Blok v uložené hře. Nejstarší měl u postavy jen stranu a životy. */
 export type ArmySave = ([id: number, note: SoldierNote] | [id: number, side: number, hp: number])[];
 /** Co s kým udělat; stejné rozkazy znají obě mapy. */
@@ -71,6 +72,7 @@ export class Army<U extends Fighter = Fighter> {
   readonly retreats: Retreats<U>;
   readonly siege: Siege<U>;
   readonly chores: Chores<U>;
+  readonly care: Care<U>;
   readonly fleet: Fleet<U>;
 
   constructor(private readonly field: Battlefield<U>, private readonly rules: () => Pick<Rules, 'units' | 'combat'>) {
@@ -83,6 +85,7 @@ export class Army<U extends Fighter = Fighter> {
     this.siege = new Siege(field, (u) => this.of(u), (u) => this.rules().units[u.kind]!, this.battle, (u) => { this.calm(u, true); this.squads.leave(u.id); this.troops.leave(u.id); });
     this.chores = new Chores(field, (u) => this.of(u), (u) => this.rules().units[u.kind]!, () => this.rules().combat, (s) => { this.battle.splashes.push(s); });
     this.fleet = new Fleet(field, (u) => this.of(u), (u) => this.rules().units[u.kind]!, this.battle, (u) => { this.calm(u, true); this.troops.detach([u.id]); }, (u) => this.hurt(u, Infinity), (id) => this.dead.has(id));
+    this.care = new Care(field, (u) => this.of(u), { rule: (u) => this.rules().units[u.kind]!, combat: () => this.rules().combat, maxHp: (u) => this.maxHp(u), hurt: (u, n) => { this.hurt(u, n); }, blaze: (u, at) => { this.battle.blazes.push({ id: u.id, at, tall: 0.4, level: 0.3 }); }, brawls: (u) => this.brawls(u), holders: () => this.holders() });
     this.battle.singe = (u, luck, chance) => { if (luck < chance) { this.siege.light(u); this.fleet.light(u); } };
     this.battle.ablaze = (u) => this.siege.burning(u) > 0 || this.fleet.burning(u) > 0;
     this.battle.rail = (u) => this.fleet.rail(u);
@@ -115,7 +118,7 @@ export class Army<U extends Fighter = Fighter> {
   soldier(u: Fighter): Readonly<Soldier> { return this.of(u); }
   /** Zařadí postavu; neznámá strana nebo nesmyslná čísla ze souboru se nahradí obvyklými. */
   enlist(u: Fighter, note: SoldierNote = {}): void {
-    const { side, hp, rank, xp, orders, squad, troop, rig, crew, sick, chore, ship, aboard, boards } = note;
+    const { side, hp, rank, xp, orders, squad, troop, rig, crew, sick, chore, ship, aboard, boards, rest } = note;
     const s = recruit(this.knows(side) ? side : 0, 1);
     this.soldiers.set(u.id, s);
     s.rank = Number.isInteger(rank) ? Math.min(Math.max(1, rank!), Math.max(1, this.ranks(u).length)) : 1;
@@ -126,6 +129,7 @@ export class Army<U extends Fighter = Fighter> {
     if (Array.isArray(squad) && Number.isInteger(squad[0]) && Object.hasOwn(SHAPES, squad[1]) && this.fights(u)) this.squads.join(u.id, squad[0], squad[1], typeof squad[2] === 'number' ? (squad[2] * Math.PI) / 180 : null);
     if (Array.isArray(troop) && this.fights(u)) this.troops.join(u.id, troop);
     if (Array.isArray(sick) && sick.every((v) => typeof v === 'number' && v > 0 && v < 1000)) [s.sick, s.harm] = sick;
+    if (typeof rest === 'number' && rest > 0 && rest < 1000) s.rest = rest;
     this.siege.read(u, { rig, crew });
     this.fleet.read(u, { ship, aboard, boards });
     if (Array.isArray(chore)) this.chores.read(u as U, chore);
@@ -194,7 +198,7 @@ export class Army<U extends Fighter = Fighter> {
 
   /** Jeden krok: pochod, boj, léčení. true = někdo padl a svět ho má z mapy odebrat. */
   step(dt: number): boolean {
-    const { march, healing } = this.rules().combat;
+    const { march } = this.rules().combat;
     const here = new Map<number, U>();
     for (const u of this.field.people()) if (!this.dead.has(u.id)) here.set(u.id, u);
     // Propuštěný se zapomene; když ho krok zpět vrátí, zařadí se podle zápisu i do oddílu a pluku.
@@ -214,20 +218,8 @@ export class Army<U extends Fighter = Fighter> {
     this.tread(here);
     this.regroup(here);
     this.parade(here);
-    let lost = false;
-    const wounded: U[] = [];
-    for (const u of this.field.people()) if (this.dead.has(u.id)) lost = true; else if (this.of(u).hp < this.maxHp(u)) wounded.push(u);
-    if (wounded.length === 0) return lost;
-    const held = this.holders();
-    for (const u of wounded) {
-      const place = this.field.place(u);
-      if (!place?.house || this.brawls(u) || held.get(place.key)!.side !== this.side(u)) continue;
-      const s = this.of(u);
-      // Lékárník a lazebník vyléčí i otravu.
-      if (healing.crafts[place.craft ?? ''] !== undefined) { delete s.sick; delete s.harm; }
-      s.hp = Math.min(this.maxHp(u), s.hp + (healing.crafts[place.craft ?? ''] ?? healing.home) * dt);
-    }
-    return lost;
+    if (this.care.step(dt, here)) this.battle.active = true;
+    return this.field.people().some((u) => this.dead.has(u.id));
   }
   /** Každý voják a stroj, který vkročí na pole, pošlape úrodu. Kdo hasí, dává si pozor. Opatrný jde ve vinici nebo v zahradě po pěšině a nic neponičí. */
   private tread(here: ReadonlyMap<number, U>): void {
@@ -598,13 +590,13 @@ export class Army<U extends Fighter = Fighter> {
   // ---------------------------------------------------------------- ukládání
 
   note(u: Fighter): SoldierNote {
-    const { side, hp, rank, xp, orders, sick, harm } = this.of(u);
+    const { side, hp, rank, xp, orders, sick, harm, rest } = this.of(u);
     const q = this.squads.squad(u.id);
     const troop = this.troops.note(u.id);
     const chore = this.chores.note(u);
     return {
       ...(side === 0 ? {} : { side }), ...(hp < this.maxHp(u) ? { hp } : {}), ...(rank > 1 ? { rank } : {}), ...(xp > (this.ranks(u)[rank - 1]?.xp ?? 0) ? { xp: Math.round(xp * 10) / 10 } : {}),
-      ...(orders ? { orders } : {}), ...(sick !== undefined ? { sick: [Math.ceil(sick * 10) / 10, harm ?? 1] as [number, number] } : {}), ...(q ? { squad: [q.id, q.shape, q.facing === null ? null : Math.round((q.facing * 180) / Math.PI)] } : {}), ...(troop ? { troop } : {}), ...(chore ? { chore } : {}), ...this.siege.note(u), ...this.fleet.note(u),
+      ...(orders ? { orders } : {}), ...(sick !== undefined ? { sick: [Math.ceil(sick * 10) / 10, harm ?? 1] as [number, number] } : {}), ...(q ? { squad: [q.id, q.shape, q.facing === null ? null : Math.round((q.facing * 180) / Math.PI)] } : {}), ...(troop ? { troop } : {}), ...(chore ? { chore } : {}), ...(rest ? { rest } : {}), ...this.siege.note(u), ...this.fleet.note(u),
     };
   }
   save(): ArmySave { return this.field.people().map((u) => [u.id, this.note(u)]); }

@@ -1,5 +1,7 @@
 import { terraced } from '../fieldItems';
 import { climbSpot } from '../climbs';
+import { tentAt } from '../camp';
+import { INSIDE } from '../fire';
 import { SIDES } from '../houses';
 import { pierAt } from '../edges';
 import { spotOf } from '../homes';
@@ -52,6 +54,14 @@ export function worldField(w: World): Battlefield<Unit> {
     face(u, dx, dy) { const d = Math.hypot(dx, dy); if (d > 0) u.heading = [dx / d, dy / d]; },
     ignite: (x, y) => w.catchFire(x, y),
     alight: (x, y) => w.fire !== null && w.fire.burning > 0 && w.fire.alight(w.tile(Math.floor(x), Math.floor(y))),
+    heat(u) {
+      if (!w.fire?.lit || u.afloat !== undefined) return null;
+      const home = w.homeOf(u);
+      const power = home ? Math.max(...home.tiles.map(([x, y]) => w.fire!.blazeAt(w.tile(x, y), INSIDE))) : w.heatAt(w.nodeOf(u));
+      return power > 0 ? { power, inside: home !== null } : null;
+    },
+    hot: (node) => w.heatAt(node) > 0,
+    tent: (u) => !u.home && !u.up && u.afloat === undefined && tentAt(w, w.tile(Math.floor(u.x), Math.floor(u.y))) !== null,
     fires: () => w.fire?.cellsAlight ?? [],
     douse: (t) => w.splash(t),
     wet: (node) => { const [x, y, f] = split(node); return f === 0 && w.wetAt(x, y); },

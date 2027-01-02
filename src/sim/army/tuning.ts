@@ -8,7 +8,14 @@ import { wound } from './shooting';
 export type RankKey = 'hp' | 'speed' | 'armor' | 'melee' | 'shield' | 'charge' | 'accuracy' | 'range' | 'damage' | 'pierce' | 'reload' | 'xp';
 /** Vlastnosti toho, kdo úrovně nemá. */
 export type PlainKey = 'hp' | 'speed' | 'melee' | 'chopSeconds' | 'mineSeconds';
+/** Léčení a zranění ohněm, společné všem druhům. */
+export type CareKey = 'home' | 'tent' | 'healer' | 'rest' | 'open' | 'inside';
+export const CARE: readonly CareKey[] = ['rest', 'home', 'tent', 'healer', 'open', 'inside'];
+/** Pod tímhle jménem jsou v úpravách věci společné všem. */
+export const ALL = '*';
 export interface KindTuning {
+  /** Jen u ALL. */
+  care?: Partial<Record<CareKey, number>>;
   against?: Partial<Record<Role, number>>;
   plain?: Partial<Record<PlainKey, number>>;
   /** Podle pořadí úrovní; null = beze změny. */
@@ -18,9 +25,10 @@ export type UnitTuning = Record<string, KindTuning>;
 type Units = Record<string, UnitRule>;
 
 /** Od kolika do kolika se smí která vlastnost nastavit a po jakých krocích. */
-export const LIMITS: Record<RankKey | PlainKey | 'against' | 'cost', readonly [min: number, max: number, step: number]> = {
+export const LIMITS: Record<RankKey | PlainKey | CareKey | 'against' | 'cost', readonly [min: number, max: number, step: number]> = {
   hp: [10, 900, 1], speed: [0.5, 6, 0.05], armor: [0, 12, 0.5], melee: [0.5, 60, 0.5], shield: [0, 0.9, 0.05], charge: [1, 150, 1],
   accuracy: [0.05, 1, 0.01], range: [2, 14, 0.25], damage: [1, 90, 0.5], pierce: [0, 12, 0.5], reload: [0.5, 12, 0.05], xp: [0, 9999, 10],
+  home: [0, 20, 0.1], tent: [0, 20, 0.1], healer: [0, 20, 0.1], rest: [0, 120, 1], open: [0, 40, 0.5], inside: [0, 40, 0.5],
   chopSeconds: [0.2, 20, 0.1], mineSeconds: [0.2, 20, 0.1], against: [0.2, 6, 0.05], cost: [0, 99, 1],
 };
 export const fit = (key: keyof typeof LIMITS, v: number): number => { const [min, max, step] = LIMITS[key]; return Number(Math.min(max, Math.max(min, Math.round(v / step) * step)).toFixed(3)); };
@@ -63,9 +71,22 @@ export function tune(base: Units, tuning: unknown): Units {
   }));
 }
 
-/** Co je proti základu jiné; tune() z toho složí totéž. */
-export function tuningOf(base: Units, now: Units): UnitTuning {
+export const careOf = ({ healing: h, heat }: CombatRules): Record<CareKey, number> => ({ home: h.home, tent: h.tent, healer: h.healer, rest: h.rest, open: heat.open, inside: heat.inside });
+/** Pravidla boje s upraveným léčením a ohněm; co nedává smysl, se vynechá. */
+export function tuneCare(base: CombatRules, tuning: unknown): CombatRules {
+  const all = isObject(tuning) && Object.hasOwn(tuning, ALL) ? tuning[ALL] : null;
+  const own = isObject(all) && isObject(all.care) ? all.care : null;
+  if (!own) return base;
+  const c = careOf(base);
+  for (const k of CARE) { const v = own[k]; if (isNumber(v)) c[k] = fit(k, v); }
+  const { open, inside, ...healing } = c;
+  return { ...base, healing: { ...base.healing, ...healing }, heat: { open, inside } };
+}
+
+/** Co je proti základu jiné; tune() a tuneCare() z toho složí totéž. */
+export function tuningOf(base: Units, now: Units, combat?: readonly [base: CombatRules, now: CombatRules]): UnitTuning {
   const out: UnitTuning = {};
+  if (combat) { const [was, is] = combat.map(careOf) as [Record<CareKey, number>, Record<CareKey, number>]; const own = CARE.filter((k) => was[k] !== is[k]); if (own.length > 0) out[ALL] = { care: Object.fromEntries(own.map((k) => [k, is[k]])) }; }
   for (const [id, b] of Object.entries(base)) {
     const u = now[id];
     if (!u || u === b) continue;

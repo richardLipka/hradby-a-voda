@@ -24,6 +24,11 @@ import { Rng } from './rng';
  */
 export const LAYERS = 4;
 export const [GROUND, TREES, BUILDING, ROOF] = [0, 1, 2, 3] as const;
+/** Které vrstvy pálí toho, kdo je na zemi, na ochozu nebo mostě, na střeše, a které toho, kdo je v domě. */
+export const REACHED = [[GROUND, TREES, BUILDING], [BUILDING, ROOF], [BUILDING, ROOF]] as const;
+export const INSIDE = [BUILDING, ROOF] as const;
+/** O kolik čtverců delší cesta se vyplatí, aby se nešlo ohněm. */
+export const FIRE_TOLL = 12;
 /** Jména vrstev ve fire.json. */
 export const LAYER_NAMES = ['ground', 'trees', 'building', 'roof'] as const;
 /** Kolik kroků hry trvá jeden krok ohně. */
@@ -132,6 +137,10 @@ export class Fire {
   /** Kolik buněk hoří. */
   get burning(): number { const s = new Set<number>(); for (const k of this.active) if (this.flame[k]! > 0) s.add(Math.floor(k / LAYERS)); return s.size; }
   /** Hoří v buňce aspoň něco? */
+  /** Je co počítat? Levnější než burning. */
+  get lit(): boolean { return this.active.size > 0; }
+  /** Jak silně hoří nejsilnější z vrstev buňky, 0 až 1. */
+  blazeAt(i: number, layers: readonly number[]): number { let most = 0; for (const l of layers) most = Math.max(most, this.flame[i * LAYERS + l] ?? 0); return most; }
   alight(i: number): boolean { for (let l = 0; l < LAYERS; l++) if ((this.flame[i * LAYERS + l] ?? 0) > 0) return true; return false; }
   /** Kolik buněk je spálených. */
   get scorched(): number { return this.burned.size; }

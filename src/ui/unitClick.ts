@@ -56,7 +56,7 @@ export function guarded<U extends Fighter>(army: Army<U>, squad: readonly U[], p
 }
 /** Co se v panelu ukazuje; změní se jen s něčím, co je na něm vidět. */
 export function panelKey<U extends Fighter>(army: Army<U>, squad: readonly U[], count: number): string {
-  return `${count};${squad.map((u) => { const s = army.soldier(u); const q = army.squadOf(u.id); const t = army.troopOf(u.id); return [u.id, t?.id, t?.shape, t?.depth, t?.zeal.reach, t?.zeal.stray, t?.zeal.fire, s.retreat, JSON.stringify(army.siege.state(u)), JSON.stringify(army.fleet.state(u)), s.aboard, s.boards, t?.members.length, s.side, Math.ceil(s.hp), s.rank, Math.floor(s.xp), s.orders, q?.id, q?.shape, q?.members.length].join('.'); }).join()}`;
+  return `${count};${squad.map((u) => { const s = army.soldier(u); const q = army.squadOf(u.id); const t = army.troopOf(u.id); return [u.id, t?.id, t?.shape, t?.depth, t?.zeal.reach, t?.zeal.stray, t?.zeal.fire, s.retreat, JSON.stringify(army.siege.state(u)), JSON.stringify(army.fleet.state(u)), squad.length === 1 ? Math.ceil(army.care.state(u)?.left ?? -1) : army.care.state(u)?.left === 0, army.care.burns(u), s.aboard, s.boards, t?.members.length, s.side, Math.ceil(s.hp), s.rank, Math.floor(s.xp), s.orders, q?.id, q?.shape, q?.members.length].join('.'); }).join()}`;
 }
 /** Drží hráč něco v panelu? Pak se nesmí překreslit, jinak by se klik ztratil. */
 export const panelHeld = (): boolean => document.querySelector('#options input[type="range"]:active, #options button:active, #options label:active, #options select:focus') !== null;

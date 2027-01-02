@@ -138,7 +138,7 @@ export class Chores<U extends Fighter> {
       delete c.spot; delete c.goal;
       c.work = 0;
       const free = (n: number): boolean => (spots.get(n) ?? 0) < CROWD;
-      const path = this.nearest(u, c.do === 'plunder' ? (n) => c.cells!.has(n) && !goals.get(n) && this.field.crop?.(n) !== null
+      const path = this.nearest(u, c.do === 'plunder' ? (n) => c.cells!.has(n) && !goals.get(n) && this.field.crop?.(n) !== null && !this.hot(n)
         : !c.full ? (n) => free(n) && this.wet(n)
         : (n) => free(n) && this.reach(n).some((f) => (goals.get(f) ?? 0) < most) && !this.hot(n));
       if (!path) { c.wait = 2; if (++c.tries >= 3) this.finish(u, c); continue; }

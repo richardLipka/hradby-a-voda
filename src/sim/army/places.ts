@@ -15,5 +15,6 @@ export function buildingAt(w: World, x: number, y: number): Place | null {
 /** Budova, ve které postava je. Kdo věží nebo hradem jen prochází, nepočítá se, jinak by vlajka při pochodu po hradbě blikala. */
 export function placeOf(w: World, u: Unit): Place | null {
   if (u.home) return buildingAt(w, u.home.tile % w.w, Math.floor(u.home.tile / w.w));
-  return u.roof || (u.up && u.path.length === 0) ? buildingAt(w, Math.floor(u.x), Math.floor(u.y)) : null;
+  const place = u.roof || (u.up && u.path.length === 0) ? buildingAt(w, Math.floor(u.x), Math.floor(u.y)) : null;
+  return place && u.roof ? { ...place, out: true } : place;
 }

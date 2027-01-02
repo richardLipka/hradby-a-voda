@@ -27,7 +27,7 @@ import { pics, picture as pic } from './pictures';
 import { soilEditor } from './soilEditor';
 import { wallEditor } from './wallEditor';
 import { unitEditor } from './unitEditor';
-import type { UnitTuning } from '../sim/army/tuning';
+import { careOf, type UnitTuning } from '../sim/army/tuning';
 import { type ToolId, TOOL_GROUPS, toolInfo, TOOLS, type ToolSettings, WALKS } from './tools';
 
 import { bindHistory } from './history';
@@ -1014,7 +1014,7 @@ export class Menu {
   /** Editor vlastností postav; otevírá ho panel nástroje Postavy. */
   unitDialog(kind: string, rank: number, side: number): void {
     unitEditor($<HTMLDialogElement>('dialog'), {
-      units: structuredClone(this.world.rules.units), defaults: this.rules.units, rules: this.rules, selected: kind, rank, side,
+      units: structuredClone(this.world.rules.units), care: careOf(this.world.rules.combat), defaults: this.rules.units, rules: this.rules, selected: kind, rank, side,
       change: (units) => {
         this.command({ type: 'unitRules', units });
         this.host.keepUnits?.(units);

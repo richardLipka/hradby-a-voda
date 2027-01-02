@@ -18,7 +18,7 @@ import { centerItem, CENTER, type ClutterKinds, clutterProblem, edgeAt, edgeKey,
 import { type Area, furnish, type FurnishWish } from './furnish';
 import { type Basin, drain, dryOut, type Pool, poolAt, pour, resetBalance } from './lakes';
 import { Rng } from './rng';
-import { tune, tuningOf, type UnitTuning } from './army/tuning';
+import { tune, tuneCare, tuningOf, type UnitTuning } from './army/tuning';
 import { AROUND, BULWARKS, HANDS, FALLEN, RUBBLE, SMASHED, strength } from './army/siege';
 import { obstacleAt } from './army/cover';
 import { type CropRule, evaporationAt, gathers, rolls, type Rules, type SoilRule, type StructureType, type Season, SEASONS, hasForestShape, validateSoils, flowOf, validateWalls, type WallRule } from './rules';
@@ -38,7 +38,7 @@ import { baseOf, edgeOf, pierAt, pierHeight } from './edges';
 import { bevelAt, bevelHeight, isQuay, NO_QUAY, onBevel, quayLevels, type QuayWish, stepBetween } from './quays';
 import { NO_CRAFT, pondPiers, settleRaces, shoreChanges } from './crafts';
 import { Water } from './water';
-import { type Fire, FIRE_TICKS, type FireState, GROUND, TREES } from './fire';
+import { type Fire, FIRE_TICKS, FIRE_TOLL, type FireState, GROUND, REACHED, TREES } from './fire';
 import { burnStructure, burnTrees, fireWeather, itemBurns, itemRemains, remains } from './fuel';
 import { tileFire } from './tileFire';
 
@@ -360,7 +360,7 @@ export interface SaveFile {
 export interface Mark {
   levels: Int8Array; soils: Uint8Array; roads: Uint8Array; inlay: Uint8Array; quays: Int8Array; fields: Uint8Array; rocks: Int32Array;
   mosaics: Mosaic[]; clutter: [number, string][]; fences: [number, string][]; stairFeet: [number, number][]; worn: [number, number][]; ashes: [number, string][];
-  soilRules: Rules['soils']; wallRules: Rules['walls']; unitRules: Rules['units']; soilIds: string[]; climate: Climate; fire: FireState | null;
+  soilRules: Rules['soils']; wallRules: Rules['walls']; unitRules: Rules['units']; combat: Rules['combat']; soilIds: string[]; climate: Climate; fire: FireState | null;
   structures: (Structure | null)[]; viaducts: Viaduct[]; trees: Tree[][]; sources: Source[]; lakes: Lake[]; poured: number; units: Unit[]; army: ArmySave; paid: Record<string, number>;
   water: { depth: Float32Array; moisture: Float32Array; sums: number[] };
 }
@@ -441,9 +441,12 @@ export class World {
 
   /** Vlastnosti postav ze souborů, bez úprav této mapy. */
   readonly baseUnits: Rules['units'];
+  /** Pravidla boje ze souborů, bez úprav z editoru. */
+  readonly baseCombat: Rules['combat'];
   constructor(readonly map: MapFile, rules: Rules, own: { soils?: Rules['soils'] | undefined; walls?: Rules['walls'] | undefined; units?: UnitTuning | undefined } = {}) {
     this.baseUnits = rules.units;
-    this.rules = { ...rules, units: tune(rules.units, own.units ?? map.unitRules), soils: own.soils ?? map.soilRules ?? rules.soils, walls: own.walls ?? map.wallRules ?? rules.walls };
+    this.baseCombat = rules.combat;
+    this.rules = { ...rules, units: tune(rules.units, own.units ?? map.unitRules), combat: tuneCare(rules.combat, own.units ?? map.unitRules), soils: own.soils ?? map.soilRules ?? rules.soils, walls: own.walls ?? map.wallRules ?? rules.walls };
     this.w = map.width;
     this.h = map.height;
     const tiles = this.w * this.h;
@@ -2436,7 +2439,7 @@ export class World {
         break;
       }
       case 'unitRules':
-        this.army.refit(() => { this.rules = { ...this.rules, units: tune(this.baseUnits, c.units) }; });
+        this.army.refit(() => { this.rules = { ...this.rules, units: tune(this.baseUnits, c.units), combat: tuneCare(this.baseCombat, c.units) }; });
         this.rev.units++;
         break;
       case 'climate':
@@ -2717,7 +2720,8 @@ export class World {
     for (const [a, l] of this.army.siege.ramps(this.army.side(u)) ?? []) climbs.set(a, [...(climbs.get(a) ?? []), ...l]);
     const [tiles, rain] = [this.w * this.h, this.wetness];
     const terraces = this.army.careful(u) ? fieldsOf(this).terraces : null;
-    const pay = (k: number, cost: number): number => (k >= tiles ? cost : cost / footing(this, k, rain) + (terraces ? toll(terraces, k) : 0));
+    const burning = this.fire?.lit ?? false;
+    const pay = (k: number, cost: number): number => (k >= tiles ? cost : cost / footing(this, k, rain) + (terraces ? toll(terraces, k) : 0)) + (burning && this.heatAt(k) > 0 ? FIRE_TOLL : 0);
     const from = (node: number): number[] | null => findPath(this.w, this.h, node, goal, gx, gy, rolls(this.rules.units[u.kind]!) ? (n, visit) => this.steps(n, wade, (k, cost) => { if (this.rides(u.kind, k)) visit(k, pay(k, cost)); }) : (n, visit) => { this.steps(n, wade, (k, cost) => visit(k, pay(k, cost))); for (const c of climbs.get(n) ?? []) visit(c, 4); }, gx < 0 ? 0 : 1 / fastest(this.rules.combat));
     // Z domu se vychází kterýmikoli dveřmi, rozhodne nejkratší cesta. Kdo stojí na prahu, je na tom stejně.
     const home = this.homeOf(u) ?? (u.up || this.walkable(Math.floor(u.x), Math.floor(u.y), wade) ? null : homeAt(this, Math.floor(u.x), Math.floor(u.y)));
@@ -2821,6 +2825,11 @@ export class World {
   private isFull(home: Home, u: Unit): boolean { return peopleIn(this, home).filter((o) => o !== u && this.army.side(o) === this.army.side(u)).length >= home.capacity; }
   /** Dům, ve kterém postava je. */
   homeOf(u: Unit): Home | null { return u.home ? homeAt(this, u.home.tile % this.w, Math.floor(u.home.tile / this.w)) : null; }
+
+  /** Co hráč na postavách a na péči o ně změnil proti souborům. */
+  tuning(): UnitTuning { return tuningOf(this.baseUnits, this.rules.units, [this.baseCombat, this.rules.combat]); }
+  /** Jak silně hoří v uzlu cesty, 0 až 1. */
+  heatAt(node: number): number { const T = this.w * this.h; return this.fire?.lit ? this.fire.blazeAt(node % T, REACHED[Math.floor(node / T)]!) : 0; }
 
   /** Kudy se do domu vchází: uzel přede dveřmi. Hradem se prochází, tam je to rovnou uzel uvnitř, ke kterému vedou i dveře z ochozu. */
   entries(home: Home, wade: number): { node: number; door: Door | null }[] {
@@ -2934,7 +2943,8 @@ export class World {
       return;
     }
     if (stay.spot >= home.spots.length) { stay.spot = -1; stay.until = this.tick + INDOORS; delete stay.kept; }
-    if (this.tick >= stay.until && !stay.kept) {
+    // Zraněný zůstane uvnitř, dokud se nevyléčí; na pavlači by byl na ráně.
+    if (this.tick >= stay.until && !stay.kept && !(stay.spot < 0 && this.army.health(u) < 1)) {
       const last = stay.spot;
       if (last >= 0) { stay.spot = -1; stay.until = this.tick + INDOORS; } else {
         const taken = new Set(peopleIn(this, home).map((o) => o.home!.spot));
@@ -3393,7 +3403,7 @@ export class World {
     this.water.wakeAll();
     return structuredClone({
       format: 'hradby-hra' as const, version: 1 as const, map: this.map, tick: this.tick, rng: this.rng.state, stock: this.stock,
-      levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, unitRules: tuningOf(this.baseUnits, this.rules.units), climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
+      levels: [...this.levels], soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, unitRules: this.tuning(), climate: this.climate, tracks: [...this.tracks].flatMap((v, i): [number, number][] => (v > 0 ? [[i, v]] : [])), structures: this.structures, bridges: this.viaducts, trees: this.trees, rocks: [...this.rocks],
       ...this.savedFire(), sources: this.sources, lakes: this.lakes, units: this.units, army: this.army.save(), nextUnit: this.nextUnit,
       water: {
         depth: pack(this.water.depth), px: pack(this.water.px), py: pack(this.water.py),
@@ -3456,7 +3466,7 @@ export class World {
     return {
       levels: this.levels.slice(), soils: this.soils.slice(), roads: this.roads.slice(), inlay: this.inlay.slice(), quays: this.quays.slice(), fields: this.fields.slice(), rocks: this.rocks.slice(),
       mosaics: [...this.mosaics], clutter: [...this.clutter], fences: [...this.fences], stairFeet: [...this.stairFeet], worn: [...this.worn], ashes: [...this.ashes],
-      soilRules: this.rules.soils, wallRules: this.rules.walls, unitRules: this.rules.units, soilIds: this.soilIds, climate: { ...this.climate }, fire: this.fire?.save() ?? null,
+      soilRules: this.rules.soils, wallRules: this.rules.walls, unitRules: this.rules.units, combat: this.rules.combat, soilIds: this.soilIds, climate: { ...this.climate }, fire: this.fire?.save() ?? null,
       structures: structuredClone(this.structures), viaducts: structuredClone(this.viaducts), trees: structuredClone(this.trees), sources: structuredClone(this.sources), lakes: structuredClone(this.lakes), poured: this.poured, units: structuredClone(this.units), army: this.army.save(), paid: { ...this.paid },
       water: { depth: Float32Array.from(water.depth), moisture: Float32Array.from(water.moisture), sums: SUMS.map((k) => water[k]) },
     };
@@ -3494,7 +3504,7 @@ export class World {
       rev.structures++;
     }
     this.rules = { ...this.rules, soils: m.soilRules, walls: m.wallRules };
-    if (m.unitRules !== this.rules.units) { this.army.refit(() => { this.rules = { ...this.rules, units: m.unitRules }; }); rev.units++; }
+    if (m.unitRules !== this.rules.units) { this.army.refit(() => { this.rules = { ...this.rules, units: m.unitRules, combat: m.combat }; }); rev.units++; }
     this.climate = { ...m.climate, time: this.climate.time, flows: this.climate.flows };
     if (built) { m.structures.forEach((s, t) => { this.structures[t] = s; }); rev.structures++; }
     if (spans) this.setViaducts(m.viaducts);
@@ -3530,7 +3540,7 @@ export class World {
     return structuredClone({
       ...(water.some((v) => v > 1e-4) ? { waterDepth: pack(water) } : {}),
       format: 'hradby-mapa' as const, id, name, description, width: this.w, height: this.h, seed: this.map.seed, levels,
-      soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, unitRules: tuningOf(this.baseUnits, this.rules.units), climate: this.climate,
+      soils: this.writeSoils(), roads: this.writeRoads(), mosaics: this.laidMosaics(), quays: this.writeQuays(), ...this.writeClutter(), soilRules: this.rules.soils, wallRules: this.rules.walls, unitRules: this.tuning(), climate: this.climate,
       sources: this.sources, ...(this.lakes.length > 0 ? { lakes: this.lakes } : {}), ...this.savedFire(),
       structures: this.structures.flatMap((s, t) => (s ? [{ ...s, wet: 0, ...at(t) }] : [])),
       bridges: this.viaducts,

@@ -1,6 +1,6 @@
 # Co jednotkám chybí
 
-Rozbor z 1. 1. 2027 podle kódu v `src/sim/army` a `src/units` a podle bitev odehraných na ukázkových mapách. Nic z toho není hotové. Náročnost: S = malá úprava, M = samostatná etapa, L = několik etap.
+Rozbor z 1. 1. 2027 podle kódu v `src/sim/army` a `src/units` a podle bitev odehraných na ukázkových mapách. Zranění požárem a léčení ve stanech už od té doby přibylo, zbytek čeká. Náročnost: S = malá úprava, M = samostatná etapa, L = několik etap.
 
 ## Nejdůležitější
 
@@ -44,8 +44,6 @@ Rozbor z 1. 1. 2027 podle kódu v `src/sim/army` a `src/units` a podle bitev ode
 
 ## Chování
 
-- **Požár nezraňuje lidi.** Kdo stojí v hořícím domě nebo poli, nic necítí a neuteče. Hořící stroj nebo loď lidem životy bere, město ne. (S)
-- **Léčí se jen v domech.** Stany, které teď mají vybavení, by mohly léčit také, třeba pomaleji. (S)
 - **Dělníci před vojáky neutečou** a neschovají se za hradby. (S)
 - **Loď sama neuhne** jiné lodi ani před zápalnými šípy neodpluje. Plachty nezávisí na větru. (M)
 - **Loď nemá vlastní zbraně.** Balista na koze by z ní udělala protivníka hradeb. (M)

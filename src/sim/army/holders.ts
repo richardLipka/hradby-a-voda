@@ -1,7 +1,7 @@
 import type { CombatRules } from '../rules';
 
 /** Budova, ve které nebo na které postava je; key ji v dané mapě odliší od ostatních. */
-export interface Place { key: number; /** Dům, ne věž nebo brána: dá se v něm léčit. */ house: boolean; craft: string | null }
+export interface Place { key: number; /** Dům, ne věž nebo brána: dá se v něm léčit. */ house: boolean; craft: string | null; /** Je na ploché střeše, ne uvnitř. */ out?: true }
 /** Kdo budovu drží: strana, která v ní má nejvíc lidí. Null = žádná jich nemá víc než ostatní. */
 export interface Holding { side: number | null; count: number; sides: number[]; place: Place }
 

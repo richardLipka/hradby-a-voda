@@ -16,7 +16,7 @@ import type { Rules, SoilRule, WallRule } from '../sim/rules';
 import { gateSize, hasWalk, type Merlon, riseOf, towerHeight } from '../sim/walls';
 import type { BuildSpec, Climate } from '../sim/world';
 import { validateSoils, validateWalls } from '../sim/rules';
-import { tune, tuningOf, type UnitTuning } from '../sim/army/tuning';
+import { tune, tuneCare, tuningOf, type UnitTuning } from '../sim/army/tuning';
 import { UnitLabel } from '../ui/unitStats';
 import { loadRules } from '../storage';
 import { el } from '../ui/dom';
@@ -125,8 +125,8 @@ const stav = (): Ulozene => ({ mrizka: diff(v, VYCHOZI), domy: diff(d, VYCHOZI_D
 /** Všechno i s městem; rozvržení by po změně terénu nebo pravidel mohlo vyjít jinak. */
 const cele = (): Ulozene => ({ ...stav(), obec: zapis(obec) });
 const ohenZapis = (): { ohen?: FireState } => { const x = krajina.ohen?.save(); return x ? { ohen: x } : {}; };
-const pravidlaZapis = (): { pravidla?: Vlastni } => { const units = tuningOf(zaklad.units, rules.units); const p: Vlastni = { ...diff({ soils: rules.soils, walls: rules.walls }, { soils: zaklad.soils, walls: zaklad.walls }), ...(Object.keys(units).length > 0 ? { units } : {}) }; return Object.keys(p).length > 0 ? { pravidla: p } : {}; };
-const sVlastnimi = (p: Vlastni | undefined): Rules => ({ ...zaklad, units: tune(zaklad.units, p?.units), ...(p?.soils && validateSoils(p.soils).length === 0 ? { soils: p.soils } : {}), ...(p?.walls && validateWalls(p.walls).length === 0 ? { walls: p.walls } : {}) });
+const pravidlaZapis = (): { pravidla?: Vlastni } => { const units = tuningOf(zaklad.units, rules.units, [zaklad.combat, rules.combat]); const p: Vlastni = { ...diff({ soils: rules.soils, walls: rules.walls }, { soils: zaklad.soils, walls: zaklad.walls }), ...(Object.keys(units).length > 0 ? { units } : {}) }; return Object.keys(p).length > 0 ? { pravidla: p } : {}; };
+const sVlastnimi = (p: Vlastni | undefined): Rules => ({ ...zaklad, units: tune(zaklad.units, p?.units), combat: tuneCare(zaklad.combat, p?.units), ...(p?.soils && validateSoils(p.soils).length === 0 ? { soils: p.soils } : {}), ...(p?.walls && validateWalls(p.walls).length === 0 ? { walls: p.walls } : {}) });
 const terenZapis = (): { teren?: ZapisTerenu } => { const t = zapisTeren(teren); return Object.keys(t).length > 0 ? { teren: t } : {}; };
 /** Vezme z uložených voleb jen to, co má správný typ. */
 function dopln<T extends object>(z: T, x: unknown): T {
@@ -208,8 +208,8 @@ function zmenPravidla(zmena: Pick<Partial<Rules>, 'soils' | 'walls'>): void {
   kresli();
 }
 /** Upravené vlastnosti postav. Na město vliv nemají, takže se nic nepřestavuje a postavy jdou dál. */
-function nastavJednotky(units: Rules['units']): void {
-  postavy.vojsko.refit(() => { rules = { ...rules, units }; osada.rules = osada.svet.rules = krajina.rules = rules; });
+function nastavJednotky(units: Rules['units'], combat: Rules['combat']): void {
+  postavy.vojsko.refit(() => { rules = { ...rules, units, combat }; osada.rules = osada.svet.rules = krajina.rules = rules; });
 }
 function rozvrzeni(): Obec {
   // Kudy teče voda, se posuzuje bez dosavadních staveb.
@@ -366,7 +366,7 @@ function vrat(k: Krok): Krok {
   if (teren.plyne && k.teren.plyne) k.teren.cas = teren.cas;
   if (k.g === g) k.obec.natezeno = { ...obec.natezeno };
   const jinaPravidla = k.rules.soils !== rules.soils || k.rules.walls !== rules.walls;
-  if (k.rules.units !== rules.units) nastavJednotky(k.rules.units);
+  if (k.rules.units !== rules.units) nastavJednotky(k.rules.units, k.rules.combat);
   rules = k.rules;
   const jina = JSON.stringify(k.v) !== JSON.stringify(v);
   const jinaZem = jina || JSON.stringify(zapisTeren(k.teren)) !== JSON.stringify(zapisTeren(teren));
@@ -1060,7 +1060,7 @@ const host: MenuHost = {
   net: true, lacks: chybi,
   get rules() { return zaklad; }, get world() { return osada.svet; }, get climate() { return pocasi(); }, get water() { return krajina.water; }, get fire() { return krajina.ohen; }, harvest: () => postavy.sklizen(),
   // Stavby jdou přes síť, menu samo posílá jen upravené povrchy a druhy hradeb.
-  command: (c) => { if (c.type === 'soilRules') zmenPravidla({ soils: c.soils }); else if (c.type === 'wallRules') zmenPravidla({ walls: c.walls }); else if (c.type === 'unitRules') { zapamatuj('jednotky'); nastavJednotky(tune(zaklad.units, c.units)); zapisAdresu(); S.draw(); } else if (c.type === 'quench' && (krajina.ohen?.burning ?? 0) > 0) { zapamatuj(); ohen().quenchAll(); menu.refreshStats(); S.draw(); } },
+  command: (c) => { if (c.type === 'soilRules') zmenPravidla({ soils: c.soils }); else if (c.type === 'wallRules') zmenPravidla({ walls: c.walls }); else if (c.type === 'unitRules') { zapamatuj('jednotky'); nastavJednotky(tune(zaklad.units, c.units), tuneCare(zaklad.combat, c.units)); zapisAdresu(); S.draw(); } else if (c.type === 'quench' && (krajina.ohen?.burning ?? 0) > 0) { zapamatuj(); ohen().quenchAll(); menu.refreshStats(); S.draw(); } },
   inspectOptions: (box) => vyber.panel(box, uhelMapy()), get chosen() { return vyber.vec !== null; },
   get gauges() { return vodocty.count; }, clearGauges: () => vodocty.clear(),
   setClimate(c) {

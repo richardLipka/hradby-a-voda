@@ -5,6 +5,8 @@ import { Army, type ArmySave, NO_RIDE, type Order, type SoldierNote } from '../s
 import { coversAt, coversOfSpot, obstacleAt } from '../sim/army/cover';
 import type { At, Battlefield, Cover, Sea, Seat } from '../sim/army/field';
 import { NO_WATER } from '../sim/army/fleet';
+import { FIRE_TOLL, INSIDE, REACHED } from '../sim/fire';
+import { stanNa } from './pokladani';
 import { SQUAD } from '../sim/army/squads';
 import { mostNad, mostovka } from './vrstvy';
 import { BULWARKS, FALLEN, HANDS, strength } from '../sim/army/siege';
@@ -197,8 +199,11 @@ export class Postavy {
   /** Co krok stojí: po cestě míň, opatrného přes pole mnohem víc. */
   private plat(u: Clovek): (uzel: number, krok: number) => number {
     const T = this.vojsko.careful(u) ? this.terasyTady() : null;
-    return (n, krok) => (n >= this.N ? krok : krok / this.puda(n) + (T ? toll(T, n) : 0));
+    const hori = this.os.voda?.ohen?.lit ?? false;
+    return (n, krok) => (n >= this.N ? krok : krok / this.puda(n) + (T ? toll(T, n) : 0)) + (hori && this.zar(n) > 0 ? FIRE_TOLL : 0);
   }
+  /** Jak silně hoří v uzlu, 0 až 1. */
+  private zar(n: number): number { const o = this.os.voda?.ohen; return o?.lit ? o.blazeAt(n % this.N, REACHED[Math.floor(n / this.N)]!) : 0; }
   private jezdec(kind: string): boolean { return rolls(this.os.rules.units[kind]!); }
   /** Smí druh postavy do uzlu? Jezdec jen na zem a na mosty. */
   smi(kind: string, uzel: number): boolean {
@@ -291,7 +296,8 @@ export class Postavy {
   }
   /** Budova, ve které člověk je. Kdo věží nebo hradem jen prochází, nepočítá se. */
   private budova(u: Clovek): Place | null {
-    return u.doma || u.strecha || (u.up && u.cesta.length === 0) ? this.budovaNa(u.doma?.b ?? u.b) : null;
+    const d = u.doma || u.strecha || (u.up && u.cesta.length === 0) ? this.budovaNa(u.doma?.b ?? u.b) : null;
+    return d && u.strecha ? { ...d, out: true } : d;
   }
 
   /** Kde na budově stojí žerď vlajky; hledá se znovu jen po změně staveb. */
@@ -531,6 +537,15 @@ export class Postavy {
       face: (u, dx, dy) => { const d = Math.hypot(dx, dy); if (d > 0) u.smer = [dx / d, dy / d]; },
       ignite: (x, y) => { const b = this.bunkaV(x, y); if (b >= 0) this.zapal(b); },
       alight: (x, y) => { const o = this.os.voda?.ohen; if (!o || o.burning === 0) return false; const b = this.bunkaV(x, y); return b >= 0 && o.alight(b); },
+      heat: (u) => {
+        const o = this.os.voda?.ohen;
+        if (!o?.lit || u.plove) return null;
+        const d = u.doma ? this.os.dum(this.obec(), this.dum(u.doma.b)?.b ?? u.doma.b) : null;
+        const power = d ? Math.max(0, ...d.map((b) => o.blazeAt(b, INSIDE))) : this.zar(this.uzel(u));
+        return power > 0 ? { power, inside: d !== null } : null;
+      },
+      hot: (n) => this.zar(n) > 0,
+      tent: (u) => !u.doma && !u.up && !u.plove && stanNa(this.os, this.obec(), u.b) !== null,
       fires: () => this.os.voda?.ohen?.cellsAlight ?? [],
       douse: (b) => this.os.voda?.ohen?.splash(b) ?? false,
       wet: (n) => n < this.N && this.uVody(n),
@@ -1069,7 +1084,8 @@ export class Postavy {
       return true;
     }
     if (doma.spot >= d.mista.length) { doma.spot = -1; delete doma.drzi; }
-    if (this.cas >= doma.until && !doma.drzi) {
+    // Zraněný zůstane uvnitř, dokud se nevyléčí.
+    if (this.cas >= doma.until && !doma.drzi && !(doma.spot < 0 && this.vojsko.health(u) < 1)) {
       if (doma.spot >= 0) { doma.spot = -1; doma.until = this.cas + INDOORS / TICKS_PER_SECOND; } else {
         const plna = new Set(this.obyvatele(d).map((o) => o.doma!.spot));
         // Na buňce střechy, kterou obsadili lidé postavení hráčem, už nikdo neodpočívá.

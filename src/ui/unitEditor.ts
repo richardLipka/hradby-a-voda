@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { type Figure, Figures } from '../render/figures';
 import { rovne } from '../render/krivka';
-import { blowKey, fit, growth, LIMITS, type PlainKey, plainKeys, type RankKey, rankKeys, roles, scaleRanks, setGrowth, tuningOf, type UnitTuning } from '../sim/army/tuning';
+import { ALL, blowKey, CARE, type CareKey, careOf, fit, growth, LIMITS, type PlainKey, plainKeys, type RankKey, rankKeys, roles, scaleRanks, setGrowth, tuningOf, type UnitTuning } from '../sim/army/tuning';
 import { ROLES, type Rules, type UnitRule } from '../sim/rules';
 import { unitPicture } from '../units/models';
 import { el } from './dom';
@@ -11,6 +11,8 @@ import { cap, grade, say, statBars, versusBars, versusNote } from './unitStats';
 export interface UnitEditorOptions {
   /** Pracovní kopie, editor ji mění. */
   units: Record<string, UnitRule>;
+  /** Pracovní kopie léčení a zranění ohněm, společná všem druhům. */
+  care: Record<CareKey, number>;
   /** Vlastnosti ze souborů. */
   defaults: Record<string, UnitRule>;
   rules: Rules;
@@ -20,6 +22,12 @@ export interface UnitEditorOptions {
   download(name: string, unit: UnitRule): void;
   closed(): void;
 }
+/** Posuvník péče: popisek, nápověda, kam až sahá. */
+const CARES: Record<CareKey, readonly [text: (v: string) => string, title: string, most: number]> = {
+  rest: [(v) => `Klid před léčením: ${v} s`, 'Jak dlouho musí zraněný uvnitř odpočívat, než se začne léčit', 60], home: [(v) => `V domě: +${v} za s`, 'Dům musí držet vlastní strana', 10],
+  tent: [(v) => `Ve stanu: +${v} za s`, 'V jakémkoli stanu, i pro jezdce', 10], healer: [(v) => `U lékárníka, lazebníka: +${v} za s`, 'Vyléčí i otravu', 10],
+  open: [(v) => `Oheň venku: −${v} za s`, 'V plné síle ohně; slabší oheň pálí méně, 0 = nezraňuje', 40], inside: [(v) => `V hořícím domě: −${v} za s`, 'V plné síle ohně, 0 = nezraňuje', 40],
+};
 type Key = RankKey | PlainKey;
 /** Jméno řádku, jednotka v popisku a čím se hodnota násobí, než se ukáže. */
 const ROWS: Record<Key, readonly [name: string, title: string, show?: number]> = {
@@ -48,7 +56,10 @@ export function unitEditor(dialog: HTMLDialogElement, o: UnitEditorOptions): voi
       ...(u.engine || u.ship ? [] : [el('h3', {}, 'Proti komu'), versusBars(units, o.rules.combat, id, rank), versusNote()]));
     preview.show(id, levels(), rank);
   };
-  const commit = (): void => { o.change(tuningOf(o.defaults, units)); show(); };
+  const files = careOf(o.rules.combat);
+  let { care } = o;
+  const cared = (): boolean => CARE.some((k) => care[k] !== files[k]);
+  const commit = (): void => { const own = CARE.filter((k) => care[k] !== files[k]); o.change({ ...tuningOf(o.defaults, units), ...(own.length > 0 ? { [ALL]: { care: Object.fromEntries(own.map((k) => [k, care[k]])) } } : {}) }); show(); };
   const changed = (k: string): boolean => tuningOf({ [k]: o.defaults[k]! }, { [k]: units[k]! })[k] !== undefined;
 
   const draw = (): void => {
@@ -107,6 +118,17 @@ export function unitEditor(dialog: HTMLDialogElement, o: UnitEditorOptions): voi
       el('small', {}, 'Oranžová čísla jsou jiná než původní.'),
       el('div', { className: 'row' }, el('button', { disabled: !changed(id), onclick: () => { units[id] = structuredClone(base); commit(); draw(); } }, `Původní ${u.name.toLowerCase()}`)));
 
+    const wards = CARE.map((k) => {
+      const [text, title, most] = CARES[k];
+      const [min, , step] = LIMITS[k];
+      const e = range((v) => text(say(v, 1)), care[k], min, Math.max(most, care[k]), step, (v) => { care = { ...care, [k]: fit(k, v) }; });
+      e.title = title;
+      e.querySelector('input')!.addEventListener('change', () => { commit(); draw(); });
+      return e;
+    });
+    form.append(el('h3', {}, `Léčení a oheň, společné všem druhům${cared() ? ' *' : ''}`), el('small', {}, 'Životy, které se za sekundu vrátí nebo ubudou.'), el('div', { className: 'pair' }, ...wards),
+      el('div', { className: 'row' }, el('button', { disabled: !cared(), onclick: () => { care = { ...files }; commit(); draw(); } }, 'Původní léčení a oheň')));
+
     const scroll = dialog.querySelector('.form')?.scrollTop ?? 0;
     dialog.replaceChildren(el('h2', {}, 'Vlastnosti jednotek'),
       el('div', { className: 'sidebox' }, segments('', id, Object.entries(units).map(([k, r]) => [k, `${r.name}${changed(k) ? ' *' : ''}`, unitPicture(k)] as const), (v) => { id = v; draw(); }, Object.keys(units).length)),
@@ -114,7 +136,7 @@ export function unitEditor(dialog: HTMLDialogElement, o: UnitEditorOptions): voi
       el('small', {}, 'Změny platí hned pro všechny na mapě a jdou vrátit tlačítkem Zpět. Uložená hra a mapa si je nesou s sebou.'),
       el('div', { className: 'row' },
         el('button', { title: 'Soubor patří do složky druhu v src/units', onclick: () => o.download(id, units[id]!) }, 'Stáhnout rules.json'),
-        el('button', { disabled: !Object.keys(units).some(changed), onclick: () => { units = structuredClone(o.defaults); commit(); draw(); } }, 'Vrátit všechny původní'),
+        el('button', { disabled: !Object.keys(units).some(changed) && !cared(), onclick: () => { units = structuredClone(o.defaults); care = { ...files }; commit(); draw(); } }, 'Vrátit všechny původní'),
         el('button', { onclick: () => dialog.close() }, 'Zavřít')));
     form.scrollTop = scroll;
     show();

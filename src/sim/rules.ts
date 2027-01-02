@@ -315,8 +315,10 @@ export interface CoverRule { hide: number; aim: number; gap: number; max: number
 export interface CombatRules {
   /** Nejvýš čtyři strany; první je výchozí. */
   sides: SideRule[];
-  /** Kolik životů za sekundu se vrátí v domě, který drží vlastní strana, a v domě s řemeslem. */
-  healing: { home: number; crafts: Record<string, number> };
+  /** Léčení: kolik životů za sekundu se vrátí v domě vlastní strany, ve stanu a u léčitele, kolik sekund klidu předtím potřebuje a která řemesla léčí. */
+  healing: { home: number; tent: number; healer: number; rest: number; crafts: string[] };
+  /** Oheň: kolik životů za sekundu bere v plné síle venku a v hořícím domě. */
+  heat: { open: number; inside: number };
   /** Pod jakým podílem životů a jak pomalu jde těžce zraněný. */
   wounded: { below: number; pace: number };
   /** Pochod oddílu: zrychlení při ústupu, o kolik čtverců se smí čelo vzdálit, jak dlouho čeká a jak dlouho se po běhu vydýchává. */
@@ -542,8 +544,11 @@ function validateCombat({ combat: c, houses }: Rules): string[] {
     for (const k of ['color', 'mark'] as const) if (!/^#[0-9a-f]{6}$/i.test(String(s[k]))) out.push(`combat.json: „sides[${i}].${k}“ musí být barva jako #a1b2c3.`);
     if (!EMBLEMS.includes(s.emblem)) out.push(`combat.json: „sides[${i}].emblem“ musí být ${EMBLEMS.join(', ')}.`);
   });
-  for (const [k, v] of [['home', c.healing?.home], ...Object.entries(c.healing?.crafts ?? {})]) if (!(typeof v === 'number' && v >= 0)) out.push(`combat.json: léčení „${k}“ musí být nezáporné číslo.`);
-  for (const k of Object.keys(c.healing?.crafts ?? {})) if (!houses?.crafts?.[k]) out.push(`combat.json: léčení má neznámé řemeslo „${k}“.`);
+  const sane = (group: string, x: object | undefined, keys: readonly string[]): void => { for (const k of keys) { const v = (x as Record<string, unknown> | undefined)?.[k]; if (!(typeof v === 'number' && v >= 0)) out.push(`combat.json: „${group}.${k}“ musí být nezáporné číslo.`); } };
+  sane('healing', c.healing, ['home', 'tent', 'healer', 'rest']);
+  sane('heat', c.heat, ['open', 'inside']);
+  if (!Array.isArray(c.healing?.crafts)) out.push('combat.json: „healing.crafts“ musí být seznam řemesel.');
+  else for (const k of c.healing.crafts) if (!houses?.crafts?.[k]) out.push(`combat.json: léčení má neznámé řemeslo „${k}“.`);
   if (!(c.wounded?.below >= 0 && c.wounded.below <= 1 && c.wounded.pace > 0 && c.wounded.pace <= 1)) out.push('combat.json: „wounded“ potřebuje below od 0 do 1 a kladné pace nejvýš 1.');
   const plus = (group: string, x: object | undefined, keys: readonly string[]): void => { for (const k of keys) { const v = (x as Record<string, unknown> | undefined)?.[k]; if (!(typeof v === 'number' && v > 0)) out.push(`combat.json: „${group}.${k}“ musí být kladné číslo.`); } };
   plus('march', c.march, ['run', 'gap', 'patience', 'breath', 'back']);

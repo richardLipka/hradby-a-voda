@@ -77,7 +77,7 @@ describe('životy', () => {
     run(w, 3);
     expect(w.army.hp(a)).toBe(10);
     enter(w, u);
-    run(w, 25);
+    run(w, 25 + rules.combat.healing.rest);
     const hp = w.army.hp(a);
     expect(hp).toBeGreaterThan(12);
     // Kdo je v domě, toho zvenku nikdo netrefí.
@@ -130,7 +130,7 @@ describe('ukládání', () => {
   });
   it('pravidla popíšou chybu v combat.json', () => {
     expect(validateRules(rules)).toEqual([]);
-    const broken = { ...rules, combat: { ...rules.combat, sides: [{ name: '', color: 'red', mark: '#fff', emblem: 'drak' }], healing: { home: -1, crafts: { kouzelnik: 2 } } } } as never;
+    const broken = { ...rules, combat: { ...rules.combat, sides: [{ name: '', color: 'red', mark: '#fff', emblem: 'drak' }], healing: { home: -1, crafts: ['kouzelnik'] } } } as never;
     expect(validateRules(broken).filter((e) => e.startsWith('combat.json')).length).toBeGreaterThanOrEqual(5);
   });
 });
@@ -211,6 +211,9 @@ describe('žerdě', () => {
     const army = new Army({ people: () => people, place: () => ({ key: 5, house: true, craft: 'lekarnik' }), left: () => 0, busy: () => false } as unknown as Battlefield<Fighter>, () => rules);
     army.hurt(people[0]!, 9);
     army.step(1);
+    expect(army.hp(people[0]!)).toBe(31);
+    // Léčit se začne až po chvíli klidu.
+    for (let i = 1; i < rules.combat.healing.rest; i++) army.step(1);
     expect(army.hp(people[0]!)).toBe(34);
   });
 });

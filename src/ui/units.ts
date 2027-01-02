@@ -106,6 +106,7 @@ export function unitPanel<U extends Fighter>(o: UnitPanel<U>): HTMLElement[] {
     ...(present.length > 1 ? [segments('Vedu stranu', side, present, (v) => { if (v !== side) o.pick(mates(army, all.find((a) => army.side(a.u) === v)!.u.id)); })] : []),
     el('strong', {}, single ? `Poslouchá ${kind.name.toLowerCase()} ${all.indexOf(first!) + 1} z ${all.length}` : `Poslouchá ${troop ? `${troop.id}. pluk` : whole ? 'oddíl' : people(mine.length)}: ${tally(kinds, men)}`),
     el('p', {}, `Životy: ${Math.ceil(men.reduce((n, u) => n + army.hp(u), 0))} z ${men.reduce((n, u) => n + army.maxHp(u), 0)}`),
+    ...careText(army, men),
     ...(single && first!.home ? [el('p', {}, `Je v domě${first!.where ? ` ${first!.where}` : ''}.`)] : []),
     ...(heads.length > 1 ? [pair(command('Předchozí', () => go(-1)), command('Další', () => go(1)))] : []),
     ...(single && squad ? [command(`Vybrat celý oddíl (${squad.members.length})`, () => o.pick([...squad.members]))] : near.length > mine.length ? [command(`Vybrat celou skupinu (${near.length})`, () => o.pick(near))] : []),
@@ -177,6 +178,19 @@ function rangeFields<U extends Fighter>(o: UnitPanel<U>, men: U[]): HTMLElement[
   ];
 }
 /** Obsluha stroje, co právě dělá a povely. */
+/** Kdo z vybraných se léčí, kdo teprve odpočívá a koho pálí oheň. */
+function careText<U extends Fighter>(army: Army<U>, men: readonly U[]): HTMLElement[] {
+  const rests = men.flatMap((u) => army.care.state(u) ?? []);
+  const burning = men.filter((u) => army.care.burns(u)).length;
+  const healing = rests.filter((r) => r.left === 0);
+  const where = { home: 'v domě', tent: 've stanu', healer: 'u léčitele' };
+  const [one] = rests;
+  return [
+    ...(burning > 0 ? [el('p', {}, el('strong', {}, 'Hoří kolem nich! '), men.length === 1 ? 'Ztrácí životy.' : `Životy ztrácí ${burning}.`)] : []),
+    ...(rests.length === 0 ? [] : [el('p', {}, men.length > 1 ? `Léčí se ${healing.length}, odpočívá ${rests.length - healing.length}.`
+      : one!.left === 0 ? `Léčí se ${where[one!.where]}.` : `Odpočívá ${where[one!.where]}, za ${Math.ceil(one!.left)} s se začne léčit.`)]),
+  ];
+}
 function engineFields<U extends Fighter>(o: UnitPanel<U>, men: U[], give: (o: Order) => void): HTMLElement[] {
   const { army, s } = o;
   const engines = men.filter((u) => army.engine(u));

@@ -5,7 +5,8 @@
     { "name": "Žlutá", "color": "#e0b02c", "mark": "#3b3128", "emblem": "krokev" },
     { "name": "Zelená", "color": "#3f8a45", "mark": "#f3ead2", "emblem": "kosoctverec" }
   ],
-  "healing": { "home": 1, "crafts": { "lekarnik": 3, "lazebnik": 3 } },
+  "healing": { "home": 1, "tent": 0.6, "healer": 3, "rest": 8, "crafts": ["lekarnik", "lazebnik"] },
+  "heat": { "open": 8, "inside": 5 },
   "wounded": { "below": 0.3333, "pace": 0.75 },
   "march": { "run": 1.25, "gap": 3, "patience": 10, "breath": 3, "back": 0.65, "ground": { "paved": 1.2, "track": 1.1, "mud": 0.65, "rain": 0.003 } },
   "shooting": {
